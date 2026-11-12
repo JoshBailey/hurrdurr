@@ -1,0 +1,123 @@
+# AGENTS.md
+
+Guidance for AI coding agents working on Herdr Mobile.
+
+## Purpose
+
+Herdr Mobile is an Android-first PWA for viewing and controlling **Pi sessions
+running in Herdr Core** on this machine. It provides structured transcripts and
+controls over a private Tailscale network; it is not a generic terminal mirror,
+a public hosted service, or a multi-agent interface.
+
+Read `README.md` for user setup and `docs/feasibility.md` for the verified
+Herdr Core and Pi integration contracts.
+
+## Commands
+
+Use npm from the repository root:
+
+```bash
+npm ci                    # Install exact dependencies
+npm run dev               # Vite UI + backend with watches
+npm run typecheck         # Strict TypeScript checks
+npm test                  # Unit and API integration tests
+npm run format            # Format with Prettier
+npm run format:check      # Check formatting
+npm run build             # Typecheck and production PWA build
+npm audit                 # Dependency vulnerability check
+npm run icons             # Regenerate PWA icons when artwork changes
+```
+
+Production runs through the systemd user service:
+
+```bash
+systemctl --user restart herdr-pwa
+systemctl --user status herdr-pwa
+journalctl --user -u herdr-pwa -f
+```
+
+The backend binds to `127.0.0.1:8787`. Tailscale Serve supplies tailnet-only
+HTTPS. **Never enable Funnel or expose the backend through a public proxy.**
+The MVP intentionally trusts every device on the tailnet.
+
+## Architecture
+
+- `src/server/herdr.ts` — shell-free Herdr Core CLI adapter and Pi identity
+  discovery.
+- `src/server/pi-sessions.ts` — JSONL discovery, active-branch transcript
+  projection, tool/result pairing, and usage accounting.
+- `src/server/session-service.ts` — project/path boundaries and fresh-state
+  mutation guards.
+- `src/server/app.ts` — REST/SSE API, origin checks, security headers, and
+  static production hosting.
+- `src/shared/types.ts` — API and transcript contracts shared with the UI.
+- `src/client/` — React mobile screens and rich transcript rendering.
+- `public/sw.js` — application-shell caching only.
+- `test/fixtures/fake-herdr.mjs` — isolated Herdr Core test double.
+
+Pi JSONL is authoritative. Do not add a duplicate transcript database or cache
+API/transcript responses in the service worker.
+
+## Coding conventions
+
+- Keep TypeScript strict, including `noUncheckedIndexedAccess` behavior.
+- Format with Prettier rather than manually fighting its output.
+- Use small functions and meaningful names; document non-obvious integration
+  assumptions.
+- Keep server and client contracts in `src/shared/types.ts` synchronized.
+- Use functional React components and preserve mobile accessibility: labeled
+  controls, adequate touch targets, keyboard behavior, and no horizontal
+  overflow.
+- Do not enable raw HTML in Markdown. Preserve safe-link and content-sanitizing
+  behavior.
+- Avoid unnecessary dependencies; the application intentionally uses a small
+  custom service worker instead of a PWA framework.
+
+## Herdr and Pi safety rules
+
+- Spawn Herdr commands with argument arrays and `shell: false`; never construct
+  shell command strings from user input.
+- Re-read live Core state before every mutation. Use expected session paths to
+  prevent acting on a replaced terminal.
+- Accept prompts only when Pi is `idle` or `done`. Stop uses `interrupt`; close
+  uses `kill` and requires confirmation.
+- New sessions are restricted to immediate child directories of `~/projects`.
+  Historical session paths must remain beneath Pi's session root after
+  canonicalization.
+- Never guess a live session's JSONL path from cwd, title, or timestamps. Use an
+  explicit `pi.session` label, `PI_SESSION_FILE`, or a unique intercom session ID
+  resolved against Pi's session header.
+- Do not mutate or close existing user terminals for tests. Create uniquely
+  named test-owned terminals, then kill and remove only those terminals.
+- Do not stop, restart, or update the user's Herdr Core daemon.
+
+## Testing changes
+
+At minimum, run:
+
+```bash
+npm run typecheck
+npm test
+npm run format:check
+npm run build
+npm audit
+```
+
+Use the fake Herdr fixture for API mutations. When changing Core integration,
+perform a narrowly scoped real smoke test only with test-owned terminals and
+verify cleanup with `herdr-core ls --json`.
+
+For UI changes, also check a mobile viewport (390×844), transcript overflow,
+composer placement, dialogs, and browser errors. For PWA changes, verify the
+manifest, service-worker registration, and that no `/api/` URL enters Cache
+Storage.
+
+## Deployment changes
+
+Keep `systemd/herdr-pwa.service` synchronized with the installed unit at
+`~/.config/systemd/user/herdr-pwa.service` when changing deployment behavior.
+Run `systemctl --user daemon-reload` and restart the service afterward.
+
+Update `README.md` and `docs/feasibility.md` when setup, security assumptions,
+or verified integration behavior changes. Make atomic commits with tests and
+the working tree in a clean, reviewable state.
