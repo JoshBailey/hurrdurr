@@ -48,7 +48,11 @@ function allowedOrigin(request: FastifyRequest, config: AppConfig): boolean {
 export async function buildApp(config: AppConfig) {
   const app = Fastify({ logger: true, bodyLimit: 256 * 1024 });
   const store = new PiSessionStore(config.piSessionsDir);
-  const herdr = new HerdrClient(config.herdrBin, (id) => store.sessionPathForId(id));
+  const herdr = new HerdrClient(
+    config.herdrBin,
+    (id) => store.sessionPathForId(id),
+    resolve(config.piAgentDir, 'bin', 'pi'),
+  );
   const service = new SessionService(config.projectsRoot, herdr, store);
   const watcher = new SessionFileWatcher();
 

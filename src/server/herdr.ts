@@ -180,6 +180,7 @@ export class HerdrClient {
     private readonly binary = 'herdr-core',
     private readonly resolveSessionId: (id: string) => Promise<string | undefined> = async () =>
       undefined,
+    private readonly piBinary = 'pi',
   ) {}
 
   async run<T>(args: string[], options: RunOptions = {}): Promise<T> {
@@ -377,7 +378,7 @@ export class HerdrClient {
     if (input.sessionId) args.push('--label', `pi.session.id=${input.sessionId}`);
     args.push(
       '--json',
-      'pi',
+      this.piBinary,
       ...(input.sessionId ? ['--session-id', input.sessionId] : []),
       ...(input.piArgs ?? []),
     );

@@ -196,4 +196,29 @@ describe('API integration with isolated Herdr', () => {
     expect(rejected.statusCode).toBe(400);
     expect(rejected.json().error.code).toBe('invalid_project');
   });
+
+  it('resumes historical sessions with an explicit Pi executable', async () => {
+    delete process.env.FAKE_PI_SESSION;
+    delete process.env.FAKE_PI_SESSION_ID;
+    const argvLog = join(root, 'herdr-argv.jsonl');
+    process.env.FAKE_HERDR_ARGV_LOG = argvLog;
+
+    const resumed = await app.inject({
+      method: 'POST',
+      url: '/api/sessions/resume',
+      payload: { path: sessionPath },
+    });
+    expect(resumed.statusCode).toBe(201);
+    expect(resumed.json().paneId).toBe('w1:p1');
+
+    const commands = (await readFile(argvLog, 'utf8'))
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line) as string[]);
+    const run = commands.find((args) => args[0] === 'run');
+    expect(run).toBeDefined();
+    const jsonIndex = run!.indexOf('--json');
+    expect(run![jsonIndex + 1]).toBe(join(root, 'bin', 'pi'));
+    expect(run!.slice(-2)).toEqual(['--session', sessionPath]);
+  });
 });
