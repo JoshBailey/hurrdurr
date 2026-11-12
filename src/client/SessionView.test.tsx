@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { SessionSummary } from '../shared/types';
+import type { SessionDetail, SessionSummary } from '../shared/types';
 import { SessionView } from './SessionView';
 
 const mocks = vi.hoisted(() => ({ prompt: vi.fn() }));
@@ -15,6 +15,8 @@ vi.mock('./api', () => ({
     keys: vi.fn(),
   },
 }));
+
+afterEach(() => cleanup());
 
 function liveSession(status: SessionSummary['status']): SessionSummary {
   return {
@@ -43,6 +45,64 @@ function props() {
     onError: vi.fn(),
   };
 }
+
+describe('SessionView stats', () => {
+  it('shows current context consumption separately from cumulative tokens', () => {
+    const summary = liveSession('idle');
+    const detail: SessionDetail = {
+      summary,
+      items: [],
+      stats: {
+        model: 'openai/gpt-test',
+        usage: {
+          input: 100,
+          output: 20,
+          cacheRead: 0,
+          cacheWrite: 0,
+          reasoning: 0,
+          totalTokens: 120,
+          cost: 0.25,
+        },
+        contextUsage: { tokens: 60_000, contextWindow: 200_000, percent: 30 },
+      },
+    };
+
+    render(<SessionView summary={summary} detail={detail} {...props()} />);
+
+    const meter = screen.getByRole('progressbar', {
+      name: 'Context window consumption',
+    }) as HTMLProgressElement;
+    expect(meter.value).toBe(30);
+    expect(meter.getAttribute('aria-valuetext')).toBe('60,000 of 200,000 context tokens (30.0%)');
+    expect(screen.getByText(/Ctx 30%/)).toBeTruthy();
+    expect(screen.getByText('120 tok')).toBeTruthy();
+  });
+
+  it('shows pending context usage after compaction without a stale meter', () => {
+    const summary = liveSession('idle');
+    const detail: SessionDetail = {
+      summary,
+      items: [],
+      stats: {
+        usage: {
+          input: 0,
+          output: 0,
+          cacheRead: 0,
+          cacheWrite: 0,
+          reasoning: 0,
+          totalTokens: 0,
+          cost: 0,
+        },
+        contextUsage: { tokens: null, contextWindow: 200_000, percent: null },
+      },
+    };
+
+    render(<SessionView summary={summary} detail={detail} {...props()} />);
+
+    expect(screen.getByText('Ctx ?/200K')).toBeTruthy();
+    expect(screen.queryByRole('progressbar', { name: 'Context window consumption' })).toBeNull();
+  });
+});
 
 describe('SessionView composer', () => {
   it('accepts a draft while working and submits it when the turn is done', async () => {

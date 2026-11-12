@@ -8,7 +8,7 @@ mirroring the whole terminal.
 
 - Discover live Pi terminals and search arbitrary Pi history.
 - Render Markdown/GFM, highlighted code, collapsible tool calls/results, diffs,
-  and session model/token/cost totals.
+  session model/token/cost totals, and current context-window consumption.
 - Send prompts while Pi is idle or done; draft the next prompt while Pi is busy.
 - Review blocked terminal dialogs and send a small allowlist of approval keys.
 - Create a Pi session beneath a configurable project root, with an explicit
@@ -150,7 +150,7 @@ backend, run `tailscale serve reset` (with `sudo` if required).
 - `src/server/herdr.ts`: shell-free Herdr Core CLI adapter, live terminal types,
   and safe Pi session identity discovery.
 - `src/server/pi-sessions.ts`: Pi JSONL discovery, active-branch projection,
-  message/tool pairing, and usage accounting.
+  message/tool pairing, usage accounting, and context-window estimates.
 - `src/server/session-service.ts`: path boundaries and fresh-state mutation
   guards.
 - `src/server/app.ts`: same-origin REST/SSE API and production static hosting.

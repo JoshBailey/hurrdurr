@@ -379,14 +379,13 @@ summary:focus-visible {
 .stats-bar {
   flex: none;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  overflow-x: auto;
+  gap: 6px 8px;
   padding: 7px 14px;
   border-bottom: 1px solid var(--border);
   color: var(--muted);
   font-size: 10px;
-  scrollbar-width: none;
 }
 .stats-bar span {
   flex: none;
@@ -395,11 +394,53 @@ summary:focus-visible {
   background: var(--surface);
 }
 .stats-bar span:first-child {
-  max-width: 45vw;
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   color: #b9c7cf;
+}
+.context-stat {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 7px;
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--accent);
+  white-space: nowrap;
+}
+.context-stat progress {
+  width: 34px;
+  height: 4px;
+  border: 0;
+  border-radius: 999px;
+  overflow: hidden;
+  appearance: none;
+  background: var(--border);
+  color: currentColor;
+}
+.context-stat progress::-webkit-progress-bar {
+  border-radius: 999px;
+  background: var(--border);
+}
+.context-stat progress::-webkit-progress-value {
+  border-radius: 999px;
+  background: currentColor;
+}
+.context-stat progress::-moz-progress-bar {
+  border-radius: 999px;
+  background: currentColor;
+}
+.context-stat.context-warning {
+  color: #ffd58a;
+}
+.context-stat.context-critical {
+  color: var(--danger);
+}
+.context-stat.context-unknown {
+  color: var(--muted);
 }
 .conversation-scroll {
   flex: 1;

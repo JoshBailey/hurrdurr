@@ -39,10 +39,17 @@ export interface UsageTotals {
   cost: number;
 }
 
+export interface ContextUsage {
+  tokens: number | null;
+  contextWindow: number;
+  percent: number | null;
+}
+
 export interface SessionStats {
   model?: string;
   thinkingLevel?: string;
   usage: UsageTotals;
+  contextUsage?: ContextUsage;
 }
 
 export interface TextContent {

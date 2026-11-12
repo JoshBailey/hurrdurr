@@ -1,19 +1,49 @@
 import { useEffect, useRef, useState } from 'react';
 
-import type { SessionDetail, SessionSummary } from '../shared/types';
+import type { ContextUsage, SessionDetail, SessionSummary } from '../shared/types';
 import { api } from './api';
 import { SubmitButton } from './SubmitButton';
 import { Transcript } from './Transcript';
 
 const number = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 });
 
+function ContextMeter({ usage }: { usage: ContextUsage }) {
+  const { tokens, contextWindow, percent } = usage;
+  const windowLabel = number.format(contextWindow);
+  if (tokens === null || percent === null) {
+    return (
+      <div
+        className="context-stat context-unknown"
+        title={`Context usage is pending Pi's next response after compaction · ${contextWindow.toLocaleString()}-token window`}
+      >
+        Ctx ?/{windowLabel}
+      </div>
+    );
+  }
+
+  const description = `${tokens.toLocaleString()} of ${contextWindow.toLocaleString()} context tokens (${percent.toFixed(1)}%)`;
+  const tone = percent >= 95 ? 'context-critical' : percent >= 80 ? 'context-warning' : '';
+  return (
+    <div className={`context-stat ${tone}`} title={description}>
+      <progress
+        max={100}
+        value={Math.min(100, Math.max(0, percent))}
+        aria-label="Context window consumption"
+        aria-valuetext={description}
+      />
+      Ctx {Math.round(percent)}% · {number.format(tokens)}/{windowLabel}
+    </div>
+  );
+}
+
 function Stats({ detail }: { detail?: SessionDetail }) {
   if (!detail) return null;
-  const { model, thinkingLevel, usage } = detail.stats;
+  const { model, thinkingLevel, usage, contextUsage } = detail.stats;
   return (
     <div className="stats-bar">
       <span title={model}>{model ?? 'Default model'}</span>
       {thinkingLevel && <span>{thinkingLevel}</span>}
+      {contextUsage && <ContextMeter usage={contextUsage} />}
       <span title={`${usage.totalTokens.toLocaleString()} total tokens`}>
         {number.format(usage.totalTokens)} tok
       </span>

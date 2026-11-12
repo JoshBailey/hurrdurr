@@ -2,7 +2,7 @@ import type { FileEntry, SessionInfo } from '@earendil-works/pi-coding-agent';
 import { describe, expect, it } from 'vitest';
 
 import type { SessionSummary, ToolItem } from '../shared/types';
-import { projectTranscript, toHistorySummary } from './pi-sessions';
+import { projectContextUsage, projectTranscript, toHistorySummary } from './pi-sessions';
 
 const summary: SessionSummary = {
   id: 'history:test',
@@ -127,6 +127,78 @@ describe('projectTranscript', () => {
 
     expect(result.items.map((item) => item.id)).toEqual(['root', 'new']);
     expect(result.stats.usage.totalTokens).toBe(0);
+  });
+});
+
+describe('projectContextUsage', () => {
+  function assistant(id: string, parentId: string, totalTokens: number): FileEntry {
+    return entry({
+      type: 'message',
+      id,
+      parentId,
+      timestamp: '2026-01-01T00:00:01.000Z',
+      message: {
+        role: 'assistant',
+        provider: 'openai',
+        model: 'gpt-test',
+        content: [{ type: 'text', text: 'Done' }],
+        usage: { input: totalTokens, output: 0, totalTokens },
+        stopReason: 'stop',
+        timestamp: 2,
+      },
+    });
+  }
+
+  it('uses the latest response context instead of cumulative session tokens', () => {
+    const context = projectContextUsage(
+      [
+        entry({
+          type: 'message',
+          id: 'root',
+          parentId: null,
+          timestamp: '2026-01-01T00:00:00.000Z',
+          message: { role: 'user', content: 'Hello', timestamp: 1 },
+        }),
+        assistant('first', 'root', 40),
+        assistant('latest', 'first', 60),
+      ],
+      200,
+    );
+
+    expect(context).toEqual({ tokens: 60, contextWindow: 200, percent: 30 });
+  });
+
+  it('marks pre-compaction usage stale until a fresh assistant response', () => {
+    const entries = [
+      entry({
+        type: 'message',
+        id: 'root',
+        parentId: null,
+        timestamp: '2026-01-01T00:00:00.000Z',
+        message: { role: 'user', content: 'Hello', timestamp: 1 },
+      }),
+      assistant('before', 'root', 80),
+      entry({
+        type: 'compaction',
+        id: 'compact',
+        parentId: 'before',
+        timestamp: '2026-01-01T00:00:02.000Z',
+        summary: 'Compacted context',
+        firstKeptEntryId: 'before',
+        tokensBefore: 80,
+      }),
+    ];
+
+    expect(projectContextUsage(entries, 200)).toEqual({
+      tokens: null,
+      contextWindow: 200,
+      percent: null,
+    });
+    expect(projectContextUsage([...entries, assistant('after', 'compact', 25)], 200)).toEqual({
+      tokens: 25,
+      contextWindow: 200,
+      percent: 12.5,
+    });
   });
 });
 

@@ -1,15 +1,22 @@
 import { readFile, readdir, realpath, stat } from 'node:fs/promises';
-import { basename, relative, resolve } from 'node:path';
+import { basename, dirname, relative, resolve } from 'node:path';
 
 import {
+  buildSessionProjection,
+  calculateContextTokens,
+  estimateTokens,
+  getLatestCompactionEntry,
+  ModelRuntime,
   parseSessionEntries,
   SessionManager,
   type FileEntry,
   type SessionEntry,
   type SessionInfo,
+  type SessionProjection,
 } from '@earendil-works/pi-coding-agent';
 
 import type {
+  ContextUsage,
   DisplayContent,
   MessageItem,
   SessionDetail,
@@ -145,6 +152,94 @@ function activeBranch(entries: SessionEntry[]): SessionEntry[] {
     current = current.parentId ? byId.get(current.parentId) : undefined;
   }
   return branch.reverse();
+}
+
+function validAssistantUsage(message: SessionProjection['messages'][number]) {
+  if (
+    message.role !== 'assistant' ||
+    message.stopReason === 'aborted' ||
+    message.stopReason === 'error' ||
+    !message.usage ||
+    calculateContextTokens(message.usage) <= 0
+  ) {
+    return undefined;
+  }
+  return message.usage;
+}
+
+// Match Pi's footer/compaction estimate using the public projection helpers.
+function estimateProjectedContextTokens(
+  projection: SessionProjection,
+  branch: SessionEntry[],
+): number {
+  const { messages } = projection;
+  let lastUsageIndex: number | undefined;
+  let usageTokens = 0;
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const usage = validAssistantUsage(messages[index]!);
+    if (usage) {
+      lastUsageIndex = index;
+      usageTokens = calculateContextTokens(usage);
+      break;
+    }
+  }
+
+  if (lastUsageIndex !== undefined) {
+    let projectedMessageIndex = 0;
+    let usageEntryId: string | undefined;
+    for (const entry of projection.entries) {
+      const nextMessageIndex = projectedMessageIndex + entry.messages.length;
+      if (lastUsageIndex < nextMessageIndex) {
+        usageEntryId = entry.sourceEntry.id;
+        break;
+      }
+      projectedMessageIndex = nextMessageIndex;
+    }
+    const usageEntryIndex = usageEntryId
+      ? branch.findIndex((entry) => entry.id === usageEntryId)
+      : -1;
+    const latestInvalidatingEntryIndex = branch.findLastIndex(
+      (entry) => entry.type === 'context_edit' || entry.type === 'compaction',
+    );
+    if (usageEntryIndex > latestInvalidatingEntryIndex) {
+      const trailingTokens = messages
+        .slice(lastUsageIndex + 1)
+        .reduce((total, message) => total + estimateTokens(message), 0);
+      return usageTokens + trailingTokens;
+    }
+  }
+
+  return messages.reduce((total, message) => total + estimateTokens(message), 0);
+}
+
+export function projectContextUsage(
+  fileEntries: FileEntry[],
+  contextWindow: number,
+): ContextUsage | undefined {
+  if (!Number.isFinite(contextWindow) || contextWindow <= 0) return undefined;
+  const entries = fileEntries.filter((entry): entry is SessionEntry => entry.type !== 'session');
+  const branch = activeBranch(entries);
+  const projection = buildSessionProjection(entries);
+  const latestCompaction = getLatestCompactionEntry(branch);
+
+  if (latestCompaction) {
+    const projectedAssistants = new Set(
+      projection.entries
+        .filter((entry) => entry.messages.some((message) => validAssistantUsage(message)))
+        .map((entry) => entry.sourceEntry.id),
+    );
+    const compactionIndex = branch.findIndex((entry) => entry.id === latestCompaction.id);
+    const hasPostCompactionUsage = branch
+      .slice(compactionIndex + 1)
+      .some((entry) => projectedAssistants.has(entry.id));
+    if (!hasPostCompactionUsage) {
+      // Pre-compaction response usage describes the old context, not the summarized one.
+      return { tokens: null, contextWindow, percent: null };
+    }
+  }
+
+  const tokens = estimateProjectedContextTokens(projection, branch);
+  return { tokens, contextWindow, percent: (tokens / contextWindow) * 100 };
 }
 
 function messageItem(
@@ -299,8 +394,27 @@ export function projectTranscript(
 export class PiSessionStore {
   private historyCache?: { expires: number; data: SessionSummary[] };
   private historyInFlight?: Promise<SessionSummary[]>;
+  private modelRuntime?: Promise<ModelRuntime>;
 
   constructor(readonly sessionsDir: string) {}
+
+  private async contextWindow(model: string | undefined): Promise<number | undefined> {
+    const separator = model?.indexOf('/') ?? -1;
+    if (!model || separator <= 0) return undefined;
+    try {
+      this.modelRuntime ??= ModelRuntime.create({
+        modelsPath: resolve(dirname(this.sessionsDir), 'models.json'),
+        allowModelNetwork: false,
+        refreshOnCreate: false,
+      });
+      const runtime = await this.modelRuntime;
+      return runtime.getModel(model.slice(0, separator), model.slice(separator + 1))?.contextWindow;
+    } catch {
+      // A model configuration problem must not make the transcript unavailable.
+      this.modelRuntime = undefined;
+      return undefined;
+    }
+  }
 
   async listHistory(): Promise<SessionSummary[]> {
     if (this.historyCache && this.historyCache.expires > Date.now()) {
@@ -402,7 +516,16 @@ export class PiSessionStore {
         // Pi may be in the middle of appending the final JSONL record.
       }
     }
-    const projected = projectTranscript(parseSessionEntries(validLines.join('\n')), actualSummary);
-    return { summary: actualSummary, ...projected };
+    const fileEntries = parseSessionEntries(validLines.join('\n'));
+    const projected = projectTranscript(fileEntries, actualSummary);
+    const contextWindow = await this.contextWindow(projected.stats.model);
+    const contextUsage = contextWindow
+      ? projectContextUsage(fileEntries, contextWindow)
+      : undefined;
+    return {
+      summary: actualSummary,
+      ...projected,
+      stats: { ...projected.stats, ...(contextUsage ? { contextUsage } : {}) },
+    };
   }
 }
