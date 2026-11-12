@@ -19,6 +19,37 @@ function entry(value: Record<string, unknown>): FileEntry {
 }
 
 describe('projectTranscript', () => {
+  it('keeps error-only assistant messages and their error text', () => {
+    const result = projectTranscript(
+      [
+        entry({
+          type: 'message',
+          id: 'failed',
+          parentId: null,
+          timestamp: '2026-01-01T00:00:00.000Z',
+          message: {
+            role: 'assistant',
+            content: [],
+            stopReason: 'error',
+            errorMessage: 'Provider rate limit exceeded',
+            timestamp: 1,
+          },
+        }),
+      ],
+      summary,
+    );
+
+    expect(result.items).toEqual([
+      expect.objectContaining({
+        id: 'failed',
+        type: 'message',
+        role: 'assistant',
+        stopReason: 'error',
+        errorMessage: 'Provider rate limit exceeded',
+      }),
+    ]);
+  });
+
   it('pairs tool calls with results and totals all usage', () => {
     const result = projectTranscript(
       [

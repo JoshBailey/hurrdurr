@@ -239,10 +239,12 @@ export class SessionService {
   async prompt(paneId: string, text: string, expectedPath?: string): Promise<void> {
     const agent = await this.resolveTarget(paneId, expectedPath);
     assertCondition(
-      agent.agent_status === 'idle' || agent.agent_status === 'done',
+      agent.agent_status === 'idle' ||
+        agent.agent_status === 'done' ||
+        agent.agent_status === 'error',
       409,
       'agent_not_idle',
-      `Pi is ${agent.agent_status}; prompts are accepted only while idle or done.`,
+      `Pi is ${agent.agent_status}; prompts are accepted only while idle, done, or after an error.`,
     );
     await this.herdr.prompt(agent.pane_id, text);
   }

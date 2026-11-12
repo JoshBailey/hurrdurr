@@ -14,7 +14,7 @@ export const STATUS_DESCRIPTIONS: Record<AgentStatus, string> = {
   working: 'Pi is processing your request',
   blocked: 'Review the approval or question below',
   done: 'Response ready; Pi can accept another prompt',
-  error: 'Review the session output before continuing',
+  error: 'Review the error above; Pi can accept another prompt',
   unknown: 'Prompt controls are disabled until Pi reports ready',
 };
 

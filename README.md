@@ -9,7 +9,7 @@ mirroring the whole terminal.
 - Discover live Pi terminals and search arbitrary Pi history.
 - Render Markdown/GFM, highlighted code, collapsible tool calls/results, diffs,
   session model/token/cost totals, and current context-window consumption.
-- Send prompts while Pi is idle or done; draft the next prompt while Pi is busy.
+- Send prompts while Pi is idle, done, or recovering from an error; draft the next prompt while Pi is busy.
 - Review blocked terminal dialogs and send a small allowlist of approval keys.
 - Create a Pi session beneath a configurable project root, with an explicit
   session ID that maps to structured history as soon as Pi persists it.
@@ -37,8 +37,8 @@ All screenshots use a synthetic demo session and are captured at 390×844.
   keys while a new session has no persisted JSONL file.
 - Terminals without a unique Pi session-path mapping show an explicit warning.
   The backend never guesses a transcript from cwd or timestamps.
-- Prompts are rejected while working, blocked, errored, or unknown; there is no
-  steering or follow-up queue.
+- Prompts are rejected while working, blocked, or unknown; settled errors can be
+  followed by another prompt. There is no steering or follow-up queue.
 - The service worker caches only application-shell assets. `/api/` responses and
   transcripts are never added to Cache Storage.
 

@@ -68,8 +68,9 @@ usage/cost.
 - Resume: validate a JSONL file beneath Pi's session root, ensure its cwd exists
   and it is not already live, then run Pi with `--session <path>` and an explicit
   `pi.session` label in a new Core terminal.
-- Prompt: re-read Core state and allow only `idle` or `done`, then use `send`
-  without `--wait` so the HTTP request does not block for a model turn.
+- Prompt: re-read Core state and allow the settled `idle`, `done`, or `error`
+  states, then use `send` without `--wait` so the HTTP request does not block
+  for a model turn. Pi's `error` state is resting and accepts another prompt.
 - Stop: use `interrupt`; this aborts the turn without closing the terminal.
 - Approvals and pre-persistence fallback: read the visible terminal and send
   only allowlisted logical keys. Fallback keys are accepted for blocked dialogs

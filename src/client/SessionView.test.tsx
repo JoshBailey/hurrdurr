@@ -105,6 +105,22 @@ describe('SessionView stats', () => {
 });
 
 describe('SessionView composer', () => {
+  it('allows another prompt after an error', async () => {
+    mocks.prompt.mockClear();
+    mocks.prompt.mockResolvedValue(undefined);
+    const summary = liveSession('error');
+    const viewProps = props();
+    render(<SessionView summary={summary} detail={undefined} {...viewProps} />);
+    const input = screen.getByRole('textbox', { name: 'Message Pi' });
+
+    fireEvent.change(input, { target: { value: 'Try again' } });
+    const send = screen.getByRole('button', { name: 'Send prompt' }) as HTMLButtonElement;
+    expect(send.disabled).toBe(false);
+    fireEvent.click(send);
+
+    await waitFor(() => expect(mocks.prompt).toHaveBeenCalledWith(summary, 'Try again'));
+  });
+
   it('accepts a draft while working and submits it when the turn is done', async () => {
     mocks.prompt.mockClear();
     const viewProps = props();

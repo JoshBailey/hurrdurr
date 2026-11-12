@@ -109,7 +109,9 @@ export function SessionView({
   const scrollRef = useRef<HTMLDivElement>(null);
   const stickToBottom = useRef(true);
   const isLive = summary.kind === 'live';
-  const canPrompt = isLive && (summary.status === 'idle' || summary.status === 'done');
+  const canPrompt =
+    isLive &&
+    (summary.status === 'idle' || summary.status === 'done' || summary.status === 'error');
 
   useEffect(() => {
     const element = scrollRef.current;

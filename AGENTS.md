@@ -80,8 +80,8 @@ API/transcript responses in the service worker.
   shell command strings from user input.
 - Re-read live Core state before every mutation. Use expected session paths to
   prevent acting on a replaced terminal.
-- Accept prompts only when Pi is `idle` or `done`. Stop uses `interrupt`; close
-  uses `kill` and requires confirmation.
+- Accept prompts only in Pi's settled `idle`, `done`, or `error` states. Stop
+  uses `interrupt`; close uses `kill` and requires confirmation.
 - New sessions are restricted to immediate child directories of `PROJECTS_ROOT`
   (`~/projects` by default). Historical session paths must remain beneath Pi's
   session root after canonicalization.

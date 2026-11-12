@@ -61,8 +61,8 @@ describe('SessionService controls', () => {
     expect(herdr.prompt).not.toHaveBeenCalled();
   });
 
-  it('submits prompts while idle', async () => {
-    const { service, herdr } = serviceWith('idle');
+  it.each(['idle', 'done', 'error'] as const)('submits prompts while %s', async (status) => {
+    const { service, herdr } = serviceWith(status);
     await service.prompt('w1:p1', 'test');
     expect(herdr.prompt).toHaveBeenCalledWith('w1:p1', 'test');
   });

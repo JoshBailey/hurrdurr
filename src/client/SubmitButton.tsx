@@ -6,7 +6,7 @@ const STATUS_LABELS: Record<AgentStatus, string> = {
   working: 'Working',
   blocked: 'Input needed',
   done: 'Send',
-  error: 'Error',
+  error: 'Send',
   unknown: 'Not ready',
 };
 
@@ -19,16 +19,18 @@ export function SubmitButton({
   disabled: boolean;
   onSubmit: () => void;
 }) {
+  const canPrompt = status === 'idle' || status === 'done' || status === 'error';
+
   return (
     <button
       className={`send-button ${status}`}
       type="button"
       onClick={onSubmit}
       disabled={disabled}
-      aria-label={status === 'idle' || status === 'done' ? 'Send prompt' : STATUS_LABELS[status]}
+      aria-label={canPrompt ? 'Send prompt' : STATUS_LABELS[status]}
       title={STATUS_DESCRIPTIONS[status]}
     >
-      {status === 'idle' || status === 'done' ? (
+      {canPrompt ? (
         <span aria-hidden="true">↑</span>
       ) : (
         <span className="submit-status-dot" aria-hidden="true" />

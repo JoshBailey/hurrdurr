@@ -248,6 +248,10 @@ function messageItem(
   content: unknown,
   message?: MessageLike,
 ): MessageItem {
+  const errorMessage =
+    message?.stopReason === 'error'
+      ? (message.errorMessage ?? 'Unknown error')
+      : message?.errorMessage;
   return {
     id: entry.id,
     type: 'message',
@@ -255,7 +259,7 @@ function messageItem(
     content: displayContent(content),
     timestamp: message?.timestamp ?? Date.parse(entry.timestamp),
     ...(message?.stopReason ? { stopReason: message.stopReason } : {}),
-    ...(message?.errorMessage ? { errorMessage: message.errorMessage } : {}),
+    ...(errorMessage ? { errorMessage } : {}),
     ...(message?.customType ? { customType: message.customType } : {}),
   };
 }
@@ -359,7 +363,9 @@ export function projectTranscript(
     if (message.provider && message.model) assistantModel = `${message.provider}/${message.model}`;
     const content = Array.isArray(message.content) ? message.content : [];
     const text = displayContent(content);
-    if (text.length) items.push(messageItem(entry, 'assistant', text, message));
+    if (text.length || message.stopReason === 'error' || message.errorMessage) {
+      items.push(messageItem(entry, 'assistant', text, message));
+    }
 
     for (const block of content) {
       if (!block || typeof block !== 'object' || block.type !== 'toolCall') continue;
