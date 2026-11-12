@@ -22,6 +22,7 @@ export interface SessionSummary {
 }
 
 export interface BootstrapData {
+  projectsRoot: string;
   projects: ProjectInfo[];
   liveSessions: SessionSummary[];
   historicalSessions: SessionSummary[];

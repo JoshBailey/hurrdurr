@@ -3,18 +3,24 @@ import { useMemo, useState } from 'react';
 import type { BootstrapData, SessionSummary } from '../shared/types';
 import { StatusBadge } from './StatusBadge';
 
-function shortCwd(cwd: string, projectsRoot = '/home/djehuty/projects/'): string {
-  return cwd.startsWith(projectsRoot) ? `~/projects/${cwd.slice(projectsRoot.length)}` : cwd;
+function shortCwd(cwd: string, projectsRoot: string): string {
+  const root = projectsRoot.replace(/\/+$/, '');
+  if (cwd === root) return root.split('/').at(-1) ?? root;
+  if (!cwd.startsWith(`${root}/`)) return cwd;
+  const rootName = root.split('/').at(-1) ?? 'projects';
+  return `${rootName}/${cwd.slice(root.length + 1)}`;
 }
 
 function SessionCard({
   session,
   onOpen,
   onResume,
+  projectsRoot,
 }: {
   session: SessionSummary;
   onOpen: () => void;
   onResume?: () => void;
+  projectsRoot: string;
 }) {
   return (
     <article className="session-card">
@@ -25,7 +31,7 @@ function SessionCard({
         </span>
         <span className="session-preview">{session.preview || 'No messages'}</span>
         <span className="session-meta">
-          <span>{shortCwd(session.cwd) || 'Unknown directory'}</span>
+          <span>{shortCwd(session.cwd, projectsRoot) || 'Unknown directory'}</span>
           <span>{session.messageCount} messages</span>
         </span>
         {session.mapping && session.mapping !== 'mapped' && (
@@ -111,6 +117,7 @@ export function SessionHome({
             session={session}
             onOpen={() => onOpen(session)}
             onResume={tab === 'history' && session.path ? () => onResume(session.path!) : undefined}
+            projectsRoot={data.projectsRoot}
           />
         ))}
         {!filtered.length && (

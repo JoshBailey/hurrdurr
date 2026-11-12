@@ -52,6 +52,7 @@ describe('API integration with isolated Herdr', () => {
     expect(bootstrap.statusCode).toBe(200);
     expect(bootstrap.headers['cache-control']).toBe('no-store');
     const body = bootstrap.json();
+    expect(body.projectsRoot).toBe(join(root, 'projects'));
     expect(body.projects).toEqual([{ name: 'demo', path: projectPath }]);
     expect(body.liveSessions).toHaveLength(1);
     expect(body.historicalSessions).toHaveLength(1);

@@ -1,0 +1,57 @@
+import { homedir } from 'node:os';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+
+const repositoryRoot = process.cwd();
+const templatePath = join(repositoryRoot, 'systemd', 'herdr-pwa.service.template');
+const systemdUserDir = resolve(
+  process.env.SYSTEMD_USER_DIR ?? join(homedir(), '.config', 'systemd', 'user'),
+);
+
+function systemdValue(value: string): string {
+  return value
+    .replace(/%/g, '%%')
+    .replace(/\\/g, '\\\\')
+    .replace(/"/g, '\\"')
+    .replace(/[\r\n]/g, '');
+}
+
+const publicOrigin = process.env.PUBLIC_ORIGIN?.replace(/\/$/, '');
+if (publicOrigin) {
+  const url = new URL(publicOrigin);
+  if (url.protocol !== 'https:' || url.origin !== publicOrigin) {
+    throw new Error('PUBLIC_ORIGIN must be an HTTPS origin without a path.');
+  }
+}
+
+const replacements: Record<string, string> = {
+  WORKING_DIRECTORY: repositoryRoot,
+  HOST: process.env.HOST ?? '127.0.0.1',
+  PORT: process.env.PORT ?? '8787',
+  PROJECTS_ROOT: resolve(process.env.PROJECTS_ROOT ?? join(homedir(), 'projects')),
+  PI_AGENT_DIR: resolve(process.env.PI_AGENT_DIR ?? join(homedir(), '.pi', 'agent')),
+  HERDR_BIN: process.env.HERDR_BIN ?? 'herdr-core',
+  PUBLIC_ORIGIN_LINE: publicOrigin
+    ? `Environment="PUBLIC_ORIGIN=${systemdValue(publicOrigin)}"`
+    : '# Optional: Environment="PUBLIC_ORIGIN=https://your-machine.your-tailnet.ts.net"',
+  PATH: process.env.PATH ?? '/usr/local/bin:/usr/bin:/bin',
+  NODE_BINARY: process.execPath,
+};
+
+let unit = await readFile(templatePath, 'utf8');
+for (const [key, rawValue] of Object.entries(replacements)) {
+  const value = key === 'PUBLIC_ORIGIN_LINE' ? rawValue : systemdValue(rawValue);
+  unit = unit.replaceAll(`@${key}@`, value);
+}
+if (/@[A-Z_]+@/.test(unit)) {
+  throw new Error('Not all systemd template placeholders were replaced.');
+}
+
+await mkdir(systemdUserDir, { recursive: true });
+const outputPath = join(systemdUserDir, 'herdr-pwa.service');
+await writeFile(outputPath, unit, { mode: 0o644 });
+
+console.log(`Installed ${outputPath}`);
+console.log('Next steps:');
+console.log('  systemctl --user daemon-reload');
+console.log('  systemctl --user enable --now herdr-pwa.service');

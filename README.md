@@ -1,44 +1,48 @@
 # Herdr Mobile
 
-An Android-first PWA for controlling **Pi sessions in Herdr** over a private
-Tailscale network. It provides structured Pi history rather than mirroring the
-whole terminal.
+An Android-first PWA for viewing and controlling **Pi sessions in Herdr Core**
+over a private Tailscale network. It provides structured transcripts rather than
+mirroring the whole terminal.
 
-## MVP capabilities
+## Capabilities
 
-- Discover live Pi panes and search arbitrary Pi history.
+- Discover live Pi terminals and search arbitrary Pi history.
 - Render Markdown/GFM, highlighted code, collapsible tool calls/results, diffs,
   and session model/token/cost totals.
 - Send prompts while Pi is idle or done; abort a turn without closing Pi.
 - Review blocked terminal dialogs and send a small allowlist of approval keys.
-- Create a Pi session in an immediate child of `~/projects`.
+- Create a Pi session beneath a configurable project root.
 - Resume any historical Pi JSONL session in a new Herdr Core terminal.
-- Close a live Herdr pane after confirmation.
+- Stop the current turn or close a live terminal after confirmation.
 - Install as a PWA over Tailscale Serve HTTPS.
 
-## Deliberate limits
+## Security and limits
 
 - **Every device on the tailnet is trusted. There is no application login.**
   Never expose this service with Tailscale Funnel or a public reverse proxy.
-- Pi only. Other Herdr agent kinds are not displayed.
+- Pi only. Other Herdr Core agent kinds are not displayed.
 - Existing interactive sessions update at persisted message/tool boundaries,
   not token by token.
-- Approval and question dialogs use a terminal fallback because Herdr does not
-  expose them as typed Pi objects.
-- Panes without a unique `herdr:pi` session-path mapping show an explicit
-  warning. The backend never guesses a transcript from cwd or timestamps.
-- Prompts are rejected while working, blocked, or unknown; there is no steering
-  or follow-up queue in this version.
-- The service worker precaches only the application shell. `/api/` responses and
-  transcripts are never cached by Workbox.
+- Approval and question dialogs use a terminal fallback because Herdr Core does
+  not expose them as typed Pi objects.
+- Terminals without a unique Pi session-path mapping show an explicit warning.
+  The backend never guesses a transcript from cwd or timestamps.
+- Prompts are rejected while working, blocked, errored, or unknown; there is no
+  steering or follow-up queue.
+- The service worker caches only application-shell assets. `/api/` responses and
+  transcripts are never added to Cache Storage.
 
 ## Requirements
 
 - Node.js 22 or newer
 - Herdr Core 0.1.20 or a compatible newer release
 - Pi 1.5.2 session format (the npm package is pinned)
-- Tailscale with HTTPS certificates enabled
-- systemd user services for the supplied deployment unit
+- Tailscale with HTTPS certificates enabled for private HTTPS access
+
+Linux is recommended for full live-session discovery because the broker fallback
+reads selected fields from `/proc`. The supplied systemd service is Linux-only;
+other platforms can run `npm start` after a production build, but unlabeled live
+sessions may remain unmapped.
 
 ## Development
 
@@ -51,44 +55,65 @@ npm run dev
 The Vite UI is at `http://127.0.0.1:5173`; its `/api` requests proxy to the
 backend at `127.0.0.1:8787`.
 
-Useful checks:
+### Configuration
+
+Environment variables are documented in `.env.example`. The backend does not
+load `.env` automatically; export variables or supply them through the generated
+systemd unit.
+
+| Variable        | Default       | Purpose                                       |
+| --------------- | ------------- | --------------------------------------------- |
+| `HERDR_BIN`     | `herdr-core`  | Herdr Core executable                         |
+| `HOST`          | `127.0.0.1`   | Backend listen address; keep loopback-only    |
+| `PORT`          | `8787`        | Backend port                                  |
+| `PROJECTS_ROOT` | `~/projects`  | Only immediate children can host new sessions |
+| `PI_AGENT_DIR`  | `~/.pi/agent` | Pi configuration and session storage          |
+| `PUBLIC_ORIGIN` | unset         | Optional HTTPS origin allowed for mutations   |
+
+## Checks
 
 ```bash
 npm run typecheck
 npm test
 npm run format:check
 npm run build
+npm audit
 ```
 
-Environment variables are documented in `.env.example`. The backend does not
-load `.env` automatically; export variables or use the systemd unit.
+## Production with systemd
 
-## Production on this machine
-
-Build and install the user service:
+Build and generate a user service for the **current clone and user**:
 
 ```bash
 npm ci
 npm run icons
 npm run build
-mkdir -p ~/.config/systemd/user
-cp systemd/herdr-pwa.service ~/.config/systemd/user/herdr-pwa.service
+PUBLIC_ORIGIN=https://your-machine.your-tailnet.ts.net npm run service:install
 systemctl --user daemon-reload
 systemctl --user enable --now herdr-pwa.service
 ```
 
-The unit starts at login and restarts on failure. It does not enable lingering,
-so it is not intended to start before login.
+`PUBLIC_ORIGIN` is optional but recommended. `PROJECTS_ROOT`, `PI_AGENT_DIR`,
+`HERDR_BIN`, `HOST`, and `PORT` can be overridden in the same command.
+`SYSTEMD_USER_DIR` changes where the unit is written, which is also useful for
+installer testing.
+
+The installer reads `systemd/herdr-pwa.service.template` and writes local,
+machine-specific values only to `~/.config/systemd/user/herdr-pwa.service`.
+The unit starts at login and restarts on failure; it does not enable lingering.
 
 Expose the loopback backend privately:
 
 ```bash
-sudo tailscale serve --bg --yes --https=443 http://127.0.0.1:8787
+tailscale serve --bg --yes --https=443 http://127.0.0.1:8787
 tailscale serve status
 ```
 
-Then open **https://openclaw.tailaf15ae.ts.net/** on the Android phone and use
-Chrome's **Add to Home screen / Install app** action.
+If the host requires root for Serve configuration, run the same command with
+`sudo`. Do **not** enable Funnel.
+
+Then open **https://your-machine.your-tailnet.ts.net/** on the Android phone and
+use Chrome's **Add to Home screen / Install app** action.
 
 Operate the service:
 
@@ -106,11 +131,9 @@ npm run build
 systemctl --user restart herdr-pwa
 ```
 
-To remove private HTTPS access without stopping the backend:
-
-```bash
-sudo tailscale serve reset
-```
+Regenerate the unit with `npm run service:install` only when its paths or
+configuration change. To remove private HTTPS access without stopping the
+backend, run `tailscale serve reset` (with `sudo` if required).
 
 ## Architecture
 
@@ -122,8 +145,10 @@ sudo tailscale serve reset
   guards.
 - `src/server/app.ts`: same-origin REST/SSE API and production static hosting.
 - `src/client/`: React mobile UI and rich transcript rendering.
-- `docs/feasibility.md`: verified Herdr/Pi contracts and control mapping.
+- `scripts/install-service.ts`: portable systemd unit generator.
+- `docs/feasibility.md`: verified Herdr Core/Pi contracts and control mapping.
 
 Pi JSONL remains authoritative. There is no duplicate transcript database.
-Herdr Core state is re-read before every mutation, and an expected session path can
-resolve a moved terminal while preventing an action against a replaced session.
+Herdr Core state is re-read before every mutation, and an expected session path
+can resolve a moved terminal while preventing an action against a replaced
+session.

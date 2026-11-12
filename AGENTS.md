@@ -26,6 +26,7 @@ npm run format:check      # Check formatting
 npm run build             # Typecheck and production PWA build
 npm audit                 # Dependency vulnerability check
 npm run icons             # Regenerate PWA icons when artwork changes
+npm run service:install   # Generate a local systemd user unit
 ```
 
 Production runs through the systemd user service:
@@ -81,9 +82,9 @@ API/transcript responses in the service worker.
   prevent acting on a replaced terminal.
 - Accept prompts only when Pi is `idle` or `done`. Stop uses `interrupt`; close
   uses `kill` and requires confirmation.
-- New sessions are restricted to immediate child directories of `~/projects`.
-  Historical session paths must remain beneath Pi's session root after
-  canonicalization.
+- New sessions are restricted to immediate child directories of `PROJECTS_ROOT`
+  (`~/projects` by default). Historical session paths must remain beneath Pi's
+  session root after canonicalization.
 - Never guess a live session's JSONL path from cwd, title, or timestamps. Use an
   explicit `pi.session` label, `PI_SESSION_FILE`, or a unique intercom session ID
   resolved against Pi's session header.
@@ -114,9 +115,11 @@ Storage.
 
 ## Deployment changes
 
-Keep `systemd/herdr-pwa.service` synchronized with the installed unit at
-`~/.config/systemd/user/herdr-pwa.service` when changing deployment behavior.
-Run `systemctl --user daemon-reload` and restart the service afterward.
+Keep deployment behavior in `systemd/herdr-pwa.service.template` and
+`scripts/install-service.ts`; never commit machine-specific generated units or
+local origins. Test generation with `SYSTEMD_USER_DIR` pointed at a temporary
+directory. Run `systemctl --user daemon-reload` and restart the service after
+installing deployment changes.
 
 Update `README.md` and `docs/feasibility.md` when setup, security assumptions,
 or verified integration behavior changes. Make atomic commits with tests and

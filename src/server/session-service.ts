@@ -109,7 +109,13 @@ export class SessionService {
       this.liveSessions(),
       this.store.listHistory(),
     ]);
-    return { projects, liveSessions, historicalSessions, serverTime: new Date().toISOString() };
+    return {
+      projectsRoot: this.projectsRoot,
+      projects,
+      liveSessions,
+      historicalSessions,
+      serverTime: new Date().toISOString(),
+    };
   }
 
   private containsSessionPath(path: string): boolean {
@@ -179,7 +185,7 @@ export class SessionService {
       dirname(canonical) === root,
       400,
       'invalid_project',
-      'New sessions are limited to immediate child directories of ~/projects.',
+      `New sessions are limited to immediate child directories of ${root}.`,
     );
     const info = await stat(canonical);
     assertCondition(info.isDirectory(), 400, 'invalid_project', 'Project is not a directory.');
