@@ -1,0 +1,92 @@
+import { useEffect, useState, type FormEvent } from 'react';
+
+import type { ProjectInfo } from '../shared/types';
+
+export function NewSessionDialog({
+  projects,
+  busy,
+  onCancel,
+  onCreate,
+}: {
+  projects: ProjectInfo[];
+  busy: boolean;
+  onCancel: () => void;
+  onCreate: (input: { cwd: string; name?: string; initialPrompt?: string }) => void;
+}) {
+  const [cwd, setCwd] = useState(projects[0]?.path ?? '');
+  const [name, setName] = useState('');
+  const [initialPrompt, setInitialPrompt] = useState('');
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !busy) onCancel();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [busy, onCancel]);
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    onCreate({
+      cwd,
+      ...(name.trim() ? { name: name.trim() } : {}),
+      ...(initialPrompt.trim() ? { initialPrompt: initialPrompt.trim() } : {}),
+    });
+  };
+
+  return (
+    <div className="dialog-backdrop" role="presentation" onMouseDown={busy ? undefined : onCancel}>
+      <section
+        className="dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="new-session-title"
+        onMouseDown={(event) => event.stopPropagation()}
+      >
+        <div className="dialog-handle" />
+        <h2 id="new-session-title">New Pi session</h2>
+        <p className="dialog-description">Starts a new persistent Herdr Core terminal.</p>
+        <form onSubmit={submit}>
+          <label>
+            Project
+            <select value={cwd} onChange={(event) => setCwd(event.target.value)} required>
+              {projects.map((project) => (
+                <option value={project.path} key={project.path}>
+                  {project.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Display name <span className="optional">optional</span>
+            <input
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              maxLength={100}
+              placeholder="Pi defaults if omitted"
+              autoFocus
+            />
+          </label>
+          <label>
+            Initial prompt <span className="optional">optional</span>
+            <textarea
+              value={initialPrompt}
+              onChange={(event) => setInitialPrompt(event.target.value)}
+              rows={4}
+              placeholder="Start work immediately"
+            />
+          </label>
+          <p className="form-note">Model, thinking, tools, and permissions use your Pi defaults.</p>
+          <div className="dialog-actions">
+            <button className="secondary-button" type="button" onClick={onCancel} disabled={busy}>
+              Cancel
+            </button>
+            <button className="primary-button" type="submit" disabled={busy || !cwd}>
+              {busy ? 'Starting…' : 'Start session'}
+            </button>
+          </div>
+        </form>
+      </section>
+    </div>
+  );
+}

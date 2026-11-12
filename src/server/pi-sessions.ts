@@ -1,0 +1,394 @@
+import { readFile, readdir, realpath, stat } from 'node:fs/promises';
+import { basename, relative, resolve } from 'node:path';
+
+import {
+  parseSessionEntries,
+  SessionManager,
+  type FileEntry,
+  type SessionEntry,
+  type SessionInfo,
+} from '@earendil-works/pi-coding-agent';
+
+import type {
+  DisplayContent,
+  MessageItem,
+  SessionDetail,
+  SessionStats,
+  SessionSummary,
+  ToolItem,
+  TranscriptItem,
+  UsageTotals,
+} from '../shared/types';
+import { ServiceError } from './errors';
+
+interface UsageLike {
+  input?: number;
+  output?: number;
+  cacheRead?: number;
+  cacheWrite?: number;
+  reasoning?: number;
+  totalTokens?: number;
+  cost?: { total?: number };
+}
+
+interface MessageLike {
+  role?: string;
+  content?: unknown;
+  timestamp?: number;
+  toolCallId?: string;
+  toolName?: string;
+  isError?: boolean;
+  details?: unknown;
+  usage?: UsageLike;
+  command?: string;
+  output?: string;
+  exitCode?: number;
+  cancelled?: boolean;
+  truncated?: boolean;
+  display?: boolean;
+  customType?: string;
+  stopReason?: string;
+  errorMessage?: string;
+  provider?: string;
+  model?: string;
+}
+
+const EMPTY_USAGE: UsageTotals = {
+  input: 0,
+  output: 0,
+  cacheRead: 0,
+  cacheWrite: 0,
+  reasoning: 0,
+  totalTokens: 0,
+  cost: 0,
+};
+
+export function historyId(path: string): string {
+  return `history:${Buffer.from(path).toString('base64url')}`;
+}
+
+export function toHistorySummary(info: SessionInfo): SessionSummary {
+  const preview = info.firstMessage.trim().replace(/\s+/g, ' ').slice(0, 180);
+  const rawName =
+    info.name?.trim().replace(/\s+/g, ' ') || preview || `Session ${info.id.slice(0, 8)}`;
+  const name = rawName.length > 120 ? `${rawName.slice(0, 119)}…` : rawName;
+  return {
+    id: historyId(info.path),
+    kind: 'history',
+    sessionId: info.id,
+    path: info.path,
+    name,
+    cwd: info.cwd,
+    preview,
+    messageCount: info.messageCount,
+    modified: info.modified.toISOString(),
+  };
+}
+
+function emptyUsage(): UsageTotals {
+  return { ...EMPTY_USAGE };
+}
+
+function addUsage(target: UsageTotals, usage?: UsageLike): void {
+  if (!usage) return;
+  target.input += usage.input ?? 0;
+  target.output += usage.output ?? 0;
+  target.cacheRead += usage.cacheRead ?? 0;
+  target.cacheWrite += usage.cacheWrite ?? 0;
+  target.reasoning += usage.reasoning ?? 0;
+  target.totalTokens += usage.totalTokens ?? 0;
+  target.cost += usage.cost?.total ?? 0;
+}
+
+function displayContent(content: unknown): DisplayContent[] {
+  if (typeof content === 'string') return [{ type: 'text', text: content }];
+  if (!Array.isArray(content)) return [];
+  return content.flatMap((block): DisplayContent[] => {
+    if (!block || typeof block !== 'object') return [];
+    const value = block as { type?: string; text?: unknown; data?: unknown; mimeType?: unknown };
+    if (value.type === 'text' && typeof value.text === 'string') {
+      return [{ type: 'text', text: value.text }];
+    }
+    if (
+      value.type === 'image' &&
+      typeof value.data === 'string' &&
+      typeof value.mimeType === 'string'
+    ) {
+      return [{ type: 'image', data: value.data, mimeType: value.mimeType }];
+    }
+    return [];
+  });
+}
+
+function activeBranch(entries: SessionEntry[]): SessionEntry[] {
+  const byId = new Map(entries.map((entry) => [entry.id, entry]));
+  const branch: SessionEntry[] = [];
+  const seen = new Set<string>();
+  let current = entries.at(-1);
+  while (current && !seen.has(current.id)) {
+    seen.add(current.id);
+    branch.push(current);
+    current = current.parentId ? byId.get(current.parentId) : undefined;
+  }
+  return branch.reverse();
+}
+
+function messageItem(
+  entry: SessionEntry,
+  role: MessageItem['role'],
+  content: unknown,
+  message?: MessageLike,
+): MessageItem {
+  return {
+    id: entry.id,
+    type: 'message',
+    role,
+    content: displayContent(content),
+    timestamp: message?.timestamp ?? Date.parse(entry.timestamp),
+    ...(message?.stopReason ? { stopReason: message.stopReason } : {}),
+    ...(message?.errorMessage ? { errorMessage: message.errorMessage } : {}),
+    ...(message?.customType ? { customType: message.customType } : {}),
+  };
+}
+
+export function projectTranscript(
+  fileEntries: FileEntry[],
+  summary: SessionSummary,
+): Pick<SessionDetail, 'items' | 'stats'> {
+  const entries = fileEntries.filter((entry): entry is SessionEntry => entry.type !== 'session');
+  const items: TranscriptItem[] = [];
+  const tools = new Map<string, ToolItem>();
+  const usage = emptyUsage();
+  let selectedModel: string | undefined;
+  let assistantModel: string | undefined;
+  let thinkingLevel: string | undefined;
+
+  for (const entry of activeBranch(entries)) {
+    if (entry.type === 'model_change') {
+      selectedModel = `${entry.provider}/${entry.modelId}`;
+      continue;
+    }
+    if (entry.type === 'thinking_level_change') {
+      thinkingLevel = entry.thinkingLevel;
+      continue;
+    }
+    if (entry.type === 'usage') {
+      addUsage(usage, entry.usage);
+      continue;
+    }
+    if (entry.type === 'compaction') {
+      addUsage(usage, entry.usage);
+      items.push(messageItem(entry, 'compaction', entry.summary));
+      continue;
+    }
+    if (entry.type === 'branch_summary') {
+      addUsage(usage, entry.usage);
+      items.push(messageItem(entry, 'branchSummary', entry.summary));
+      continue;
+    }
+    if (entry.type === 'custom_message') {
+      if (entry.display) {
+        items.push(
+          messageItem(entry, 'custom', entry.content, {
+            customType: entry.customType,
+            timestamp: Date.parse(entry.timestamp),
+          }),
+        );
+      }
+      continue;
+    }
+    if (entry.type !== 'message') continue;
+
+    const message = entry.message as unknown as MessageLike;
+    if (message.role === 'system') continue;
+    if (message.role === 'user') {
+      items.push(messageItem(entry, 'user', message.content, message));
+      continue;
+    }
+    if (message.role === 'custom') {
+      if (message.display) items.push(messageItem(entry, 'custom', message.content, message));
+      continue;
+    }
+    if (message.role === 'bashExecution') {
+      items.push({
+        id: entry.id,
+        type: 'bash',
+        command: message.command ?? '',
+        output: message.output ?? '',
+        ...(message.exitCode !== undefined ? { exitCode: message.exitCode } : {}),
+        cancelled: message.cancelled ?? false,
+        truncated: message.truncated ?? false,
+        timestamp: message.timestamp ?? Date.parse(entry.timestamp),
+      });
+      continue;
+    }
+    if (message.role === 'toolResult') {
+      addUsage(usage, message.usage);
+      const callId = message.toolCallId ?? entry.id;
+      const tool = tools.get(callId) ?? {
+        id: entry.id,
+        type: 'tool' as const,
+        callId,
+        name: message.toolName ?? 'tool',
+        arguments: {},
+        timestamp: message.timestamp ?? Date.parse(entry.timestamp),
+        status: 'completed' as const,
+      };
+      tool.result = displayContent(message.content);
+      tool.details = message.details;
+      tool.isError = message.isError;
+      tool.status = message.isError ? 'error' : 'completed';
+      if (!tools.has(callId)) {
+        tools.set(callId, tool);
+        items.push(tool);
+      }
+      continue;
+    }
+    if (message.role !== 'assistant') continue;
+
+    addUsage(usage, message.usage);
+    if (message.provider && message.model) assistantModel = `${message.provider}/${message.model}`;
+    const content = Array.isArray(message.content) ? message.content : [];
+    const text = displayContent(content);
+    if (text.length) items.push(messageItem(entry, 'assistant', text, message));
+
+    for (const block of content) {
+      if (!block || typeof block !== 'object' || block.type !== 'toolCall') continue;
+      const call = block as {
+        id?: string;
+        name?: string;
+        arguments?: Record<string, unknown>;
+      };
+      const callId = call.id ?? entry.id;
+      const tool: ToolItem = {
+        id: `${entry.id}:${callId}`,
+        type: 'tool',
+        callId,
+        name: call.name ?? 'tool',
+        arguments: call.arguments ?? {},
+        timestamp: message.timestamp ?? Date.parse(entry.timestamp),
+        status: 'running',
+      };
+      tools.set(callId, tool);
+      items.push(tool);
+    }
+  }
+
+  const stats: SessionStats = {
+    ...(selectedModel || assistantModel ? { model: selectedModel ?? assistantModel } : {}),
+    ...(thinkingLevel ? { thinkingLevel } : {}),
+    usage,
+  };
+  return { items, stats };
+}
+
+export class PiSessionStore {
+  private historyCache?: { expires: number; data: SessionSummary[] };
+  private historyInFlight?: Promise<SessionSummary[]>;
+
+  constructor(readonly sessionsDir: string) {}
+
+  async listHistory(): Promise<SessionSummary[]> {
+    if (this.historyCache && this.historyCache.expires > Date.now()) {
+      return this.historyCache.data;
+    }
+    if (this.historyInFlight) return this.historyInFlight;
+    this.historyInFlight = this.loadHistory();
+    try {
+      const data = await this.historyInFlight;
+      this.historyCache = { data, expires: Date.now() + 1000 };
+      return data;
+    } finally {
+      this.historyInFlight = undefined;
+    }
+  }
+
+  private async loadHistory(): Promise<SessionSummary[]> {
+    try {
+      const directories = await readdir(this.sessionsDir, { withFileTypes: true });
+      const groups = await Promise.all(
+        directories
+          .filter((entry) => entry.isDirectory() || entry.isSymbolicLink())
+          .map((entry) => SessionManager.listAll(resolve(this.sessionsDir, entry.name))),
+      );
+      return groups
+        .flat()
+        .map(toHistorySummary)
+        .sort((a, b) => b.modified.localeCompare(a.modified));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+      throw error;
+    }
+  }
+
+  async validatePath(path: string): Promise<string> {
+    const resolved = resolve(path);
+    const root = resolve(this.sessionsDir);
+    const rel = relative(root, resolved);
+    if (!resolved.endsWith('.jsonl') || rel.startsWith('..') || relative(root, resolved) === '') {
+      throw new ServiceError(400, 'invalid_session_path', 'Not a Pi session file.');
+    }
+    let canonical: string;
+    try {
+      canonical = await realpath(resolved);
+      const info = await stat(canonical);
+      if (!info.isFile()) throw new Error('not a file');
+    } catch {
+      throw new ServiceError(404, 'session_not_found', 'Pi session file not found.');
+    }
+    const canonicalRel = relative(root, canonical);
+    if (canonicalRel.startsWith('..') || canonicalRel === '') {
+      throw new ServiceError(400, 'invalid_session_path', 'Session file escapes Pi storage.');
+    }
+    return canonical;
+  }
+
+  async sessionPathForId(id: string): Promise<string | undefined> {
+    return (await this.listHistory()).find((item) => item.sessionId === id)?.path;
+  }
+
+  async summary(path: string): Promise<SessionSummary> {
+    const summaries = await this.listHistory();
+    const existing = summaries.find((item) => item.path === path);
+    if (existing) return existing;
+    const info = await stat(path);
+    return {
+      id: historyId(path),
+      kind: 'history',
+      sessionId: basename(path, '.jsonl'),
+      path,
+      name: basename(path, '.jsonl'),
+      cwd: '',
+      preview: '',
+      messageCount: 0,
+      modified: info.mtime.toISOString(),
+    };
+  }
+
+  async read(path: string, summary?: SessionSummary): Promise<SessionDetail> {
+    const actualSummary = summary ?? (await this.summary(path));
+    let content: string;
+    try {
+      content = await readFile(path, 'utf8');
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+        return { summary: actualSummary, items: [], stats: { usage: emptyUsage() } };
+      }
+      throw error;
+    }
+
+    const lines = content.split(/\r?\n/).filter((line) => line.trim());
+    const validLines: string[] = [];
+    for (const [index, line] of lines.entries()) {
+      try {
+        JSON.parse(line);
+        validLines.push(line);
+      } catch (error) {
+        if (index !== lines.length - 1) throw error;
+        // Pi may be in the middle of appending the final JSONL record.
+      }
+    }
+    const projected = projectTranscript(parseSessionEntries(validLines.join('\n')), actualSummary);
+    return { summary: actualSummary, ...projected };
+  }
+}

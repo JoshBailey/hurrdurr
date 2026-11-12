@@ -1,0 +1,284 @@
+import { randomBytes } from 'node:crypto';
+import { readdir, realpath, stat } from 'node:fs/promises';
+import { basename, dirname, relative, resolve } from 'node:path';
+
+import type {
+  BootstrapData,
+  CreateSessionInput,
+  ProjectInfo,
+  SessionDetail,
+  SessionSummary,
+} from '../shared/types';
+import { assertCondition, ServiceError } from './errors';
+import { HerdrClient, type HerdrAgent, isPiAgent, piSessionPath } from './herdr';
+import { PiSessionStore } from './pi-sessions';
+
+const ALLOWED_KEYS = new Set([
+  '1',
+  '2',
+  '3',
+  '4',
+  'y',
+  'n',
+  'enter',
+  'esc',
+  'ctrl+c',
+  'up',
+  'down',
+  'left',
+  'right',
+  'tab',
+  'space',
+]);
+
+export class SessionService {
+  constructor(
+    readonly projectsRoot: string,
+    private readonly herdr: HerdrClient,
+    private readonly store: PiSessionStore,
+  ) {}
+
+  async projects(): Promise<ProjectInfo[]> {
+    const entries = await readdir(this.projectsRoot, { withFileTypes: true });
+    return entries
+      .filter((entry) => entry.isDirectory() && !entry.name.startsWith('.'))
+      .map((entry) => ({ name: entry.name, path: resolve(this.projectsRoot, entry.name) }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  async liveSessions(): Promise<SessionSummary[]> {
+    const [snapshot, history] = await Promise.all([
+      this.herdr.snapshot(),
+      this.store.listHistory(),
+    ]);
+    const historyByPath = new Map(history.map((item) => [item.path, item]));
+    const pathCounts = new Map<string, number>();
+    for (const agent of snapshot.agents.filter(isPiAgent)) {
+      const path = piSessionPath(agent);
+      if (path) pathCounts.set(path, (pathCounts.get(path) ?? 0) + 1);
+    }
+    const workspaces = new Map(
+      snapshot.workspaces.map((workspace) => [workspace.workspace_id, workspace.label]),
+    );
+    const now = new Date().toISOString();
+
+    return snapshot.agents
+      .filter(isPiAgent)
+      .map((agent): SessionSummary => {
+        const path = piSessionPath(agent);
+        const historical = path ? historyByPath.get(path) : undefined;
+        const mapping = !path ? 'unmapped' : pathCounts.get(path) === 1 ? 'mapped' : 'ambiguous';
+        const cwd = historical?.cwd || agent.foreground_cwd || agent.cwd || '';
+        return {
+          id: `live:${agent.pane_id}`,
+          kind: 'live',
+          ...(historical?.sessionId ? { sessionId: historical.sessionId } : {}),
+          ...(path ? { path } : {}),
+          paneId: agent.pane_id,
+          workspaceLabel: workspaces.get(agent.workspace_id),
+          name:
+            historical?.name ||
+            agent.name ||
+            agent.title ||
+            workspaces.get(agent.workspace_id) ||
+            basename(cwd) ||
+            agent.pane_id,
+          cwd,
+          preview: historical?.preview || 'No persisted messages yet.',
+          messageCount: historical?.messageCount ?? 0,
+          modified: historical?.modified ?? now,
+          status: agent.agent_status,
+          mapping,
+        };
+      })
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  async liveRevision(): Promise<string> {
+    const snapshot = await this.herdr.snapshot();
+    return JSON.stringify(
+      snapshot.agents
+        .filter(isPiAgent)
+        .map((agent) => [agent.pane_id, agent.agent_status, agent.revision, piSessionPath(agent)]),
+    );
+  }
+
+  async bootstrap(): Promise<BootstrapData> {
+    const [projects, liveSessions, historicalSessions] = await Promise.all([
+      this.projects(),
+      this.liveSessions(),
+      this.store.listHistory(),
+    ]);
+    return { projects, liveSessions, historicalSessions, serverTime: new Date().toISOString() };
+  }
+
+  private containsSessionPath(path: string): boolean {
+    const rel = relative(resolve(this.store.sessionsDir), resolve(path));
+    return rel !== '' && !rel.startsWith('..') && resolve(path).endsWith('.jsonl');
+  }
+
+  private async resolveTarget(paneId: string, expectedPath?: string): Promise<HerdrAgent> {
+    const snapshot = await this.herdr.snapshot();
+    const agents = snapshot.agents.filter(isPiAgent);
+    let agent = agents.find((candidate) => candidate.pane_id === paneId);
+    if (expectedPath) {
+      const matching = agents.filter((candidate) => piSessionPath(candidate) === expectedPath);
+      assertCondition(
+        matching.length <= 1,
+        409,
+        'ambiguous_session',
+        'More than one Herdr pane reports this Pi session.',
+      );
+      if (matching.length === 1) agent = matching[0];
+    }
+    assertCondition(agent, 404, 'agent_not_found', 'The Herdr Pi session no longer exists.');
+    if (expectedPath) {
+      assertCondition(
+        piSessionPath(agent) === expectedPath,
+        409,
+        'session_changed',
+        'The pane now hosts a different Pi session. Refresh and try again.',
+      );
+    }
+    return agent;
+  }
+
+  async liveDetail(paneId: string, expectedPath?: string): Promise<SessionDetail> {
+    const agent = await this.resolveTarget(paneId, expectedPath);
+    const summaries = await this.liveSessions();
+    const summary = summaries.find((item) => item.paneId === agent.pane_id);
+    assertCondition(summary, 404, 'agent_not_found', 'The Herdr Pi session no longer exists.');
+    const path = piSessionPath(agent);
+    const detail: SessionDetail =
+      path && this.containsSessionPath(path)
+        ? await this.store.read(path, summary)
+        : { summary, items: [], stats: emptyStats() };
+
+    if (agent.agent_status === 'blocked' || !path) {
+      const terminal = await this.herdr.readTerminal(agent.pane_id);
+      detail.approval = {
+        text: terminal.text,
+        truncated: terminal.truncated,
+        revision: terminal.revision,
+      };
+    }
+    return detail;
+  }
+
+  async historyDetail(path: string): Promise<SessionDetail> {
+    const canonical = await this.store.validatePath(path);
+    return this.store.read(canonical);
+  }
+
+  private async validateProject(cwd: string): Promise<string> {
+    const canonical = await realpath(cwd).catch(() => {
+      throw new ServiceError(404, 'project_not_found', 'Project directory not found.');
+    });
+    const root = await realpath(this.projectsRoot);
+    assertCondition(
+      dirname(canonical) === root,
+      400,
+      'invalid_project',
+      'New sessions are limited to immediate child directories of ~/projects.',
+    );
+    const info = await stat(canonical);
+    assertCondition(info.isDirectory(), 400, 'invalid_project', 'Project is not a directory.');
+    return canonical;
+  }
+
+  async create(input: CreateSessionInput): Promise<{ paneId: string }> {
+    const cwd = await this.validateProject(input.cwd);
+    const agentName = `mobile-${randomBytes(4).toString('hex')}`;
+    const piArgs = input.name?.trim() ? ['--name', input.name.trim()] : undefined;
+    const started = await this.herdr.startSession({
+      cwd,
+      label: input.name?.trim() || basename(cwd),
+      agentName,
+      piArgs,
+    });
+    if (input.initialPrompt?.trim()) {
+      await this.herdr.prompt(started.paneId, input.initialPrompt.trim());
+    }
+    return { paneId: started.paneId };
+  }
+
+  async resume(path: string): Promise<{ paneId: string }> {
+    const canonical = await this.store.validatePath(path);
+    const summary = await this.store.summary(canonical);
+    assertCondition(summary.cwd, 400, 'missing_cwd', 'This session has no working directory.');
+    const cwdInfo = await stat(summary.cwd).catch(() => undefined);
+    assertCondition(
+      cwdInfo?.isDirectory(),
+      409,
+      'missing_cwd',
+      `Working directory does not exist: ${summary.cwd}`,
+    );
+    const snapshot = await this.herdr.snapshot();
+    assertCondition(
+      !snapshot.agents.some((agent) => piSessionPath(agent) === canonical),
+      409,
+      'already_live',
+      'This session is already open in Herdr.',
+    );
+    const started = await this.herdr.startSession({
+      cwd: summary.cwd,
+      label: `Resume: ${summary.name}`.slice(0, 80),
+      agentName: `mobile-${randomBytes(4).toString('hex')}`,
+      piArgs: ['--session', canonical],
+    });
+    return { paneId: started.paneId };
+  }
+
+  async prompt(paneId: string, text: string, expectedPath?: string): Promise<void> {
+    const agent = await this.resolveTarget(paneId, expectedPath);
+    assertCondition(
+      agent.agent_status === 'idle' || agent.agent_status === 'done',
+      409,
+      'agent_not_idle',
+      `Pi is ${agent.agent_status}; prompts are accepted only while idle or done.`,
+    );
+    await this.herdr.prompt(agent.pane_id, text);
+  }
+
+  async stop(paneId: string, expectedPath?: string): Promise<void> {
+    const agent = await this.resolveTarget(paneId, expectedPath);
+    await this.herdr.interrupt(agent.pane_id);
+  }
+
+  async approvalKeys(paneId: string, keys: string[], expectedPath?: string): Promise<void> {
+    assertCondition(keys.length > 0 && keys.length <= 4, 400, 'invalid_keys', 'Invalid keys.');
+    assertCondition(
+      keys.every((key) => ALLOWED_KEYS.has(key)),
+      400,
+      'invalid_keys',
+      'Key is not allowed.',
+    );
+    const agent = await this.resolveTarget(paneId, expectedPath);
+    assertCondition(
+      agent.agent_status === 'blocked',
+      409,
+      'agent_not_blocked',
+      'Pi is not waiting at an approval or question dialog.',
+    );
+    await this.herdr.sendKeys(agent.pane_id, keys);
+  }
+
+  async close(paneId: string, expectedPath?: string): Promise<void> {
+    const agent = await this.resolveTarget(paneId, expectedPath);
+    await this.herdr.close(agent.pane_id);
+  }
+}
+
+function emptyStats() {
+  return {
+    usage: {
+      input: 0,
+      output: 0,
+      cacheRead: 0,
+      cacheWrite: 0,
+      reasoning: 0,
+      totalTokens: 0,
+      cost: 0,
+    },
+  };
+}

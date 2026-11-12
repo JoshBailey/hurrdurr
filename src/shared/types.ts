@@ -1,0 +1,127 @@
+export type AgentStatus = 'idle' | 'working' | 'blocked' | 'done' | 'error' | 'unknown';
+
+export interface ProjectInfo {
+  name: string;
+  path: string;
+}
+
+export interface SessionSummary {
+  id: string;
+  kind: 'live' | 'history';
+  sessionId?: string;
+  path?: string;
+  paneId?: string;
+  workspaceLabel?: string;
+  name: string;
+  cwd: string;
+  preview: string;
+  messageCount: number;
+  modified: string;
+  status?: AgentStatus;
+  mapping?: 'mapped' | 'unmapped' | 'ambiguous';
+}
+
+export interface BootstrapData {
+  projects: ProjectInfo[];
+  liveSessions: SessionSummary[];
+  historicalSessions: SessionSummary[];
+  serverTime: string;
+}
+
+export interface UsageTotals {
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+  reasoning: number;
+  totalTokens: number;
+  cost: number;
+}
+
+export interface SessionStats {
+  model?: string;
+  thinkingLevel?: string;
+  usage: UsageTotals;
+}
+
+export interface TextContent {
+  type: 'text';
+  text: string;
+}
+
+export interface ImageContent {
+  type: 'image';
+  data: string;
+  mimeType: string;
+}
+
+export type DisplayContent = TextContent | ImageContent;
+
+export interface MessageItem {
+  id: string;
+  type: 'message';
+  role: 'user' | 'assistant' | 'custom' | 'compaction' | 'branchSummary';
+  content: DisplayContent[];
+  timestamp: number;
+  stopReason?: string;
+  errorMessage?: string;
+  customType?: string;
+}
+
+export interface ToolItem {
+  id: string;
+  type: 'tool';
+  callId: string;
+  name: string;
+  arguments: Record<string, unknown>;
+  timestamp: number;
+  status: 'running' | 'completed' | 'error';
+  result?: DisplayContent[];
+  details?: unknown;
+  isError?: boolean;
+}
+
+export interface BashItem {
+  id: string;
+  type: 'bash';
+  command: string;
+  output: string;
+  exitCode?: number;
+  cancelled: boolean;
+  truncated: boolean;
+  timestamp: number;
+}
+
+export type TranscriptItem = MessageItem | ToolItem | BashItem;
+
+export interface ApprovalView {
+  text: string;
+  truncated: boolean;
+  revision: number;
+}
+
+export interface SessionDetail {
+  summary: SessionSummary;
+  items: TranscriptItem[];
+  stats: SessionStats;
+  approval?: ApprovalView;
+}
+
+export interface CreateSessionInput {
+  cwd: string;
+  name?: string;
+  initialPrompt?: string;
+}
+
+export interface ResumeSessionInput {
+  path: string;
+}
+
+export interface MutationResult {
+  ok: true;
+  paneId?: string;
+  message?: string;
+}
+
+export type ServerEvent =
+  { type: 'ready' } | { type: 'sessions-changed' } | { type: 'transcript-changed'; path: string };

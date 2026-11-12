@@ -1,0 +1,216 @@
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+import fastifyStatic from '@fastify/static';
+import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify';
+import { z, ZodError } from 'zod';
+
+import type { ServerEvent } from '../shared/types';
+import type { AppConfig } from './config';
+import { ServiceError } from './errors';
+import { SessionFileWatcher } from './file-watcher';
+import { HerdrCommandError, HerdrClient } from './herdr';
+import { PiSessionStore } from './pi-sessions';
+import { SessionService } from './session-service';
+
+const targetSchema = z.object({ expectedPath: z.string().max(4096).optional() });
+const createSchema = z.object({
+  cwd: z.string().min(1).max(4096),
+  name: z.string().trim().max(100).optional(),
+  initialPrompt: z.string().trim().max(100_000).optional(),
+});
+const resumeSchema = z.object({ path: z.string().min(1).max(4096) });
+const promptSchema = targetSchema.extend({ text: z.string().trim().min(1).max(100_000) });
+const keysSchema = targetSchema.extend({ keys: z.array(z.string().max(20)).min(1).max(4) });
+const closeSchema = targetSchema.extend({ confirm: z.literal(true) });
+const paneParamsSchema = z.object({ paneId: z.string().min(1).max(100) });
+const expectedPathQuerySchema = z.object({ expectedPath: z.string().max(4096).optional() });
+const historyQuerySchema = z.object({ path: z.string().min(1).max(4096) });
+
+function writeEvent(reply: FastifyReply, event: ServerEvent): void {
+  reply.raw.write(`data: ${JSON.stringify(event)}\n\n`);
+}
+
+function allowedOrigin(request: FastifyRequest, config: AppConfig): boolean {
+  const origin = request.headers.origin;
+  if (!origin) return true;
+  const allowed = new Set(
+    [
+      config.publicOrigin,
+      'http://127.0.0.1:5173',
+      'http://localhost:5173',
+      `${request.protocol}://${request.headers.host}`,
+    ].filter((value): value is string => Boolean(value)),
+  );
+  return allowed.has(origin.replace(/\/$/, ''));
+}
+
+export async function buildApp(config: AppConfig) {
+  const app = Fastify({ logger: true, bodyLimit: 256 * 1024 });
+  const store = new PiSessionStore(config.piSessionsDir);
+  const herdr = new HerdrClient(config.herdrBin, (id) => store.sessionPathForId(id));
+  const service = new SessionService(config.projectsRoot, herdr, store);
+  const watcher = new SessionFileWatcher();
+
+  app.addHook('onRequest', async (request, reply) => {
+    if (request.url.startsWith('/api/')) reply.header('Cache-Control', 'no-store');
+    if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method) && !allowedOrigin(request, config)) {
+      throw new ServiceError(403, 'origin_rejected', 'Request origin is not allowed.');
+    }
+  });
+  app.addHook('onSend', async (_request, reply) => {
+    reply
+      .header('X-Content-Type-Options', 'nosniff')
+      .header('Referrer-Policy', 'no-referrer')
+      .header('Permissions-Policy', 'camera=(), microphone=(), geolocation=()')
+      .header(
+        'Content-Security-Policy',
+        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
+      );
+  });
+
+  app.get('/api/health', async () => ({ ok: true }));
+  app.get('/api/bootstrap', async () => service.bootstrap());
+  app.get('/api/sessions/live/:paneId', async (request) => {
+    const { paneId } = paneParamsSchema.parse(request.params);
+    const { expectedPath } = expectedPathQuerySchema.parse(request.query);
+    return service.liveDetail(paneId, expectedPath);
+  });
+  app.get('/api/sessions/history', async (request) => {
+    const { path } = historyQuerySchema.parse(request.query);
+    return service.historyDetail(path);
+  });
+  app.post('/api/sessions', async (request, reply) => {
+    const result = await service.create(createSchema.parse(request.body));
+    reply.code(201);
+    return { ok: true, ...result };
+  });
+  app.post('/api/sessions/resume', async (request, reply) => {
+    const result = await service.resume(resumeSchema.parse(request.body).path);
+    reply.code(201);
+    return { ok: true, ...result };
+  });
+  app.post('/api/sessions/live/:paneId/prompt', async (request) => {
+    const { paneId } = paneParamsSchema.parse(request.params);
+    const { text, expectedPath } = promptSchema.parse(request.body);
+    await service.prompt(paneId, text, expectedPath);
+    return { ok: true };
+  });
+  app.post('/api/sessions/live/:paneId/stop', async (request) => {
+    const { paneId } = paneParamsSchema.parse(request.params);
+    const { expectedPath } = targetSchema.parse(request.body ?? {});
+    await service.stop(paneId, expectedPath);
+    return { ok: true };
+  });
+  app.post('/api/sessions/live/:paneId/keys', async (request) => {
+    const { paneId } = paneParamsSchema.parse(request.params);
+    const { keys, expectedPath } = keysSchema.parse(request.body);
+    await service.approvalKeys(paneId, keys, expectedPath);
+    return { ok: true };
+  });
+  app.post('/api/sessions/live/:paneId/close', async (request) => {
+    const { paneId } = paneParamsSchema.parse(request.params);
+    const { expectedPath } = closeSchema.parse(request.body);
+    await service.close(paneId, expectedPath);
+    return { ok: true };
+  });
+
+  app.get('/api/events', async (request, reply) => {
+    reply.hijack();
+    reply.raw.writeHead(200, {
+      'Content-Type': 'text/event-stream',
+      'Cache-Control': 'no-store',
+      Connection: 'keep-alive',
+      'X-Accel-Buffering': 'no',
+    });
+    reply.raw.write(': connected\n\n');
+    writeEvent(reply, { type: 'ready' });
+
+    let previousRevision = '';
+    let polling = false;
+    const poll = async () => {
+      if (polling) return;
+      polling = true;
+      try {
+        const revision = await service.liveRevision();
+        if (previousRevision && revision !== previousRevision) {
+          writeEvent(reply, { type: 'sessions-changed' });
+        }
+        previousRevision = revision;
+      } catch {
+        // The next bootstrap request reports the actual Herdr error.
+      } finally {
+        polling = false;
+      }
+    };
+    const interval = setInterval(poll, 2000);
+    interval.unref();
+    const onFileChange = (path: string) => writeEvent(reply, { type: 'transcript-changed', path });
+    watcher.on('changed', onFileChange);
+    request.raw.on('close', () => {
+      clearInterval(interval);
+      watcher.off('changed', onFileChange);
+    });
+  });
+
+  app.addHook('onReady', async () => watcher.start(config.piSessionsDir));
+  app.addHook('onClose', async () => watcher.close());
+
+  app.setErrorHandler((error, _request, reply) => {
+    if (error instanceof ServiceError) {
+      reply.code(error.statusCode).send({ error: { code: error.code, message: error.message } });
+      return;
+    }
+    if (error instanceof ZodError) {
+      reply.code(400).send({
+        error: { code: 'invalid_request', message: error.issues[0]?.message ?? 'Invalid request.' },
+      });
+      return;
+    }
+    if (error instanceof HerdrCommandError) {
+      const status = ['agent_blocked', 'agent_not_ready', 'pane_gone', 'blocked'].includes(
+        error.code,
+      )
+        ? 409
+        : 502;
+      reply.code(status).send({ error: { code: error.code, message: error.message } });
+      return;
+    }
+    if (
+      typeof error === 'object' &&
+      error !== null &&
+      'statusCode' in error &&
+      typeof error.statusCode === 'number' &&
+      error.statusCode >= 400 &&
+      error.statusCode < 500 &&
+      'message' in error &&
+      typeof error.message === 'string'
+    ) {
+      reply.code(error.statusCode).send({
+        error: { code: 'invalid_request', message: error.message },
+      });
+      return;
+    }
+    app.log.error(error);
+    reply.code(500).send({ error: { code: 'internal_error', message: 'Internal server error.' } });
+  });
+
+  if (config.production) {
+    const clientRoot = resolve('dist/client');
+    if (!existsSync(clientRoot)) throw new Error('Missing dist/client; run npm run build first.');
+    await app.register(fastifyStatic, { root: clientRoot, wildcard: false });
+  }
+  app.setNotFoundHandler((request, reply) => {
+    if (request.url.startsWith('/api/')) {
+      reply.code(404).send({ error: { code: 'not_found', message: 'API route not found.' } });
+      return;
+    }
+    if (config.production && ['GET', 'HEAD'].includes(request.method)) {
+      reply.sendFile('index.html');
+      return;
+    }
+    reply.code(404).send({ error: { code: 'not_found', message: 'Not found.' } });
+  });
+
+  return app;
+}
