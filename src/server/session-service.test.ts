@@ -27,11 +27,20 @@ function agent(status: HerdrAgent['agent_status']): HerdrAgent {
   };
 }
 
-function serviceWith(status: HerdrAgent['agent_status']) {
+function serviceWith(status: HerdrAgent['agent_status'], mapped = true) {
+  const piAgent = agent(status);
+  if (!mapped) {
+    piAgent.agent_session = {
+      agent: 'pi',
+      source: 'herdr-core:pi',
+      kind: 'id',
+      value: 'pending-session',
+    };
+  }
   const snapshot: HerdrSnapshot = {
     version: '0.9.5',
     protocol: 22,
-    agents: [agent(status)],
+    agents: [piAgent],
     workspaces: [],
   };
   const herdr = {
@@ -58,12 +67,18 @@ describe('SessionService controls', () => {
     expect(herdr.prompt).toHaveBeenCalledWith('w1:p1', 'test');
   });
 
-  it('allows approval keys only at a blocked dialog', async () => {
+  it('rejects approval keys while a mapped session is idle', async () => {
     const { service, herdr } = serviceWith('idle');
     await expect(service.approvalKeys('w1:p1', ['1'])).rejects.toMatchObject({
       code: 'agent_not_blocked',
     });
     expect(herdr.sendKeys).not.toHaveBeenCalled();
+  });
+
+  it('allows terminal fallback keys while an unmapped session is idle', async () => {
+    const { service, herdr } = serviceWith('idle', false);
+    await service.approvalKeys('w1:p1', ['1', 'enter']);
+    expect(herdr.sendKeys).toHaveBeenCalledWith('w1:p1', ['1', 'enter']);
   });
 });
 
@@ -79,6 +94,9 @@ describe('project boundaries', () => {
 
     await service.create({ cwd: join(root, 'one') });
     expect(herdr.startSession).toHaveBeenCalledOnce();
+    expect(herdr.startSession).toHaveBeenCalledWith(
+      expect.objectContaining({ sessionId: expect.any(String) }),
+    );
     await expect(service.create({ cwd: join(root, 'one', 'nested') })).rejects.toMatchObject({
       code: 'invalid_project',
     });

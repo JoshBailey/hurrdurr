@@ -1,4 +1,4 @@
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -107,6 +107,41 @@ describe('API integration with isolated Herdr', () => {
     expect(keys.statusCode).toBe(200);
   });
 
+  it('accepts fallback keys before a labeled session ID resolves', async () => {
+    delete process.env.FAKE_PI_SESSION;
+    process.env.FAKE_PI_SESSION_ID = 'pending-session';
+    const detail = await app.inject({ method: 'GET', url: '/api/sessions/live/w1%3Ap1' });
+    expect(detail.statusCode).toBe(200);
+    expect(detail.json().summary.mapping).toBe('unmapped');
+    expect(detail.json().approval.text).toContain('Fake approval');
+
+    const keys = await app.inject({
+      method: 'POST',
+      url: '/api/sessions/live/w1%3Ap1/keys',
+      payload: { keys: ['1', 'enter'] },
+    });
+    expect(keys.statusCode).toBe(200);
+  });
+
+  it('resolves a labeled session ID against the JSONL session header', async () => {
+    delete process.env.FAKE_PI_SESSION;
+    process.env.FAKE_PI_SESSION_ID = 'fixture';
+    const bootstrap = await app.inject({ method: 'GET', url: '/api/bootstrap' });
+    expect(bootstrap.statusCode).toBe(200);
+    expect(bootstrap.json().liveSessions[0]).toMatchObject({
+      path: sessionPath,
+      mapping: 'mapped',
+    });
+
+    const detail = await app.inject({
+      method: 'GET',
+      url: `/api/sessions/live/w1%3Ap1?expectedPath=${encodeURIComponent(sessionPath)}`,
+    });
+    expect(detail.statusCode).toBe(200);
+    expect(detail.json().items[0]).toMatchObject({ role: 'user' });
+    expect(detail.json().approval).toBeUndefined();
+  });
+
   it('rejects cross-origin mutations and invalid close confirmations', async () => {
     const crossOrigin = await app.inject({
       method: 'POST',
@@ -132,6 +167,8 @@ describe('API integration with isolated Herdr', () => {
   });
 
   it('creates sessions only in configured projects', async () => {
+    const argvLog = join(root, 'herdr-argv.jsonl');
+    process.env.FAKE_HERDR_ARGV_LOG = argvLog;
     const created = await app.inject({
       method: 'POST',
       url: '/api/sessions',
@@ -139,6 +176,17 @@ describe('API integration with isolated Herdr', () => {
     });
     expect(created.statusCode).toBe(201);
     expect(created.json().paneId).toBe('w1:p1');
+    const commands = (await readFile(argvLog, 'utf8'))
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line) as string[]);
+    const run = commands.find((args) => args[0] === 'run');
+    expect(run).toBeDefined();
+    const sessionIdIndex = run!.indexOf('--session-id');
+    expect(sessionIdIndex).toBeGreaterThanOrEqual(0);
+    const sessionId = run![sessionIdIndex + 1];
+    expect(sessionId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(run).toContain(`pi.session.id=${sessionId}`);
 
     const rejected = await app.inject({
       method: 'POST',

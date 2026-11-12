@@ -1,8 +1,14 @@
 #!/usr/bin/env node
 
+import { appendFileSync } from 'node:fs';
+
 const args = process.argv.slice(2);
+if (process.env.FAKE_HERDR_ARGV_LOG) {
+  appendFileSync(process.env.FAKE_HERDR_ARGV_LOG, `${JSON.stringify(args)}\n`);
+}
 const address = process.env.FAKE_HERDR_PANE_ID ?? 't99';
 const sessionPath = process.env.FAKE_PI_SESSION;
+const sessionId = process.env.FAKE_PI_SESSION_ID;
 const status = process.env.FAKE_HERDR_STATUS ?? 'idle';
 const cwd = process.env.FAKE_HERDR_CWD ?? '/tmp/project';
 const summary = {
@@ -17,7 +23,10 @@ const summary = {
 const terminal = {
   ...summary,
   foreground: { name: 'pi', cwd },
-  labels: sessionPath ? { 'pi.session': sessionPath } : {},
+  labels: {
+    ...(sessionPath ? { 'pi.session': sessionPath } : {}),
+    ...(sessionId ? { 'pi.session.id': sessionId } : {}),
+  },
   status: { app: 'pi', state: status },
   title: 'Fake Pi',
 };

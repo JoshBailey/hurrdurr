@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { readdir, realpath, stat } from 'node:fs/promises';
 import { basename, dirname, relative, resolve } from 'node:path';
 
@@ -200,6 +200,7 @@ export class SessionService {
       cwd,
       label: input.name?.trim() || basename(cwd),
       agentName,
+      sessionId: randomUUID(),
       piArgs,
     });
     if (input.initialPrompt?.trim()) {
@@ -261,10 +262,10 @@ export class SessionService {
     );
     const agent = await this.resolveTarget(paneId, expectedPath);
     assertCondition(
-      agent.agent_status === 'blocked',
+      agent.agent_status === 'blocked' || !piSessionPath(agent),
       409,
       'agent_not_blocked',
-      'Pi is not waiting at an approval or question dialog.',
+      'Terminal input is available only for blocked dialogs or unmapped sessions.',
     );
     await this.herdr.sendKeys(agent.pane_id, keys);
   }

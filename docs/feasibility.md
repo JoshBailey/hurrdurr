@@ -22,8 +22,14 @@ Pi JSONL path by default, so the adapter uses this order:
 
 1. An explicit `pi.session=/absolute/path.jsonl` terminal label. All PWA-resumed
    sessions receive this label from their validated `--session` argument.
-2. `PI_SESSION_FILE` in the Pi foreground process or one of its descendants.
-3. A single `PI_INTERCOM_SESSION_ID` in the process tree, resolved against the
+2. An explicit `pi.session.id=<uuid>` terminal label. All PWA-created sessions
+   receive this label and the matching Pi `--session-id` argument. The ID is
+   resolved against the `id` in Pi's JSONL session header once the first message
+   persists the file.
+3. `PI_SESSION_FILE` in the Pi foreground process or one of its descendants.
+   Pi injects this into tool subprocesses rather than its main process, so this
+   is best-effort and may only succeed while a tool is running.
+4. A single `PI_INTERCOM_SESSION_ID` in the process tree, resolved against the
    `id` in Pi's JSONL session header. On Linux, an interactive Pi can be mapped
    this way through its intercom broker child.
 
@@ -51,16 +57,18 @@ usage/cost.
 
 ## Control mapping
 
-- New: validate an immediate child of the configured project root; run
-  interactive Pi with `--bg --outlive-parent --no-notify`, then wait for startup
-  readiness.
+- New: validate an immediate child of the configured project root; generate a
+  session ID; run interactive Pi with `--session-id`, a matching `pi.session.id`
+  label, `--bg --outlive-parent --no-notify`, then wait for startup readiness.
 - Resume: validate a JSONL file beneath Pi's session root, ensure its cwd exists
   and it is not already live, then run Pi with `--session <path>` and an explicit
   `pi.session` label in a new Core terminal.
 - Prompt: re-read Core state and allow only `idle` or `done`, then use `send`
   without `--wait` so the HTTP request does not block for a model turn.
 - Stop: use `interrupt`; this aborts the turn without closing the terminal.
-- Approvals: read the visible terminal and send only allowlisted logical keys.
+- Approvals and pre-persistence fallback: read the visible terminal and send
+  only allowlisted logical keys. Fallback keys are accepted for blocked dialogs
+  or sessions without a resolved JSONL path, after re-reading live Core state.
 - Close: resolve the current terminal by ID/session path immediately before
   `kill`; never act against a stale or replaced session.
 

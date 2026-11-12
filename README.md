@@ -11,7 +11,8 @@ mirroring the whole terminal.
   and session model/token/cost totals.
 - Send prompts while Pi is idle or done; draft the next prompt while Pi is busy.
 - Review blocked terminal dialogs and send a small allowlist of approval keys.
-- Create a Pi session beneath a configurable project root.
+- Create a Pi session beneath a configurable project root, with an explicit
+  session ID that maps to structured history as soon as Pi persists it.
 - Resume any historical Pi JSONL session in a new Herdr Core terminal.
 - Stop the current turn without closing Pi, or close a live terminal after confirmation.
 - Install as a PWA over Tailscale Serve HTTPS.
@@ -32,7 +33,8 @@ All screenshots use a synthetic demo session and are captured at 390×844.
 - Existing interactive sessions update at persisted message/tool boundaries,
   not token by token.
 - Approval and question dialogs use a terminal fallback because Herdr Core does
-  not expose them as typed Pi objects.
+  not expose them as typed Pi objects. The fallback also accepts a small set of
+  keys while a new session has no persisted JSONL file.
 - Terminals without a unique Pi session-path mapping show an explicit warning.
   The backend never guesses a transcript from cwd or timestamps.
 - Prompts are rejected while working, blocked, errored, or unknown; there is no

@@ -256,8 +256,14 @@ export class HerdrClient {
   private async toAgent(terminal: CoreTerminal): Promise<HerdrAgent> {
     let session: AgentSessionRef | undefined;
     const labeledPath = terminal.labels?.['pi.session'];
+    const labeledId = terminal.labels?.['pi.session.id'];
     if (labeledPath) {
       session = { source: 'herdr-core:pi', agent: 'pi', kind: 'path', value: labeledPath };
+    } else if (labeledId) {
+      const path = await this.resolveSessionId(labeledId);
+      session = path
+        ? { source: 'herdr-core:pi', agent: 'pi', kind: 'path', value: path }
+        : { source: 'herdr-core:pi', agent: 'pi', kind: 'id', value: labeledId };
     } else if (terminal.foreground?.pid) {
       const identity = await discoverPiIdentity(terminal.foreground.pid);
       if (identity.paths.size === 1) {
@@ -348,6 +354,7 @@ export class HerdrClient {
     cwd: string;
     label: string;
     agentName: string;
+    sessionId?: string;
     piArgs?: string[];
   }): Promise<HerdrStartResult> {
     const args = [
@@ -367,7 +374,13 @@ export class HerdrClient {
     const resumeIndex = input.piArgs?.indexOf('--session') ?? -1;
     const resumePath = resumeIndex >= 0 ? input.piArgs?.[resumeIndex + 1] : undefined;
     if (resumePath) args.push('--label', `pi.session=${resumePath}`);
-    args.push('--json', 'pi', ...(input.piArgs ?? []));
+    if (input.sessionId) args.push('--label', `pi.session.id=${input.sessionId}`);
+    args.push(
+      '--json',
+      'pi',
+      ...(input.sessionId ? ['--session-id', input.sessionId] : []),
+      ...(input.piArgs ?? []),
+    );
     const started = await this.run<CoreTerminalSummary>(args, { timeoutMs: 15_000 });
     const paneId = started.address;
     if (!paneId) {
