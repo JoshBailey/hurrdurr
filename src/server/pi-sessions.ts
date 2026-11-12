@@ -67,10 +67,24 @@ export function historyId(path: string): string {
   return `history:${Buffer.from(path).toString('base64url')}`;
 }
 
+function textForDefaultTitle(value: string): string {
+  let text = value.replace(/<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<!\[CDATA\[[\s\S]*?\]\]>/g, ' ').trim();
+  for (let depth = 0; depth < 10; depth += 1) {
+    const stripped = text.replace(/<([A-Za-z][\w:.-]*)(?:\s[^<>]*?)?>[\s\S]*?<\/\1\s*>/g, ' ');
+    if (stripped === text) break;
+    text = stripped;
+  }
+  return text
+    .replace(/<\/?[A-Za-z][^>]*>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 export function toHistorySummary(info: SessionInfo): SessionSummary {
   const preview = info.firstMessage.trim().replace(/\s+/g, ' ').slice(0, 180);
+  const defaultTitle = textForDefaultTitle(info.firstMessage).slice(0, 180);
   const rawName =
-    info.name?.trim().replace(/\s+/g, ' ') || preview || `Session ${info.id.slice(0, 8)}`;
+    info.name?.trim().replace(/\s+/g, ' ') || defaultTitle || `Session ${info.id.slice(0, 8)}`;
   const name = rawName.length > 120 ? `${rawName.slice(0, 119)}…` : rawName;
   return {
     id: historyId(info.path),

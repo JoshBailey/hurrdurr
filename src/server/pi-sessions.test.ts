@@ -1,8 +1,8 @@
-import type { FileEntry } from '@earendil-works/pi-coding-agent';
+import type { FileEntry, SessionInfo } from '@earendil-works/pi-coding-agent';
 import { describe, expect, it } from 'vitest';
 
 import type { SessionSummary, ToolItem } from '../shared/types';
-import { projectTranscript } from './pi-sessions';
+import { projectTranscript, toHistorySummary } from './pi-sessions';
 
 const summary: SessionSummary = {
   id: 'history:test',
@@ -127,5 +127,45 @@ describe('projectTranscript', () => {
 
     expect(result.items.map((item) => item.id)).toEqual(['root', 'new']);
     expect(result.stats.usage.totalTokens).toBe(0);
+  });
+});
+
+function sessionInfo(firstMessage: string, name?: string): SessionInfo {
+  return {
+    path: '/tmp/session.jsonl',
+    id: '12345678-abcd',
+    cwd: '/tmp/project',
+    ...(name ? { name } : {}),
+    created: new Date('2026-01-01T00:00:00.000Z'),
+    modified: new Date('2026-01-01T00:00:00.000Z'),
+    messageCount: 1,
+    firstMessage,
+    allMessagesText: firstMessage,
+  };
+}
+
+describe('default session titles', () => {
+  it('removes XML components and their bodies from derived titles', () => {
+    const result = toHistorySummary(
+      sessionInfo(`<memory_context><instructions>Private setup</instructions></memory_context>
+<skill name="grill-me" location="/private/SKILL.md">Call the tool.</skill>
+Build a useful mobile interface.`),
+    );
+    expect(result.name).toBe('Build a useful mobile interface.');
+    expect(result.name).not.toContain('grill-me');
+    expect(result.name).not.toContain('Private setup');
+  });
+
+  it('uses a generic label when the prompt contains only XML', () => {
+    const result = toHistorySummary(sessionInfo('<skill name="only">Nothing else</skill>'));
+    expect(result.name).toBe('Session 12345678');
+    expect(result.name).not.toContain('<');
+  });
+
+  it('preserves explicit session names', () => {
+    const result = toHistorySummary(
+      sessionInfo('<skill name="hidden">body</skill>Prompt', 'Chosen name'),
+    );
+    expect(result.name).toBe('Chosen name');
   });
 });
