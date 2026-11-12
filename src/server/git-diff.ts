@@ -113,6 +113,7 @@ async function runGit(cwd: string, args: string[], options: GitOptions = {}): Pr
 export async function readWorkingTreeDiff(cwd: string): Promise<{
   patch: string;
   truncated: boolean;
+  source: 'working-tree' | 'latest-commit';
 }> {
   const rootResult = await runGit(cwd, ['rev-parse', '--show-toplevel']);
   const repositoryRoot = rootResult.stdout.trim();
@@ -131,7 +132,9 @@ export async function readWorkingTreeDiff(cwd: string): Promise<{
     '--',
   ];
   const tracked = await runGit(repositoryRoot, diffArgs);
-  if (tracked.truncated) return { patch: tracked.stdout, truncated: true };
+  if (tracked.truncated) {
+    return { patch: tracked.stdout, truncated: true, source: 'working-tree' };
+  }
 
   const untracked = await runGit(
     repositoryRoot,
@@ -170,5 +173,24 @@ export async function readWorkingTreeDiff(cwd: string): Promise<{
     }
   }
 
-  return { patch, truncated };
+  if (!patch && !truncated && head.exitCode === 0) {
+    const latestCommit = await runGit(repositoryRoot, [
+      'show',
+      '--no-ext-diff',
+      '--no-textconv',
+      '--no-color',
+      '--find-renames',
+      '--diff-merges=first-parent',
+      '--format=medium',
+      'HEAD',
+      '--',
+    ]);
+    return {
+      patch: latestCommit.stdout,
+      truncated: latestCommit.truncated,
+      source: 'latest-commit',
+    };
+  }
+
+  return { patch, truncated, source: 'working-tree' };
 }

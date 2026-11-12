@@ -46,6 +46,7 @@ describe('readWorkingTreeDiff', () => {
     const result = await readWorkingTreeDiff(root);
 
     expect(result.truncated).toBe(false);
+    expect(result.source).toBe('working-tree');
     expect(result.patch).toContain('diff --git a/tracked.txt b/tracked.txt');
     expect(result.patch).toContain('+unstaged');
     expect(result.patch).toContain('diff --git a/staged.txt b/staged.txt');
@@ -55,13 +56,33 @@ describe('readWorkingTreeDiff', () => {
     expect(result.patch).not.toContain('ignored.txt');
   });
 
-  it('returns an empty patch for a clean working tree', async () => {
+  it('shows the most recent commit when the working tree is clean', async () => {
     const root = await repository();
-    await writeFile(join(root, 'tracked.txt'), 'same\n');
+    await writeFile(join(root, 'tracked.txt'), 'before\n');
     await git(root, 'add', 'tracked.txt');
     await git(root, 'commit', '--quiet', '-m', 'base');
+    await writeFile(join(root, 'tracked.txt'), 'after\n');
+    await git(root, 'add', 'tracked.txt');
+    await git(root, 'commit', '--quiet', '-m', 'latest change');
 
-    await expect(readWorkingTreeDiff(root)).resolves.toEqual({ patch: '', truncated: false });
+    const result = await readWorkingTreeDiff(root);
+
+    expect(result.source).toBe('latest-commit');
+    expect(result.truncated).toBe(false);
+    expect(result.patch).toContain('latest change');
+    expect(result.patch).toContain('diff --git a/tracked.txt b/tracked.txt');
+    expect(result.patch).toContain('-before');
+    expect(result.patch).toContain('+after');
+  });
+
+  it('returns an empty patch for a clean repository without commits', async () => {
+    const root = await repository();
+
+    await expect(readWorkingTreeDiff(root)).resolves.toEqual({
+      patch: '',
+      truncated: false,
+      source: 'working-tree',
+    });
   });
 
   it('shows untracked files in a repository without commits', async () => {
@@ -72,6 +93,7 @@ describe('readWorkingTreeDiff', () => {
 
     expect(result.patch).toContain('diff --git a/first.ts b/first.ts');
     expect(result.patch).toContain('+export const first = true;');
+    expect(result.source).toBe('working-tree');
   });
 
   it('rejects directories outside Git repositories', async () => {

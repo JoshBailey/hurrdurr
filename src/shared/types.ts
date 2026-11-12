@@ -118,6 +118,7 @@ export interface SessionDetail {
 export interface WorkingTreeDiff {
   patch: string;
   truncated: boolean;
+  source: 'working-tree' | 'latest-commit';
 }
 
 export interface CreateSessionInput {

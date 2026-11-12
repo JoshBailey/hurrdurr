@@ -118,6 +118,7 @@ describe('SessionView working tree changes', () => {
         '+const ready = true;',
       ].join('\n'),
       truncated: false,
+      source: 'latest-commit',
     });
     const summary = liveSession('idle');
     const detail: SessionDetail = {
@@ -140,6 +141,7 @@ describe('SessionView working tree changes', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Changes' }));
 
     expect(await screen.findByText('+const ready = true;')).toBeTruthy();
+    expect(screen.getByText('Latest commit')).toBeTruthy();
     expect(screen.getByText('1 file changed')).toBeTruthy();
     expect(mocks.workingTreeDiff).toHaveBeenCalledWith(summary);
     expect(screen.queryByRole('textbox', { name: 'Message Pi' })).toBeNull();
@@ -149,7 +151,7 @@ describe('SessionView working tree changes', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Transcript' }));
     expect(screen.getByRole('textbox', { name: 'Message Pi' })).toBeTruthy();
-    expect(screen.queryByLabelText('Working tree diff')).toBeNull();
+    expect(screen.queryByLabelText('Latest commit diff')).toBeNull();
   });
 });
 

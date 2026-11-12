@@ -50,11 +50,13 @@ export function WorkingTreeDiffView({ session }: { session: SessionSummary }) {
   }, [load]);
 
   const stats = diff ? summarize(diff.patch) : undefined;
+  const latestCommit = diff?.source === 'latest-commit';
+  const title = latestCommit ? 'Latest commit' : 'Working tree';
   return (
-    <section className="working-tree-view" aria-label="Working tree changes">
+    <section className="working-tree-view" aria-label={`${title} changes`}>
       <div className="working-tree-toolbar">
         <div>
-          <strong>Working tree</strong>
+          <strong>{title}</strong>
           <span>{session.cwd || 'Unknown directory'}</span>
         </div>
         <button
@@ -92,11 +94,12 @@ export function WorkingTreeDiffView({ session }: { session: SessionSummary }) {
               changes.
             </p>
           )}
-          <DiffPatch diff={diff.patch} label="Working tree diff" />
+          <DiffPatch diff={diff.patch} label={`${title} diff`} />
         </>
       ) : (
         <p className="empty-state">
-          No uncommitted changes. Staged, unstaged, and untracked files will appear here.
+          No uncommitted changes or commits to show. Staged, unstaged, and untracked files will
+          appear here.
         </p>
       )}
     </section>
