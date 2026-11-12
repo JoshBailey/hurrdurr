@@ -9,6 +9,7 @@ import type {
   TranscriptItem,
 } from '../shared/types';
 import { Markdown } from './Markdown';
+import { UserContent } from './UserContent';
 
 function Content({ content }: { content: DisplayContent[] }) {
   return content.map((block, index) =>
@@ -137,7 +138,11 @@ function MessageCard({ item }: { item: MessageItem }) {
   return (
     <article className={`message ${item.role}`}>
       <div className="message-label">{label}</div>
-      <Content content={item.content} />
+      {item.role === 'user' ? (
+        <UserContent content={item.content} />
+      ) : (
+        <Content content={item.content} />
+      )}
       {item.errorMessage && <p className="error-text">{item.errorMessage}</p>}
     </article>
   );

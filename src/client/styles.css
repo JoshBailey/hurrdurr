@@ -426,11 +426,35 @@ summary:focus-visible {
 .message.user {
   margin-left: 12vw;
 }
-.message.user .markdown {
+.message.user .user-content {
   background: #173d35;
   border: 1px solid #255d50;
   border-radius: 16px 16px 4px 16px;
   padding: 10px 13px;
+}
+.skill-invocation {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 2px 0 8px;
+  padding: 5px 9px;
+  border: 1px solid #8a70d2;
+  border-radius: 999px;
+  background: #302453;
+  color: #e2d5ff;
+  font-size: 12px;
+  line-height: 1.3;
+  box-shadow: 0 0 12px #9b7ce52e;
+}
+.skill-label {
+  color: #bfa9ef;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.skill-invocation strong {
+  font-weight: 750;
 }
 .message.assistant .markdown {
   padding: 0 2px;
