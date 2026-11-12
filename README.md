@@ -23,9 +23,11 @@ mirroring the whole terminal.
 
 All screenshots use a synthetic demo session and are captured at 390×844.
 
-| Session launcher                                                          | Rich conversation                                                                        | Expandable tool diffs                                                       |
-| ------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| ![Live session list with status badge](docs/screenshots/session-list.png) | ![Markdown, syntax highlighting, and mobile composer](docs/screenshots/conversation.png) | ![Expanded edit tool with highlighted diff](docs/screenshots/tool-diff.png) |
+| Session launcher                                                                                                  | Rich conversation                                                                                                |
+| ----------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| ![Live session list with status badge](docs/screenshots/session-list.png)                                         | ![Transcript view toggle, Markdown, syntax highlighting, and mobile composer](docs/screenshots/conversation.png) |
+| **Working tree changes**                                                                                          | **Expandable tool diffs**                                                                                        |
+| ![Changes toggle with file totals and highlighted working-tree code diff](docs/screenshots/working-tree-diff.png) | ![Expanded edit tool with highlighted diff](docs/screenshots/tool-diff.png)                                      |
 
 ## Security and limits
 
