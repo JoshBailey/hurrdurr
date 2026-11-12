@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import type { SessionDetail, SessionSummary } from '../shared/types';
 import { api } from './api';
-import { STATUS_DESCRIPTIONS, StatusBadge } from './StatusBadge';
+import { SubmitButton } from './SubmitButton';
 import { Transcript } from './Transcript';
 
 const number = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 });
@@ -133,24 +133,24 @@ export function SessionView({
         {isLive ? (
           <>
             <button
-              className="icon-button"
+              className="session-control-button stop-session-button"
               type="button"
               onClick={() => void run(() => api.stop(summary))}
               disabled={actionBusy}
               aria-label="Stop current turn"
               title="Stop current turn"
             >
-              ■
+              <span aria-hidden="true">■</span> Stop
             </button>
             <button
-              className="icon-button close-session-button"
+              className="session-control-button close-session-button"
               type="button"
               onClick={close}
               disabled={actionBusy}
               aria-label="Close session"
               title="Close session"
             >
-              ×
+              <span aria-hidden="true">×</span> Close
             </button>
           </>
         ) : (
@@ -164,18 +164,6 @@ export function SessionView({
           </button>
         )}
       </header>
-      {isLive && (
-        <div
-          className={`session-status-banner ${summary.status ?? 'unknown'}`}
-          role="status"
-          aria-live="polite"
-        >
-          <StatusBadge status={summary.status ?? 'unknown'} large />
-          <span className="status-description">
-            {STATUS_DESCRIPTIONS[summary.status ?? 'unknown']}
-          </span>
-        </div>
-      )}
       <Stats detail={detail} />
       <div
         className="conversation-scroll"
@@ -217,15 +205,11 @@ export function SessionView({
               rows={1}
               disabled={!canPrompt || actionBusy}
             />
-            <button
-              className="send-button"
-              type="button"
-              onClick={() => void send()}
+            <SubmitButton
+              status={summary.status ?? 'unknown'}
               disabled={!prompt.trim() || !canPrompt || actionBusy}
-              aria-label="Send prompt"
-            >
-              ↑
-            </button>
+              onSubmit={() => void send()}
+            />
           </div>
         </div>
       )}

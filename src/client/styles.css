@@ -95,11 +95,35 @@ summary:focus-visible {
 .icon-button:hover {
   background: var(--surface-raised);
 }
+.session-control-button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 11px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-raised);
+  font-size: 12px;
+  font-weight: 750;
+}
+.stop-session-button {
+  border-color: #786332;
+  color: #f3cf83;
+  background: #302813;
+}
+.stop-session-button:hover {
+  background: #453817;
+}
 .close-session-button {
-  color: var(--danger);
+  border-color: #754047;
+  color: #ffb4ba;
+  background: #351d22;
 }
 .close-session-button:hover {
-  background: #442328;
+  background: #4c272e;
 }
 .eyebrow {
   color: var(--accent);
@@ -351,51 +375,6 @@ summary:focus-visible {
 .header-resume {
   padding: 0 12px;
   font-size: 12px;
-}
-.session-status-banner {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 52px;
-  padding: 8px 14px;
-  border-bottom: 1px solid var(--border);
-  background: var(--surface);
-}
-.session-status-banner.working {
-  border-bottom-color: #326ca5;
-  background: #122338;
-}
-.session-status-banner.idle,
-.session-status-banner.done {
-  border-bottom-color: #26715e;
-  background: #102b25;
-}
-.session-status-banner.blocked {
-  border-bottom-color: #8a672c;
-  background: #302713;
-}
-.session-status-banner.error {
-  border-bottom-color: #91464e;
-  background: #351d22;
-}
-.status-description {
-  color: #c1cbd1;
-  font-size: 12px;
-  line-height: 1.4;
-}
-.session-status-banner.working .status-description {
-  color: #c4ddff;
-}
-.session-status-banner.idle .status-description,
-.session-status-banner.done .status-description {
-  color: #baf4df;
-}
-.session-status-banner.blocked .status-description {
-  color: #ffe1a8;
-}
-.session-status-banner.error .status-description {
-  color: #ffc4c8;
 }
 .stats-bar {
   flex: none;
@@ -734,6 +713,7 @@ summary:focus-visible {
 }
 .composer textarea {
   flex: 1;
+  min-width: 0;
   min-height: 50px;
   max-height: 140px;
   resize: vertical;
@@ -748,15 +728,59 @@ summary:focus-visible {
   color: #7b8992;
 }
 .send-button {
-  flex: 0 0 50px;
-  width: 50px;
-  height: 50px;
-  border: 0;
-  border-radius: 50%;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-width: 94px;
+  min-height: 50px;
+  padding: 0 14px;
+  border: 1px solid transparent;
+  border-radius: 15px;
   background: var(--accent);
   color: #09271f;
-  font-size: 25px;
-  font-weight: 700;
+  font-size: 13px;
+  font-weight: 800;
+}
+.send-button:disabled {
+  opacity: 0.6;
+}
+.send-button.working,
+.send-button.blocked,
+.send-button.error,
+.send-button.unknown {
+  opacity: 1;
+}
+.send-button.working {
+  border-color: #326ca5;
+  background: #142e4b;
+  color: #a9ceff;
+}
+.send-button.blocked {
+  border-color: #8a672c;
+  background: #453417;
+  color: #ffd58a;
+}
+.send-button.error {
+  border-color: #91464e;
+  background: #442328;
+  color: #ffb4ba;
+}
+.send-button.unknown {
+  border-color: #3b474f;
+  background: #283138;
+  color: #c1cbd1;
+}
+.submit-status-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 8px currentColor;
+}
+.send-button.working .submit-status-dot {
+  animation: status-pulse 1.4s ease-in-out infinite;
 }
 .dialog-backdrop {
   position: fixed;
