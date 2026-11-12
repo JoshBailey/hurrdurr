@@ -16,6 +16,14 @@ mirroring the whole terminal.
 - Stop the current turn without closing Pi, or close a live terminal after confirmation.
 - Install as a PWA over Tailscale Serve HTTPS.
 
+## Mobile screenshots
+
+All screenshots use a synthetic demo session and are captured at 390×844.
+
+| Session launcher                                                          | Rich conversation                                                                        | Expandable tool diffs                                                       |
+| ------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| ![Live session list with status badge](docs/screenshots/session-list.png) | ![Markdown, syntax highlighting, and mobile composer](docs/screenshots/conversation.png) | ![Expanded edit tool with highlighted diff](docs/screenshots/tool-diff.png) |
+
 ## Security and limits
 
 - **Every device on the tailnet is trusted. There is no application login.**
