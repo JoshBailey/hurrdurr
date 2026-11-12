@@ -83,7 +83,7 @@ so it is not intended to start before login.
 Expose the loopback backend privately:
 
 ```bash
-tailscale serve --bg --https=443 http://127.0.0.1:8787
+sudo tailscale serve --bg --yes --https=443 http://127.0.0.1:8787
 tailscale serve status
 ```
 
@@ -109,7 +109,7 @@ systemctl --user restart herdr-pwa
 To remove private HTTPS access without stopping the backend:
 
 ```bash
-tailscale serve reset
+sudo tailscale serve reset
 ```
 
 ## Architecture
