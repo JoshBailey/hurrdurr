@@ -69,7 +69,7 @@ summary:focus-visible {
 
 .primary-button,
 .secondary-button {
-  min-height: 44px;
+  min-height: 48px;
   border-radius: 12px;
   padding: 0 18px;
   font-weight: 700;
@@ -84,9 +84,9 @@ summary:focus-visible {
   border-color: var(--border);
 }
 .icon-button {
-  width: 44px;
-  height: 44px;
-  flex: 0 0 44px;
+  width: 48px;
+  height: 48px;
+  flex: 0 0 48px;
   border: 0;
   border-radius: 12px;
   background: transparent;
@@ -134,7 +134,7 @@ summary:focus-visible {
   border-radius: 14px;
 }
 .segmented button {
-  min-height: 42px;
+  min-height: 48px;
   border: 0;
   border-radius: 10px;
   background: transparent;
@@ -197,29 +197,66 @@ summary:focus-visible {
   line-height: 1.35;
   overflow-wrap: anywhere;
 }
-.status-pill {
+.status-badge {
   flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 4px 9px;
+  border: 1px solid #3b474f;
   border-radius: 999px;
-  padding: 4px 8px;
   background: #283138;
   color: #c1cbd1;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 800;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
+  line-height: 1.2;
 }
-.status-pill.idle,
-.status-pill.done {
+.status-badge.large {
+  min-height: 34px;
+  padding: 6px 11px;
+  font-size: 12px;
+}
+.status-dot {
+  width: 8px;
+  height: 8px;
+  flex: 0 0 8px;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 8px currentColor;
+}
+.status-badge.idle,
+.status-badge.done {
+  border-color: #26715e;
   color: var(--accent);
   background: var(--accent-dark);
 }
-.status-pill.working {
-  color: #9dc6ff;
+.status-badge.working {
+  border-color: #326ca5;
+  color: #a9ceff;
   background: #142e4b;
 }
-.status-pill.blocked {
+.status-badge.working .status-dot {
+  animation: status-pulse 1.4s ease-in-out infinite;
+}
+.status-badge.blocked {
+  border-color: #8a672c;
   color: #ffd58a;
   background: #453417;
+}
+.status-badge.error {
+  border-color: #91464e;
+  color: #ffb4ba;
+  background: #442328;
+}
+.session-card:has(.status-badge.working) {
+  border-color: #326ca5;
+}
+.session-card:has(.status-badge.blocked) {
+  border-color: #8a672c;
+}
+.session-card:has(.status-badge.error) {
+  border-color: #91464e;
 }
 .session-preview {
   display: -webkit-box;
@@ -308,6 +345,51 @@ summary:focus-visible {
 .header-resume {
   padding: 0 12px;
   font-size: 12px;
+}
+.session-status-banner {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+.session-status-banner.working {
+  border-bottom-color: #326ca5;
+  background: #122338;
+}
+.session-status-banner.idle,
+.session-status-banner.done {
+  border-bottom-color: #26715e;
+  background: #102b25;
+}
+.session-status-banner.blocked {
+  border-bottom-color: #8a672c;
+  background: #302713;
+}
+.session-status-banner.error {
+  border-bottom-color: #91464e;
+  background: #351d22;
+}
+.status-description {
+  color: #c1cbd1;
+  font-size: 12px;
+  line-height: 1.4;
+}
+.session-status-banner.working .status-description {
+  color: #c4ddff;
+}
+.session-status-banner.idle .status-description,
+.session-status-banner.done .status-description {
+  color: #baf4df;
+}
+.session-status-banner.blocked .status-description {
+  color: #ffe1a8;
+}
+.session-status-banner.error .status-description {
+  color: #ffc4c8;
 }
 .stats-bar {
   flex: none;
@@ -461,13 +543,13 @@ summary:focus-visible {
   z-index: 1;
   top: 7px;
   right: 7px;
-  min-height: 30px;
-  padding: 0 9px;
+  min-height: 44px;
+  padding: 0 12px;
   border: 1px solid #3a454d;
   border-radius: 7px;
   background: #1a2228e8;
   color: #d5dde2;
-  font-size: 10px;
+  font-size: 11px;
 }
 .markdown table {
   display: block;
@@ -502,7 +584,7 @@ summary:focus-visible {
   align-items: center;
   gap: 8px;
   width: 100%;
-  min-height: 44px;
+  min-height: 48px;
   padding: 8px 12px;
   border: 0;
   background: transparent;
@@ -533,8 +615,8 @@ summary:focus-visible {
 }
 .tool-body details summary,
 .tool-card > details summary {
-  min-height: 38px;
-  padding: 8px 12px;
+  min-height: 44px;
+  padding: 12px;
   color: var(--muted);
   font-size: 12px;
   cursor: pointer;
@@ -625,11 +707,11 @@ summary:focus-visible {
   gap: 6px;
 }
 .key-grid button {
-  min-height: 38px;
+  min-height: 48px;
   border: 1px solid #625538;
   border-radius: 8px;
   background: #332c1c;
-  font-size: 12px;
+  font-size: 14px;
 }
 .composer-wrap {
   flex: none;
@@ -646,7 +728,7 @@ summary:focus-visible {
 }
 .composer textarea {
   flex: 1;
-  min-height: 46px;
+  min-height: 50px;
   max-height: 140px;
   resize: vertical;
   border: 1px solid #35434c;
@@ -660,9 +742,9 @@ summary:focus-visible {
   color: #7b8992;
 }
 .send-button {
-  flex: 0 0 46px;
-  width: 46px;
-  height: 46px;
+  flex: 0 0 50px;
+  width: 50px;
+  height: 50px;
   border: 0;
   border-radius: 50%;
   background: var(--accent);
@@ -680,11 +762,11 @@ summary:focus-visible {
   font-size: 9px;
 }
 .composer-actions button {
-  min-height: 28px;
+  min-height: 44px;
   border: 0;
   background: transparent;
-  color: #bf898e;
-  font-size: 10px;
+  color: #e5a1a8;
+  font-size: 12px;
 }
 
 .dialog-backdrop {
@@ -810,8 +892,8 @@ summary:focus-visible {
   flex: 1;
 }
 .error-toast button {
-  width: 36px;
-  height: 36px;
+  width: 44px;
+  height: 44px;
   border: 0;
   background: transparent;
   font-size: 24px;
@@ -828,6 +910,18 @@ summary:focus-visible {
   color: #09271f;
   font-size: 11px;
   font-weight: 700;
+}
+
+@keyframes status-pulse {
+  0%,
+  100% {
+    opacity: 0.45;
+    transform: scale(0.85);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.15);
+  }
 }
 
 @media (min-width: 700px) {
@@ -862,6 +956,9 @@ summary:focus-visible {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .status-dot {
+    animation: none !important;
+  }
   *,
   *::before,
   *::after {

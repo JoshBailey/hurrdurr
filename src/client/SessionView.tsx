@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import type { SessionDetail, SessionSummary } from '../shared/types';
 import { api } from './api';
+import { STATUS_DESCRIPTIONS, StatusBadge } from './StatusBadge';
 import { Transcript } from './Transcript';
 
 const number = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 });
@@ -151,6 +152,18 @@ export function SessionView({
           </button>
         )}
       </header>
+      {isLive && (
+        <div
+          className={`session-status-banner ${summary.status ?? 'unknown'}`}
+          role="status"
+          aria-live="polite"
+        >
+          <StatusBadge status={summary.status ?? 'unknown'} large />
+          <span className="status-description">
+            {STATUS_DESCRIPTIONS[summary.status ?? 'unknown']}
+          </span>
+        </div>
+      )}
       <Stats detail={detail} />
       <div
         className="conversation-scroll"

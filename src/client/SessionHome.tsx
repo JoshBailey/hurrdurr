@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 
 import type { BootstrapData, SessionSummary } from '../shared/types';
+import { StatusBadge } from './StatusBadge';
 
 function shortCwd(cwd: string, projectsRoot = '/home/djehuty/projects/'): string {
   return cwd.startsWith(projectsRoot) ? `~/projects/${cwd.slice(projectsRoot.length)}` : cwd;
@@ -20,9 +21,7 @@ function SessionCard({
       <button className="session-open" type="button" onClick={onOpen}>
         <span className="session-card-top">
           <strong>{session.name}</strong>
-          {session.status && (
-            <span className={`status-pill ${session.status}`}>{session.status}</span>
-          )}
+          {session.status && <StatusBadge status={session.status} />}
         </span>
         <span className="session-preview">{session.preview || 'No messages'}</span>
         <span className="session-meta">
