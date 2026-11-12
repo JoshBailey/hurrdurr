@@ -131,16 +131,28 @@ export function SessionView({
           </span>
         </button>
         {isLive ? (
-          <button
-            className="icon-button"
-            type="button"
-            onClick={() => void run(() => api.stop(summary))}
-            disabled={actionBusy}
-            aria-label="Stop current turn"
-            title="Stop current turn"
-          >
-            ■
-          </button>
+          <>
+            <button
+              className="icon-button"
+              type="button"
+              onClick={() => void run(() => api.stop(summary))}
+              disabled={actionBusy}
+              aria-label="Stop current turn"
+              title="Stop current turn"
+            >
+              ■
+            </button>
+            <button
+              className="icon-button close-session-button"
+              type="button"
+              onClick={close}
+              disabled={actionBusy}
+              aria-label="Close session"
+              title="Close session"
+            >
+              ×
+            </button>
+          </>
         ) : (
           <button
             className="secondary-button header-resume"
@@ -213,12 +225,6 @@ export function SessionView({
               aria-label="Send prompt"
             >
               ↑
-            </button>
-          </div>
-          <div className="composer-actions">
-            <span>Enter to send · Shift+Enter for newline</span>
-            <button type="button" onClick={close} disabled={actionBusy}>
-              Close session
             </button>
           </div>
         </div>

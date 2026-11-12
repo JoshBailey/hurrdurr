@@ -95,6 +95,12 @@ summary:focus-visible {
 .icon-button:hover {
   background: var(--surface-raised);
 }
+.close-session-button {
+  color: var(--danger);
+}
+.close-session-button:hover {
+  background: #442328;
+}
 .eyebrow {
   color: var(--accent);
   font-size: 10px;
@@ -752,23 +758,6 @@ summary:focus-visible {
   font-size: 25px;
   font-weight: 700;
 }
-.composer-actions {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  width: min(100%, 820px);
-  margin: 5px auto 0;
-  color: #71808a;
-  font-size: 9px;
-}
-.composer-actions button {
-  min-height: 44px;
-  border: 0;
-  background: transparent;
-  color: #e5a1a8;
-  font-size: 12px;
-}
-
 .dialog-backdrop {
   position: fixed;
   z-index: 20;
