@@ -185,12 +185,6 @@ export class SessionService {
     return this.diffForSummary(summary);
   }
 
-  async historyDiff(path: string) {
-    const canonical = await this.store.validatePath(path);
-    const summary = await this.store.summary(canonical);
-    return this.diffForSummary(summary);
-  }
-
   private async diffForSummary(summary: SessionSummary) {
     assertCondition(
       summary.cwd,

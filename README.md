@@ -9,7 +9,7 @@ mirroring the whole terminal.
 - Discover live Pi terminals and search arbitrary Pi history.
 - Render Markdown/GFM, highlighted code, collapsible tool calls/results, diffs,
   session model/token/cost totals, and current context-window consumption.
-- Toggle any session to a read-only Git working-tree diff, including staged,
+- Toggle any live session to a read-only Git working-tree diff, including staged,
   unstaged, and untracked files. Clean working trees show the latest commit.
 - Send prompts while Pi is idle, done, or recovering from an error; draft the next prompt while Pi is busy.
 - Review blocked terminal dialogs and send a small allowlist of approval keys.

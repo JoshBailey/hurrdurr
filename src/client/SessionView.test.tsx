@@ -153,6 +153,22 @@ describe('SessionView working tree changes', () => {
     expect(screen.getByRole('textbox', { name: 'Message Pi' })).toBeTruthy();
     expect(screen.queryByLabelText('Latest commit diff')).toBeNull();
   });
+
+  it('does not offer a diff view for historical sessions', () => {
+    mocks.workingTreeDiff.mockClear();
+    const summary: SessionSummary = {
+      ...liveSession('idle'),
+      id: 'history:test',
+      kind: 'history',
+      paneId: undefined,
+    };
+    render(<SessionView summary={summary} detail={undefined} {...props()} />);
+
+    expect(screen.queryByRole('button', { name: 'Changes' })).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Session content' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Resume' })).toBeTruthy();
+    expect(mocks.workingTreeDiff).not.toHaveBeenCalled();
+  });
 });
 
 describe('SessionView composer', () => {

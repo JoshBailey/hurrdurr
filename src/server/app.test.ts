@@ -75,7 +75,7 @@ describe('API integration with isolated Herdr', () => {
     expect(detail.json().items[0]).toMatchObject({ role: 'user' });
   });
 
-  it('returns live and historical working-tree diffs for the session cwd', async () => {
+  it('returns live working-tree diffs for the session cwd', async () => {
     await execFileAsync('git', ['init', '--quiet', projectPath]);
     await writeFile(join(projectPath, 'new.ts'), 'export const fresh = true;\n');
 
@@ -93,8 +93,8 @@ describe('API integration with isolated Herdr', () => {
       method: 'GET',
       url: `/api/sessions/history/diff?path=${encodeURIComponent(sessionPath)}`,
     });
-    expect(history.statusCode).toBe(200);
-    expect(history.json().patch).toContain('+export const fresh = true;');
+    expect(history.statusCode).toBe(404);
+    expect(history.json().error.code).toBe('not_found');
   });
 
   it('supports idle prompts and rejects working prompts', async () => {

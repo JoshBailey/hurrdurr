@@ -58,8 +58,10 @@ export const api = {
     request<SessionDetail>(`/api/sessions/history?path=${encodeURIComponent(path)}`),
   workingTreeDiff: (session: SessionSummary) => {
     if (session.kind === 'history') {
-      return request<WorkingTreeDiff>(
-        `/api/sessions/history/diff?path=${encodeURIComponent(session.path ?? '')}`,
+      throw new ApiError(
+        'Working tree diffs are available only for live sessions.',
+        'invalid_session',
+        400,
       );
     }
     if (!session.paneId) throw new ApiError('Live session has no pane ID.', 'invalid_session', 400);

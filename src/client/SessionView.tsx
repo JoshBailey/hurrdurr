@@ -199,24 +199,26 @@ export function SessionView({
         )}
       </header>
       <Stats detail={detail} />
-      <div className="segmented session-view-switch" role="group" aria-label="Session content">
-        <button
-          type="button"
-          className={view === 'transcript' ? 'active' : ''}
-          aria-pressed={view === 'transcript'}
-          onClick={() => setView('transcript')}
-        >
-          Transcript
-        </button>
-        <button
-          type="button"
-          className={view === 'changes' ? 'active' : ''}
-          aria-pressed={view === 'changes'}
-          onClick={() => setView('changes')}
-        >
-          Changes
-        </button>
-      </div>
+      {isLive && (
+        <div className="segmented session-view-switch" role="group" aria-label="Session content">
+          <button
+            type="button"
+            className={view === 'transcript' ? 'active' : ''}
+            aria-pressed={view === 'transcript'}
+            onClick={() => setView('transcript')}
+          >
+            Transcript
+          </button>
+          <button
+            type="button"
+            className={view === 'changes' ? 'active' : ''}
+            aria-pressed={view === 'changes'}
+            onClick={() => setView('changes')}
+          >
+            Changes
+          </button>
+        </div>
+      )}
       <div
         className="conversation-scroll"
         hidden={view === 'changes'}
@@ -233,7 +235,7 @@ export function SessionView({
           <Transcript items={detail.items} />
         )}
       </div>
-      {view === 'changes' && <WorkingTreeDiffView key={summary.id} session={summary} />}
+      {isLive && view === 'changes' && <WorkingTreeDiffView key={summary.id} session={summary} />}
       {detail && isLive && view === 'transcript' && (
         <ApprovalPanel
           detail={detail}
