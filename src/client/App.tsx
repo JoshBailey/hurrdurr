@@ -137,6 +137,7 @@ export default function App() {
     <>
       {selected ? (
         <SessionView
+          key={selected.path ?? selected.paneId}
           summary={selected}
           detail={detail}
           busy={busy}

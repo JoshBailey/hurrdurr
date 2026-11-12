@@ -9,11 +9,11 @@ mirroring the whole terminal.
 - Discover live Pi terminals and search arbitrary Pi history.
 - Render Markdown/GFM, highlighted code, collapsible tool calls/results, diffs,
   and session model/token/cost totals.
-- Send prompts while Pi is idle or done; abort a turn without closing Pi.
+- Send prompts while Pi is idle or done; draft the next prompt while Pi is busy.
 - Review blocked terminal dialogs and send a small allowlist of approval keys.
 - Create a Pi session beneath a configurable project root.
 - Resume any historical Pi JSONL session in a new Herdr Core terminal.
-- Stop the current turn or close a live terminal after confirmation.
+- Stop the current turn without closing Pi, or close a live terminal after confirmation.
 - Install as a PWA over Tailscale Serve HTTPS.
 
 ## Security and limits

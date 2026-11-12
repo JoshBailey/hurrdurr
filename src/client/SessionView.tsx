@@ -200,10 +200,10 @@ export function SessionView({
                   void send();
                 }
               }}
-              placeholder={canPrompt ? 'Message Pi…' : `Pi is ${summary.status ?? 'unavailable'}`}
+              placeholder={canPrompt ? 'Message Pi…' : 'Draft next message…'}
               aria-label="Message Pi"
               rows={1}
-              disabled={!canPrompt || actionBusy}
+              disabled={actionBusy}
             />
             <SubmitButton
               status={summary.status ?? 'unknown'}
