@@ -4,6 +4,7 @@ import type { ContextUsage, SessionDetail, SessionSummary } from '../shared/type
 import { api } from './api';
 import { SubmitButton } from './SubmitButton';
 import { Transcript } from './Transcript';
+import { WorkingTreeDiffView } from './WorkingTreeDiffView';
 
 const number = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 });
 
@@ -106,6 +107,7 @@ export function SessionView({
 }) {
   const [prompt, setPrompt] = useState('');
   const [actionBusy, setActionBusy] = useState(false);
+  const [view, setView] = useState<'transcript' | 'changes'>('transcript');
   const scrollRef = useRef<HTMLDivElement>(null);
   const stickToBottom = useRef(true);
   const isLive = summary.kind === 'live';
@@ -197,8 +199,27 @@ export function SessionView({
         )}
       </header>
       <Stats detail={detail} />
+      <div className="segmented session-view-switch" role="group" aria-label="Session content">
+        <button
+          type="button"
+          className={view === 'transcript' ? 'active' : ''}
+          aria-pressed={view === 'transcript'}
+          onClick={() => setView('transcript')}
+        >
+          Transcript
+        </button>
+        <button
+          type="button"
+          className={view === 'changes' ? 'active' : ''}
+          aria-pressed={view === 'changes'}
+          onClick={() => setView('changes')}
+        >
+          Changes
+        </button>
+      </div>
       <div
         className="conversation-scroll"
+        hidden={view === 'changes'}
         ref={scrollRef}
         onScroll={(event) => {
           const element = event.currentTarget;
@@ -212,7 +233,8 @@ export function SessionView({
           <Transcript items={detail.items} />
         )}
       </div>
-      {detail && isLive && (
+      {view === 'changes' && <WorkingTreeDiffView key={summary.id} session={summary} />}
+      {detail && isLive && view === 'transcript' && (
         <ApprovalPanel
           detail={detail}
           session={summary}
@@ -220,7 +242,7 @@ export function SessionView({
           onKeys={(keys) => void run(() => api.keys(summary, keys))}
         />
       )}
-      {isLive && (
+      {isLive && view === 'transcript' && (
         <div className="composer-wrap">
           <div className="composer">
             <textarea

@@ -10,6 +10,7 @@ import type {
   SessionSummary,
 } from '../shared/types';
 import { assertCondition, ServiceError } from './errors';
+import { readWorkingTreeDiff } from './git-diff';
 import { HerdrClient, type HerdrAgent, isPiAgent, piSessionPath } from './herdr';
 import { PiSessionStore } from './pi-sessions';
 
@@ -174,6 +175,30 @@ export class SessionService {
   async historyDetail(path: string): Promise<SessionDetail> {
     const canonical = await this.store.validatePath(path);
     return this.store.read(canonical);
+  }
+
+  async liveDiff(paneId: string, expectedPath?: string) {
+    const agent = await this.resolveTarget(paneId, expectedPath);
+    const summaries = await this.liveSessions();
+    const summary = summaries.find((item) => item.paneId === agent.pane_id);
+    assertCondition(summary, 404, 'agent_not_found', 'The Herdr Pi session no longer exists.');
+    return this.diffForSummary(summary);
+  }
+
+  async historyDiff(path: string) {
+    const canonical = await this.store.validatePath(path);
+    const summary = await this.store.summary(canonical);
+    return this.diffForSummary(summary);
+  }
+
+  private async diffForSummary(summary: SessionSummary) {
+    assertCondition(
+      summary.cwd,
+      409,
+      'missing_cwd',
+      'This session has no working directory to inspect.',
+    );
+    return readWorkingTreeDiff(summary.cwd);
   }
 
   private async validateProject(cwd: string): Promise<string> {

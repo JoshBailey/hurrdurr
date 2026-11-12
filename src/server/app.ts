@@ -84,6 +84,15 @@ export async function buildApp(config: AppConfig) {
     const { path } = historyQuerySchema.parse(request.query);
     return service.historyDetail(path);
   });
+  app.get('/api/sessions/live/:paneId/diff', async (request) => {
+    const { paneId } = paneParamsSchema.parse(request.params);
+    const { expectedPath } = expectedPathQuerySchema.parse(request.query);
+    return service.liveDiff(paneId, expectedPath);
+  });
+  app.get('/api/sessions/history/diff', async (request) => {
+    const { path } = historyQuerySchema.parse(request.query);
+    return service.historyDiff(path);
+  });
   app.post('/api/sessions', async (request, reply) => {
     const result = await service.create(createSchema.parse(request.body));
     reply.code(201);

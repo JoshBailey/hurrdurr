@@ -115,6 +115,11 @@ export interface SessionDetail {
   approval?: ApprovalView;
 }
 
+export interface WorkingTreeDiff {
+  patch: string;
+  truncated: boolean;
+}
+
 export interface CreateSessionInput {
   cwd: string;
   name?: string;

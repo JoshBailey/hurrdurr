@@ -5,6 +5,7 @@ import type {
   ServerEvent,
   SessionDetail,
   SessionSummary,
+  WorkingTreeDiff,
 } from '../shared/types';
 
 interface ApiErrorBody {
@@ -55,6 +56,18 @@ export const api = {
   },
   historyDetail: (path: string) =>
     request<SessionDetail>(`/api/sessions/history?path=${encodeURIComponent(path)}`),
+  workingTreeDiff: (session: SessionSummary) => {
+    if (session.kind === 'history') {
+      return request<WorkingTreeDiff>(
+        `/api/sessions/history/diff?path=${encodeURIComponent(session.path ?? '')}`,
+      );
+    }
+    if (!session.paneId) throw new ApiError('Live session has no pane ID.', 'invalid_session', 400);
+    const query = session.path ? `?expectedPath=${encodeURIComponent(session.path)}` : '';
+    return request<WorkingTreeDiff>(
+      `/api/sessions/live/${encodeURIComponent(session.paneId)}/diff${query}`,
+    );
+  },
   create: (input: CreateSessionInput) =>
     request<MutationResult & { paneId: string }>('/api/sessions', post(input)),
   resume: (path: string) =>

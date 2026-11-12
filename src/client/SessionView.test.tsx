@@ -6,10 +6,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SessionDetail, SessionSummary } from '../shared/types';
 import { SessionView } from './SessionView';
 
-const mocks = vi.hoisted(() => ({ prompt: vi.fn() }));
+const mocks = vi.hoisted(() => ({ prompt: vi.fn(), workingTreeDiff: vi.fn() }));
 vi.mock('./api', () => ({
   api: {
     prompt: mocks.prompt,
+    workingTreeDiff: mocks.workingTreeDiff,
     stop: vi.fn(),
     close: vi.fn(),
     keys: vi.fn(),
@@ -101,6 +102,54 @@ describe('SessionView stats', () => {
 
     expect(screen.getByText('Ctx ?/200K')).toBeTruthy();
     expect(screen.queryByRole('progressbar', { name: 'Context window consumption' })).toBeNull();
+  });
+});
+
+describe('SessionView working tree changes', () => {
+  it('toggles between the transcript and the current Git diff', async () => {
+    mocks.workingTreeDiff.mockClear();
+    mocks.workingTreeDiff.mockResolvedValue({
+      patch: [
+        'diff --git a/example.ts b/example.ts',
+        'index 0000000..1111111 100644',
+        '--- a/example.ts',
+        '+++ b/example.ts',
+        '@@ -0,0 +1 @@',
+        '+const ready = true;',
+      ].join('\n'),
+      truncated: false,
+    });
+    const summary = liveSession('idle');
+    const detail: SessionDetail = {
+      summary,
+      items: [],
+      stats: {
+        usage: {
+          input: 0,
+          output: 0,
+          cacheRead: 0,
+          cacheWrite: 0,
+          reasoning: 0,
+          totalTokens: 0,
+          cost: 0,
+        },
+      },
+    };
+    render(<SessionView summary={summary} detail={detail} {...props()} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Changes' }));
+
+    expect(await screen.findByText('+const ready = true;')).toBeTruthy();
+    expect(screen.getByText('1 file changed')).toBeTruthy();
+    expect(mocks.workingTreeDiff).toHaveBeenCalledWith(summary);
+    expect(screen.queryByRole('textbox', { name: 'Message Pi' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Changes' }).getAttribute('aria-pressed')).toBe(
+      'true',
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Transcript' }));
+    expect(screen.getByRole('textbox', { name: 'Message Pi' })).toBeTruthy();
+    expect(screen.queryByLabelText('Working tree diff')).toBeNull();
   });
 });
 

@@ -9,6 +9,8 @@ mirroring the whole terminal.
 - Discover live Pi terminals and search arbitrary Pi history.
 - Render Markdown/GFM, highlighted code, collapsible tool calls/results, diffs,
   session model/token/cost totals, and current context-window consumption.
+- Toggle any session to a read-only Git working-tree diff, including staged,
+  unstaged, and untracked files.
 - Send prompts while Pi is idle, done, or recovering from an error; draft the next prompt while Pi is busy.
 - Review blocked terminal dialogs and send a small allowlist of approval keys.
 - Create a Pi session beneath a configurable project root, with an explicit
@@ -45,6 +47,7 @@ All screenshots use a synthetic demo session and are captured at 390×844.
 ## Requirements
 
 - Node.js 22 or newer
+- Git available on the host for working-tree diffs
 - Herdr Core 0.1.20 or a compatible newer release
 - Pi 1.5.2 session format (the npm package is pinned)
 - Tailscale with HTTPS certificates enabled for private HTTPS access
@@ -153,6 +156,7 @@ backend, run `tailscale serve reset` (with `sudo` if required).
   message/tool pairing, usage accounting, and context-window estimates.
 - `src/server/session-service.ts`: path boundaries and fresh-state mutation
   guards.
+- `src/server/git-diff.ts`: bounded, shell-free Git working-tree diffs.
 - `src/server/app.ts`: same-origin REST/SSE API and production static hosting.
 - `src/client/`: React mobile UI and rich transcript rendering.
 - `scripts/install-service.ts`: portable systemd unit generator.

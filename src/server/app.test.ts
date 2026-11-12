@@ -1,6 +1,8 @@
+import { execFile } from 'node:child_process';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { promisify } from 'node:util';
 
 import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -13,6 +15,7 @@ let app: FastifyInstance;
 let sessionPath: string;
 let projectPath: string;
 const fakeHerdr = resolve('test/fixtures/fake-herdr.mjs');
+const execFileAsync = promisify(execFile);
 const previousEnv = { ...process.env };
 
 beforeEach(async () => {
@@ -70,6 +73,28 @@ describe('API integration with isolated Herdr', () => {
     });
     expect(detail.statusCode).toBe(200);
     expect(detail.json().items[0]).toMatchObject({ role: 'user' });
+  });
+
+  it('returns live and historical working-tree diffs for the session cwd', async () => {
+    await execFileAsync('git', ['init', '--quiet', projectPath]);
+    await writeFile(join(projectPath, 'new.ts'), 'export const fresh = true;\n');
+
+    const live = await app.inject({
+      method: 'GET',
+      url: `/api/sessions/live/w1%3Ap1/diff?expectedPath=${encodeURIComponent(sessionPath)}`,
+    });
+    expect(live.statusCode).toBe(200);
+    expect(live.headers['cache-control']).toBe('no-store');
+    expect(live.json().patch).toContain('diff --git a/new.ts b/new.ts');
+    expect(live.json().patch).toContain('+export const fresh = true;');
+    expect(live.json().truncated).toBe(false);
+
+    const history = await app.inject({
+      method: 'GET',
+      url: `/api/sessions/history/diff?path=${encodeURIComponent(sessionPath)}`,
+    });
+    expect(history.statusCode).toBe(200);
+    expect(history.json().patch).toContain('+export const fresh = true;');
   });
 
   it('supports idle prompts and rejects working prompts', async () => {

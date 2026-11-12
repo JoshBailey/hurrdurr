@@ -8,6 +8,7 @@ import type {
   ToolItem,
   TranscriptItem,
 } from '../shared/types';
+import { DiffPatch } from './DiffPatch';
 import { Markdown } from './Markdown';
 import { UserContent } from './UserContent';
 
@@ -23,27 +24,6 @@ function Content({ content }: { content: DisplayContent[] }) {
     ) : (
       <Markdown key={index} text={block.text} />
     ),
-  );
-}
-
-function UnifiedDiff({ diff }: { diff: string }) {
-  return (
-    <pre className="diff-view" aria-label="Diff">
-      {diff.split('\n').map((line, index) => {
-        const kind = line.startsWith('+')
-          ? 'added'
-          : line.startsWith('-')
-            ? 'removed'
-            : line.startsWith('@@')
-              ? 'hunk'
-              : '';
-        return (
-          <div className={`diff-line ${kind}`} key={index}>
-            {line || ' '}
-          </div>
-        );
-      })}
-    </pre>
   );
 }
 
@@ -72,7 +52,7 @@ function ChangedText({ oldText, newText }: { oldText: string; newText: string })
 function ToolDiff({ tool }: { tool: ToolItem }) {
   const details = tool.details as { diff?: unknown; diffText?: unknown } | undefined;
   const diff = typeof details?.diff === 'string' ? details.diff : details?.diffText;
-  if (typeof diff === 'string') return <UnifiedDiff diff={diff} />;
+  if (typeof diff === 'string') return <DiffPatch diff={diff} />;
   const oldText = tool.arguments.oldText;
   const newText = tool.arguments.newText;
   if (typeof oldText === 'string' && typeof newText === 'string') {
