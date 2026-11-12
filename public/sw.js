@@ -1,6 +1,6 @@
 /// <reference lib="webworker" />
 
-const CACHE = 'herdr-pwa-shell-v1';
+const CACHE = 'herdr-pwa-shell-v2';
 const CORE = [
   '/',
   '/index.html',
@@ -51,7 +51,8 @@ self.addEventListener('fetch', (event) => {
         (cached) =>
           cached ??
           fetch(request).then((response) => {
-            if (response.ok) {
+            const contentType = response.headers.get('Content-Type')?.toLowerCase() ?? '';
+            if (response.ok && !contentType.startsWith('text/html')) {
               const copy = response.clone();
               caches.open(CACHE).then((cache) => cache.put(request, copy));
             }

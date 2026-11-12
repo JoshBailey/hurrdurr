@@ -202,14 +202,18 @@ export async function buildApp(config: AppConfig) {
   if (config.production) {
     const clientRoot = resolve('dist/client');
     if (!existsSync(clientRoot)) throw new Error('Missing dist/client; run npm run build first.');
-    await app.register(fastifyStatic, { root: clientRoot, wildcard: false });
+    await app.register(fastifyStatic, { root: clientRoot });
   }
   app.setNotFoundHandler((request, reply) => {
     if (request.url.startsWith('/api/')) {
       reply.code(404).send({ error: { code: 'not_found', message: 'API route not found.' } });
       return;
     }
-    if (config.production && ['GET', 'HEAD'].includes(request.method)) {
+    if (
+      config.production &&
+      ['GET', 'HEAD'].includes(request.method) &&
+      request.headers.accept?.includes('text/html')
+    ) {
       reply.sendFile('index.html');
       return;
     }
