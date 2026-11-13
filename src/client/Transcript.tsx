@@ -1,15 +1,6 @@
-import { diffLines } from 'diff';
-import { useState } from 'react';
-
-import type {
-  BashItem,
-  DisplayContent,
-  MessageItem,
-  ToolItem,
-  TranscriptItem,
-} from '../shared/types';
-import { DiffPatch } from './DiffPatch';
+import type { DisplayContent, MessageItem, TranscriptItem } from '../shared/types';
 import { Markdown } from './Markdown';
+import { BashCard, ToolCard } from './ToolCall';
 import { UserContent } from './UserContent';
 
 function Content({ content }: { content: DisplayContent[] }) {
@@ -24,83 +15,6 @@ function Content({ content }: { content: DisplayContent[] }) {
     ) : (
       <Markdown key={index} text={block.text} />
     ),
-  );
-}
-
-function ChangedText({ oldText, newText }: { oldText: string; newText: string }) {
-  const parts = diffLines(oldText, newText);
-  return (
-    <pre className="diff-view" aria-label="Changes">
-      {parts.flatMap((part, partIndex) =>
-        part.value
-          .replace(/\n$/, '')
-          .split('\n')
-          .map((line, lineIndex) => (
-            <div
-              className={`diff-line ${part.added ? 'added' : part.removed ? 'removed' : ''}`}
-              key={`${partIndex}-${lineIndex}`}
-            >
-              {part.added ? '+ ' : part.removed ? '- ' : '  '}
-              {line}
-            </div>
-          )),
-      )}
-    </pre>
-  );
-}
-
-function ToolDiff({ tool }: { tool: ToolItem }) {
-  const details = tool.details as { diff?: unknown; diffText?: unknown } | undefined;
-  const diff = typeof details?.diff === 'string' ? details.diff : details?.diffText;
-  if (typeof diff === 'string') return <DiffPatch diff={diff} />;
-  const oldText = tool.arguments.oldText;
-  const newText = tool.arguments.newText;
-  if (typeof oldText === 'string' && typeof newText === 'string') {
-    return <ChangedText oldText={oldText} newText={newText} />;
-  }
-  return null;
-}
-
-function ToolCard({ tool }: { tool: ToolItem }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <article className={`tool-card ${tool.status}`}>
-      <button className="tool-heading" type="button" onClick={() => setOpen(!open)}>
-        <span className="tool-chevron">{open ? '▾' : '▸'}</span>
-        <strong>{tool.name}</strong>
-        <span className="tool-status">{tool.status}</span>
-      </button>
-      {open && (
-        <div className="tool-body">
-          <ToolDiff tool={tool} />
-          <details>
-            <summary>Arguments</summary>
-            <pre>{JSON.stringify(tool.arguments, null, 2)}</pre>
-          </details>
-          {tool.result?.length ? (
-            <section className="tool-result">
-              <h4>Result</h4>
-              <Content content={tool.result} />
-            </section>
-          ) : null}
-        </div>
-      )}
-    </article>
-  );
-}
-
-function BashCard({ item }: { item: BashItem }) {
-  return (
-    <article className="tool-card">
-      <details>
-        <summary>
-          bash · exit {item.exitCode ?? 'pending'}
-          {item.cancelled ? ' · cancelled' : ''}
-        </summary>
-        <pre>$ {item.command}</pre>
-        <pre>{item.output}</pre>
-      </details>
-    </article>
   );
 }
 
