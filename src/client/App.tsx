@@ -15,6 +15,23 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : 'Something went wrong.';
 }
 
+function locationSessionId(): string | undefined {
+  return new URL(window.location.href).searchParams.get('session') ?? undefined;
+}
+
+function updateLocationSession(sessionId?: string, replace = false): void {
+  const url = new URL(window.location.href);
+  if (sessionId) url.searchParams.set('session', sessionId);
+  else url.searchParams.delete('session');
+  window.history[replace ? 'replaceState' : 'pushState']({}, '', url);
+}
+
+function findSession(data: BootstrapData, sessionId: string): SessionSummary | undefined {
+  return [...data.liveSessions, ...data.historicalSessions].find(
+    (session) => session.id === sessionId,
+  );
+}
+
 export default function App() {
   const [data, setData] = useState<BootstrapData | undefined>(undefined);
   const [selected, setSelected] = useState<SessionSummary | undefined>(undefined);
@@ -25,7 +42,8 @@ export default function App() {
   const [error, setError] = useState<string | undefined>(undefined);
   const selectedRef = useRef<SessionSummary | undefined>(undefined);
 
-  const openSession = useCallback(async (session: SessionSummary) => {
+  const openSession = useCallback(async (session: SessionSummary, navigate = true) => {
+    if (navigate) updateLocationSession(session.id);
     selectedRef.current = session;
     setSelected(session);
     setDetail(undefined);
@@ -53,6 +71,7 @@ export default function App() {
       if (updated) selectedRef.current = updated;
       return updated ?? current;
     });
+    return next;
   }, []);
 
   const refreshDetail = useCallback(async (session: SessionSummary) => {
@@ -70,11 +89,45 @@ export default function App() {
     await Promise.all([refreshBootstrap(), current ? refreshDetail(current) : Promise.resolve()]);
   }, [refreshBootstrap, refreshDetail]);
 
+  const clearSelection = useCallback(() => {
+    selectedRef.current = undefined;
+    setSelected(undefined);
+    setDetail(undefined);
+  }, []);
+
   useEffect(() => {
-    void refreshBootstrap()
-      .catch((cause) => setError(errorMessage(cause)))
-      .finally(() => setInitializing(false));
-  }, [refreshBootstrap]);
+    const initialize = async () => {
+      try {
+        const next = await refreshBootstrap();
+        const sessionId = locationSessionId();
+        if (!sessionId) return;
+        const session = findSession(next, sessionId);
+        if (session) await openSession(session, false);
+        else updateLocationSession(undefined, true);
+      } catch (cause) {
+        setError(errorMessage(cause));
+      } finally {
+        setInitializing(false);
+      }
+    };
+    void initialize();
+  }, [openSession, refreshBootstrap]);
+
+  useEffect(() => {
+    const followHistory = () => {
+      const sessionId = locationSessionId();
+      if (!sessionId) {
+        clearSelection();
+        return;
+      }
+      if (selectedRef.current?.id === sessionId) return;
+      const session = data ? findSession(data, sessionId) : undefined;
+      if (session) void openSession(session, false);
+      else clearSelection();
+    };
+    window.addEventListener('popstate', followHistory);
+    return () => window.removeEventListener('popstate', followHistory);
+  }, [clearSelection, data, openSession]);
 
   useEffect(
     () =>
@@ -94,9 +147,8 @@ export default function App() {
   );
 
   const back = () => {
-    selectedRef.current = undefined;
-    setSelected(undefined);
-    setDetail(undefined);
+    updateLocationSession(undefined, true);
+    clearSelection();
     void refreshBootstrap().catch((cause) => setError(errorMessage(cause)));
   };
 
