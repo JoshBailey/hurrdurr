@@ -13,7 +13,7 @@ export function NewSessionDialog({
   onCancel: () => void;
   onCreate: (input: { cwd: string; name?: string; initialPrompt?: string }) => void;
 }) {
-  const [cwd, setCwd] = useState(projects[0]?.path ?? '');
+  const [cwd, setCwd] = useState('');
   const [name, setName] = useState('');
   const [initialPrompt, setInitialPrompt] = useState('');
 
@@ -50,6 +50,9 @@ export function NewSessionDialog({
           <label>
             Project
             <select value={cwd} onChange={(event) => setCwd(event.target.value)} required>
+              <option value="" disabled>
+                Select a project
+              </option>
               {projects.map((project) => (
                 <option value={project.path} key={project.path}>
                   {project.name}
