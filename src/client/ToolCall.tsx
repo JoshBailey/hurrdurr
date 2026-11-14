@@ -1,9 +1,10 @@
 import { diffLines } from 'diff';
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import type { ReactNode } from 'react';
 
 import type { BashItem, DisplayContent, ToolItem } from '../shared/types';
 import { DiffPatch } from './DiffPatch';
+import { ImageViewer } from './ImageViewer';
 import {
   parseTaskGetResult,
   parseTaskListResult,
@@ -409,22 +410,43 @@ function ToolDiff({ tool }: { tool: ToolItem }) {
 }
 
 function ToolResult({ content, label = 'Result' }: { content: DisplayContent[]; label?: string }) {
-  return content.map((block, index) => {
-    const blockLabel = content.length > 1 ? `${label} ${index + 1}` : label;
-    return (
-      <ToolSection label={blockLabel} key={index}>
-        {block.type === 'image' ? (
-          <img
-            className="message-image tool-result-image"
-            src={`data:${block.mimeType};base64,${block.data}`}
-            alt="Tool result attachment"
-          />
-        ) : (
-          <ToolText text={block.text} label={blockLabel} />
-        )}
-      </ToolSection>
-    );
-  });
+  const [selectedImage, setSelectedImage] = useState<{ src: string; alt: string } | undefined>();
+  return (
+    <>
+      {content.map((block, index) => {
+        const blockLabel = content.length > 1 ? `${label} ${index + 1}` : label;
+        if (block.type === 'text') {
+          return (
+            <ToolSection label={blockLabel} key={index}>
+              <ToolText text={block.text} label={blockLabel} />
+            </ToolSection>
+          );
+        }
+        const src = `data:${block.mimeType};base64,${block.data}`;
+        const alt = 'Tool result attachment';
+        return (
+          <ToolSection label={blockLabel} key={index}>
+            <button
+              className="tool-image-button"
+              type="button"
+              aria-label="Open image full screen"
+              aria-haspopup="dialog"
+              onClick={() => setSelectedImage({ src, alt })}
+            >
+              <img className="message-image tool-result-image" src={src} alt={alt} />
+            </button>
+          </ToolSection>
+        );
+      })}
+      {selectedImage && (
+        <ImageViewer
+          src={selectedImage.src}
+          alt={selectedImage.alt}
+          onClose={() => setSelectedImage(undefined)}
+        />
+      )}
+    </>
+  );
 }
 
 function SourceTruncation({ details }: { details: unknown }) {
@@ -488,9 +510,15 @@ function CollapsibleToolHeader({
 
 export function ToolCard({ tool }: { tool: ToolItem }) {
   const presentation = presentTool(tool);
-  const [expanded, setExpanded] = useState(false);
-  const bodyId = useId();
   const { kind, action, target } = presentation;
+  const hasImageContent =
+    kind === 'read' && (tool.result?.some((block) => block.type === 'image') ?? false);
+  const [expanded, setExpanded] = useState(hasImageContent);
+  const bodyId = useId();
+
+  useEffect(() => {
+    if (hasImageContent) setExpanded(true);
+  }, [hasImageContent]);
   const label = target ? `${action} ${target}` : action;
   const isTask = kind === 'task' || kind === 'taskList' || kind === 'taskGet';
   const taskStatus = !isTask

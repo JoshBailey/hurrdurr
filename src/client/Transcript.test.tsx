@@ -178,6 +178,76 @@ describe('Transcript tools', () => {
     ).toBe('true');
   });
 
+  it('expands image reads by default and supports full-screen zoom and pan', () => {
+    render(
+      <Transcript
+        items={[
+          makeTool(
+            'read',
+            { path: 'diagram.png' },
+            { result: [{ type: 'image', mimeType: 'image/png', data: 'image-data' }] },
+          ),
+        ]}
+      />,
+    );
+
+    const toggle = screen.getByRole('button', { name: 'Read diagram.png: Hide details' });
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    fireEvent.click(screen.getByRole('button', { name: 'Open image full screen' }));
+
+    const viewer = screen.getByRole('dialog', { name: 'Tool result attachment' });
+    fireEvent.click(within(viewer).getByRole('button', { name: 'Zoom in' }));
+    expect(within(viewer).getByLabelText('Zoom level').textContent).toBe('125%');
+
+    const stage = within(viewer).getByLabelText('Image pan and zoom area');
+    fireEvent.pointerDown(stage, { pointerId: 1, clientX: 100, clientY: 100 });
+    fireEvent.pointerMove(stage, { pointerId: 1, clientX: 140, clientY: 120 });
+    expect(within(viewer).getByRole('img').style.transform).toBe(
+      'translate(40px, 20px) scale(1.25)',
+    );
+
+    fireEvent.click(within(viewer).getByRole('button', { name: 'Reset' }));
+    fireEvent.pointerDown(stage, { pointerId: 1, clientX: 100, clientY: 100 });
+    fireEvent.pointerDown(stage, { pointerId: 2, clientX: 200, clientY: 200 });
+    fireEvent.pointerMove(stage, { pointerId: 2, clientX: 300, clientY: 300 });
+    expect(within(viewer).getByLabelText('Zoom level').textContent).toBe('200%');
+    fireEvent.pointerUp(stage, { pointerId: 2, clientX: 300, clientY: 300 });
+    fireEvent.pointerUp(stage, { pointerId: 1, clientX: 100, clientY: 100 });
+
+    fireEvent.keyDown(viewer, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+  });
+
+  it('expands a read card when its image result arrives', async () => {
+    const runningRead = makeTool('read', { path: 'diagram.png' });
+    const { rerender } = render(<Transcript items={[runningRead]} />);
+    expect(
+      screen
+        .getByRole('button', { name: 'Read diagram.png: Show details' })
+        .getAttribute('aria-expanded'),
+    ).toBe('false');
+
+    rerender(
+      <Transcript
+        items={[
+          {
+            ...runningRead,
+            status: 'completed',
+            result: [{ type: 'image', mimeType: 'image/png', data: 'image-data' }],
+          },
+        ]}
+      />,
+    );
+
+    expect(
+      (await screen.findByRole('button', { name: 'Read diagram.png: Hide details' })).getAttribute(
+        'aria-expanded',
+      ),
+    ).toBe('true');
+    expect(screen.getByRole('button', { name: 'Open image full screen' })).toBeDefined();
+  });
+
   it('presents search and fetch targets while preserving their other options', () => {
     render(
       <Transcript
