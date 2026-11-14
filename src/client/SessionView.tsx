@@ -235,46 +235,49 @@ export function SessionView({
         </div>
       )}
       <div className="conversation-container" hidden={view === 'changes'}>
-        <div
-          className="conversation-scroll"
-          ref={scrollRef}
-          role="region"
-          aria-label="Session transcript"
-          tabIndex={0}
-          onScroll={(event) => {
-            const element = event.currentTarget;
-            const isAtBottom =
-              element.scrollHeight - element.scrollTop - element.clientHeight < 100;
-            stickToBottom.current = isAtBottom;
-            setShowScrollToLatest(!isAtBottom);
-          }}
-        >
-          {!detail ? (
-            <p className="empty-state">Loading transcript…</p>
-          ) : (
-            <Transcript items={detail.items} />
-          )}
-        </div>
-        {showScrollToLatest && (
-          <button
-            className="scroll-latest-button"
-            type="button"
-            onClick={scrollToLatest}
-            aria-label="Scroll to latest messages"
-          >
-            <span aria-hidden="true">↓</span> Latest
-          </button>
+        {detail && isLive && view === 'transcript' && detail.approval ? (
+          <ApprovalPanel
+            detail={detail}
+            session={summary}
+            busy={actionBusy}
+            onKeys={(keys) => void run(() => api.keys(summary, keys))}
+          />
+        ) : (
+          <>
+            <div
+              className="conversation-scroll"
+              ref={scrollRef}
+              role="region"
+              aria-label="Session transcript"
+              tabIndex={0}
+              onScroll={(event) => {
+                const element = event.currentTarget;
+                const isAtBottom =
+                  element.scrollHeight - element.scrollTop - element.clientHeight < 100;
+                stickToBottom.current = isAtBottom;
+                setShowScrollToLatest(!isAtBottom);
+              }}
+            >
+              {!detail ? (
+                <p className="empty-state">Loading transcript…</p>
+              ) : (
+                <Transcript items={detail.items} />
+              )}
+            </div>
+            {showScrollToLatest && (
+              <button
+                className="scroll-latest-button"
+                type="button"
+                onClick={scrollToLatest}
+                aria-label="Scroll to latest messages"
+              >
+                <span aria-hidden="true">↓</span> Latest
+              </button>
+            )}
+          </>
         )}
       </div>
       {isLive && view === 'changes' && <WorkingTreeDiffView key={summary.id} session={summary} />}
-      {detail && isLive && view === 'transcript' && (
-        <ApprovalPanel
-          detail={detail}
-          session={summary}
-          busy={actionBusy}
-          onKeys={(keys) => void run(() => api.keys(summary, keys))}
-        />
-      )}
       {isLive && view === 'transcript' && (
         <div className="composer-wrap">
           <div className="composer">

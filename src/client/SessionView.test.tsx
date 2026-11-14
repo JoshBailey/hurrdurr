@@ -245,6 +245,41 @@ describe('SessionView working tree changes', () => {
   });
 });
 
+describe('SessionView terminal fallback', () => {
+  it('replaces the transcript in the message area', () => {
+    const summary = liveSession('idle');
+    const detail: SessionDetail = {
+      summary,
+      items: [],
+      stats: {
+        usage: {
+          input: 0,
+          output: 0,
+          cacheRead: 0,
+          cacheWrite: 0,
+          reasoning: 0,
+          totalTokens: 0,
+          cost: 0,
+        },
+      },
+      approval: {
+        text: 'Terminal output',
+        truncated: false,
+        revision: 1,
+      },
+    };
+
+    render(<SessionView summary={summary} detail={detail} {...props()} />);
+
+    const fallback = screen.getByRole('region', { name: 'Approval or question dialog' });
+    expect(fallback.parentElement?.classList.contains('conversation-container')).toBe(true);
+    expect(screen.getByText('Terminal fallback')).toBeTruthy();
+    expect(screen.getByText('Terminal output')).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'Session transcript' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Enter' })).toBeTruthy();
+  });
+});
+
 describe('SessionView composer', () => {
   it('allows another prompt after an error', async () => {
     mocks.prompt.mockClear();

@@ -1084,12 +1084,16 @@ summary:focus-visible,
 }
 
 .approval-panel {
-  flex: none;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
   border-top: 1px solid #725c2e;
   background: #211d13;
   padding: 10px 12px;
 }
 .approval-title {
+  flex: none;
   display: flex;
   justify-content: space-between;
   gap: 8px;
@@ -1104,7 +1108,8 @@ summary:focus-visible,
   font-size: 9px;
 }
 .approval-panel > pre {
-  max-height: 24dvh;
+  flex: 1;
+  min-height: 0;
   overflow: auto;
   margin: 8px 0;
   padding: 10px;
@@ -1115,6 +1120,7 @@ summary:focus-visible,
   white-space: pre-wrap;
 }
 .key-grid {
+  flex: none;
   display: grid;
   grid-template-columns: repeat(5, 1fr);
   gap: 6px;
