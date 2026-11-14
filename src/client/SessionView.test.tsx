@@ -105,6 +105,80 @@ describe('SessionView stats', () => {
   });
 });
 
+describe('SessionView transcript scrolling', () => {
+  function emptyDetail(summary: SessionSummary): SessionDetail {
+    return {
+      summary,
+      items: [],
+      stats: {
+        usage: {
+          input: 0,
+          output: 0,
+          cacheRead: 0,
+          cacheWrite: 0,
+          reasoning: 0,
+          totalTokens: 0,
+          cost: 0,
+        },
+      },
+    };
+  }
+
+  function setScrollMetrics(scroller: HTMLDivElement, scrollHeight: () => number) {
+    Object.defineProperties(scroller, {
+      scrollHeight: { configurable: true, get: scrollHeight },
+      clientHeight: { configurable: true, value: 400 },
+    });
+  }
+
+  it('jumps to the latest messages and resumes following new content', () => {
+    const summary = liveSession('working');
+    const detail = emptyDetail(summary);
+    const { rerender } = render(<SessionView summary={summary} detail={detail} {...props()} />);
+    const scroller = screen.getByRole('region', {
+      name: 'Session transcript',
+    }) as HTMLDivElement;
+    let scrollHeight = 1200;
+    setScrollMetrics(scroller, () => scrollHeight);
+
+    scroller.scrollTop = 200;
+    fireEvent.scroll(scroller);
+    const latest = screen.getByRole('button', { name: 'Scroll to latest messages' });
+    fireEvent.click(latest);
+
+    expect(scroller.scrollTop).toBe(1200);
+    expect(screen.queryByRole('button', { name: 'Scroll to latest messages' })).toBeNull();
+    expect(document.activeElement).toBe(scroller);
+
+    scrollHeight = 1600;
+    rerender(<SessionView summary={summary} detail={{ ...detail }} {...props()} />);
+    expect(scroller.scrollTop).toBe(1600);
+  });
+
+  it('keeps the reading position when new content arrives while scrolled up', () => {
+    const summary = liveSession('working');
+    const detail = emptyDetail(summary);
+    const { rerender } = render(<SessionView summary={summary} detail={detail} {...props()} />);
+    const scroller = screen.getByRole('region', {
+      name: 'Session transcript',
+    }) as HTMLDivElement;
+    let scrollHeight = 1200;
+    setScrollMetrics(scroller, () => scrollHeight);
+
+    scroller.scrollTop = 200;
+    fireEvent.scroll(scroller);
+    scrollHeight = 1600;
+    rerender(<SessionView summary={summary} detail={{ ...detail }} {...props()} />);
+
+    expect(scroller.scrollTop).toBe(200);
+    expect(screen.getByRole('button', { name: 'Scroll to latest messages' })).toBeTruthy();
+
+    scroller.scrollTop = 1150;
+    fireEvent.scroll(scroller);
+    expect(screen.queryByRole('button', { name: 'Scroll to latest messages' })).toBeNull();
+  });
+});
+
 describe('SessionView working tree changes', () => {
   it('toggles between the transcript and the current Git diff', async () => {
     mocks.workingTreeDiff.mockClear();

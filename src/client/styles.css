@@ -63,6 +63,7 @@ input:focus-visible,
 textarea:focus-visible,
 select:focus-visible,
 summary:focus-visible,
+.conversation-scroll:focus-visible,
 .tool-title:focus-visible,
 .tool-scroll:focus-visible,
 .diff-view:focus-visible {
@@ -453,11 +454,45 @@ summary:focus-visible,
   min-height: 44px;
   font-size: 12px;
 }
-.conversation-scroll {
+.conversation-container {
+  position: relative;
   flex: 1;
   min-height: 0;
+}
+.conversation-scroll {
+  height: 100%;
   overflow-y: auto;
   overscroll-behavior: contain;
+}
+.scroll-latest-button {
+  position: absolute;
+  z-index: 2;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  max-width: calc(100% - 24px);
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid #47606b;
+  border-radius: 999px;
+  background: #1d262cf2;
+  box-shadow: 0 4px 18px #0008;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 750;
+  white-space: nowrap;
+}
+.scroll-latest-button:hover {
+  background: #28343b;
+}
+.scroll-latest-button span {
+  color: var(--accent);
+  font-size: 18px;
+  line-height: 1;
 }
 .transcript {
   width: min(100%, 820px);

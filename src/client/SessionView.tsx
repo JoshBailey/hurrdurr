@@ -108,6 +108,7 @@ export function SessionView({
   const [prompt, setPrompt] = useState('');
   const [actionBusy, setActionBusy] = useState(false);
   const [view, setView] = useState<'transcript' | 'changes'>('transcript');
+  const [showScrollToLatest, setShowScrollToLatest] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const stickToBottom = useRef(true);
   const isLive = summary.kind === 'live';
@@ -117,9 +118,23 @@ export function SessionView({
 
   useEffect(() => {
     const element = scrollRef.current;
+    if (!element || view === 'changes') return;
+    if (stickToBottom.current) {
+      element.scrollTop = element.scrollHeight;
+      setShowScrollToLatest(false);
+    } else {
+      setShowScrollToLatest(element.scrollHeight - element.scrollTop - element.clientHeight >= 100);
+    }
+  }, [detail, view]);
+
+  const scrollToLatest = () => {
+    const element = scrollRef.current;
     if (!element) return;
-    if (stickToBottom.current) element.scrollTop = element.scrollHeight;
-  }, [detail]);
+    stickToBottom.current = true;
+    element.scrollTop = element.scrollHeight;
+    setShowScrollToLatest(false);
+    element.focus({ preventScroll: true });
+  };
 
   const run = async (action: () => Promise<unknown>, refresh = true): Promise<boolean> => {
     setActionBusy(true);
@@ -219,20 +234,36 @@ export function SessionView({
           </button>
         </div>
       )}
-      <div
-        className="conversation-scroll"
-        hidden={view === 'changes'}
-        ref={scrollRef}
-        onScroll={(event) => {
-          const element = event.currentTarget;
-          stickToBottom.current =
-            element.scrollHeight - element.scrollTop - element.clientHeight < 100;
-        }}
-      >
-        {!detail ? (
-          <p className="empty-state">Loading transcript…</p>
-        ) : (
-          <Transcript items={detail.items} />
+      <div className="conversation-container" hidden={view === 'changes'}>
+        <div
+          className="conversation-scroll"
+          ref={scrollRef}
+          role="region"
+          aria-label="Session transcript"
+          tabIndex={0}
+          onScroll={(event) => {
+            const element = event.currentTarget;
+            const isAtBottom =
+              element.scrollHeight - element.scrollTop - element.clientHeight < 100;
+            stickToBottom.current = isAtBottom;
+            setShowScrollToLatest(!isAtBottom);
+          }}
+        >
+          {!detail ? (
+            <p className="empty-state">Loading transcript…</p>
+          ) : (
+            <Transcript items={detail.items} />
+          )}
+        </div>
+        {showScrollToLatest && (
+          <button
+            className="scroll-latest-button"
+            type="button"
+            onClick={scrollToLatest}
+            aria-label="Scroll to latest messages"
+          >
+            <span aria-hidden="true">↓</span> Latest
+          </button>
         )}
       </div>
       {isLive && view === 'changes' && <WorkingTreeDiffView key={summary.id} session={summary} />}
