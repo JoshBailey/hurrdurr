@@ -105,6 +105,14 @@ and deletion guards.
 - Prompt: re-read Core state and allow the settled `idle`, `done`, or `error`
   states, then use `send` without `--wait` so the HTTP request does not block
   for a model turn. Pi's `error` state is resting and accepts another prompt.
+  Prompt attachments are base64-decoded with per-file, combined-size, and count
+  limits, then staged with sanitized names in owner-only directories beneath
+  `HURRDURR_STATE_DIR/attachments`, never in the session worktree. Pi's interactive
+  clipboard behavior similarly writes images to local paths. Hurrdurr includes
+  those paths in an attachment block so Pi can use its read tool for text and
+  supported images. After asynchronous staging, Core state is resolved and
+  checked again before `send`; failure removes newly staged files. Successful
+  uploads remain available for the turn.
 - Stop: use `interrupt`; this aborts the turn without closing the terminal.
 - Approvals and pre-persistence fallback: read the visible terminal and send
   only allowlisted logical keys. Fallback keys are accepted for blocked dialogs

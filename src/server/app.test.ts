@@ -120,6 +120,78 @@ describe('API integration with isolated Herdr Core', () => {
     expect(working.json().error.code).toBe('agent_not_idle');
   });
 
+  it('stages prompt attachments outside the worktree and sends their paths to Pi', async () => {
+    const argvLog = join(root, 'herdr-argv.jsonl');
+    process.env.FAKE_HERDR_ARGV_LOG = argvLog;
+    const contents = '# Attached notes\nRead this carefully.\n';
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/sessions/live/w1%3Ap1/prompt',
+      payload: {
+        text: 'Summarize the attachment',
+        attachments: [
+          {
+            name: '../notes.txt',
+            mimeType: 'text/plain',
+            data: Buffer.from(contents).toString('base64'),
+          },
+        ],
+        expectedPath: sessionPath,
+      },
+    });
+
+    expect(response.statusCode).toBe(200);
+    const commands = (await readFile(argvLog, 'utf8'))
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line) as string[]);
+    const send = commands.find((args) => args[0] === 'send')!;
+    const sentText = send[2]!;
+    expect(sentText).toContain('<attached_files>');
+    expect(sentText).toContain('Summarize the attachment');
+    const pathLine = sentText.split('\n').find((line) => line.startsWith('- '))!;
+    const uploadedPath = pathLine.slice(2);
+    expect(uploadedPath).toContain(join(root, 'state', 'attachments'));
+    expect(uploadedPath).not.toContain(projectPath);
+    expect(uploadedPath).toContain('01-notes.txt');
+    await expect(readFile(uploadedPath, 'utf8')).resolves.toBe(contents);
+  });
+
+  it('accepts attachment-only prompts and validates empty or malformed requests', async () => {
+    const attachment = {
+      name: 'screenshot.png',
+      mimeType: 'image/png',
+      data: Buffer.from([137, 80, 78, 71]).toString('base64'),
+    };
+    const imageOnly = await app.inject({
+      method: 'POST',
+      url: '/api/sessions/live/w1%3Ap1/prompt',
+      payload: { text: '   ', attachments: [attachment], expectedPath: sessionPath },
+    });
+    expect(imageOnly.statusCode).toBe(200);
+
+    const empty = await app.inject({
+      method: 'POST',
+      url: '/api/sessions/live/w1%3Ap1/prompt',
+      payload: { text: '   ', expectedPath: sessionPath },
+    });
+    expect(empty.statusCode).toBe(400);
+    expect(empty.json().error.message).toContain('Enter a message or attach');
+
+    const malformed = await app.inject({
+      method: 'POST',
+      url: '/api/sessions/live/w1%3Ap1/prompt',
+      payload: {
+        text: '',
+        attachments: [{ ...attachment, data: 'not base64!' }],
+        expectedPath: sessionPath,
+      },
+    });
+    expect(malformed.statusCode).toBe(400);
+    expect(malformed.json().error.code).toBe('invalid_request');
+  });
+
   it('shows blocked dialogs and sends allowlisted approval keys', async () => {
     process.env.FAKE_HERDR_STATUS = 'blocked';
     const detail = await app.inject({

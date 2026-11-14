@@ -1,9 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 
-import type { ContextUsage, SessionDetail, SessionSummary } from '../shared/types';
+import type {
+  ContextUsage,
+  PromptAttachment,
+  SessionDetail,
+  SessionSummary,
+} from '../shared/types';
 import { api } from './api';
+import { PromptComposer } from './PromptComposer';
 import { SessionDiffView } from './SessionDiffView';
-import { SubmitButton } from './SubmitButton';
 import { TaskPanel } from './TaskPanel';
 import { Transcript } from './Transcript';
 
@@ -173,11 +178,9 @@ export function SessionView({
       setActionBusy(false);
     }
   };
-  const send = async () => {
-    const text = prompt.trim();
-    if (!text || !canPrompt || actionBusy) return;
-    updatePrompt('');
-    await run(() => api.prompt(summary, text));
+  const send = async (text: string, attachments: PromptAttachment[]): Promise<boolean> => {
+    if ((!text && attachments.length === 0) || !canPrompt || actionBusy) return false;
+    return run(() => api.prompt(summary, text, attachments));
   };
   const close = async () => {
     if (!window.confirm(`Close “${summary.name}”? This terminates its Herdr Core pane.`)) return;
@@ -313,30 +316,14 @@ export function SessionView({
             )}
           </div>
           {isLive && (
-            <div className="composer-wrap">
-              <div className="composer">
-                <textarea
-                  value={prompt}
-                  onChange={(event) => updatePrompt(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Enter' && !event.shiftKey) {
-                      if (event.nativeEvent.isComposing) return;
-                      event.preventDefault();
-                      if (canPrompt && !actionBusy) void send();
-                    }
-                  }}
-                  placeholder={canPrompt ? 'Message Pi…' : 'Draft next message…'}
-                  aria-label="Message Pi"
-                  rows={1}
-                  disabled={actionBusy}
-                />
-                <SubmitButton
-                  status={summary.status ?? 'unknown'}
-                  disabled={!prompt.trim() || !canPrompt || actionBusy}
-                  onSubmit={() => void send()}
-                />
-              </div>
-            </div>
+            <PromptComposer
+              status={summary.status ?? 'unknown'}
+              draft={prompt}
+              canPrompt={canPrompt}
+              busy={actionBusy}
+              onDraftChange={updatePrompt}
+              onSubmit={send}
+            />
           )}
         </section>
         {(showSideBySide || view === 'changes') && (

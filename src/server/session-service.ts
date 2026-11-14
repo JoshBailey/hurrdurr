@@ -6,6 +6,7 @@ import type {
   BootstrapData,
   CreateSessionInput,
   ProjectInfo,
+  PromptAttachment,
   SessionDetail,
   SessionSummary,
 } from '../shared/types';
@@ -13,6 +14,7 @@ import { assertCondition, ServiceError } from './errors';
 import { readSessionDiff } from './git-diff';
 import { HerdrClient, type HerdrAgent, isPiAgent, piSessionId, piSessionPath } from './herdr';
 import { PiSessionStore } from './pi-sessions';
+import { formatPromptWithAttachments, PromptAttachmentStore } from './prompt-attachments';
 import { SessionWorkspaceStore, workspaceInfo } from './session-workspaces';
 
 const ALLOWED_KEYS = new Set([
@@ -39,6 +41,7 @@ export class SessionService {
     private readonly herdr: HerdrClient,
     private readonly store: PiSessionStore,
     private readonly workspaces: SessionWorkspaceStore,
+    private readonly attachments = new PromptAttachmentStore(),
   ) {}
 
   async projects(): Promise<ProjectInfo[]> {
@@ -356,8 +359,7 @@ export class SessionService {
     return { paneId: started.paneId };
   }
 
-  async prompt(paneId: string, text: string, expectedPath?: string): Promise<void> {
-    const agent = await this.resolveTarget(paneId, expectedPath);
+  private assertCanPrompt(agent: HerdrAgent): void {
     assertCondition(
       agent.agent_status === 'idle' ||
         agent.agent_status === 'done' ||
@@ -366,7 +368,32 @@ export class SessionService {
       'agent_not_idle',
       `Pi is ${agent.agent_status}; prompts are accepted only while idle, done, or after an error.`,
     );
-    await this.herdr.prompt(agent.pane_id, text);
+  }
+
+  async prompt(
+    paneId: string,
+    text: string,
+    attachments: PromptAttachment[] = [],
+    expectedPath?: string,
+  ): Promise<void> {
+    let agent = await this.resolveTarget(paneId, expectedPath);
+    this.assertCanPrompt(agent);
+    if (attachments.length === 0) {
+      await this.herdr.prompt(agent.pane_id, text);
+      return;
+    }
+
+    const staged = await this.attachments.stage(attachments);
+    try {
+      // File staging is asynchronous; resolve and authorize the target again immediately before
+      // submitting so a pane or session replacement cannot receive another session's upload.
+      agent = await this.resolveTarget(paneId, expectedPath);
+      this.assertCanPrompt(agent);
+      await this.herdr.prompt(agent.pane_id, formatPromptWithAttachments(text, staged.paths));
+    } catch (error) {
+      await staged.discard().catch(() => undefined);
+      throw error;
+    }
   }
 
   async stop(paneId: string, expectedPath?: string): Promise<void> {

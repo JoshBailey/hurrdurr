@@ -26,6 +26,40 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+describe('api.prompt', () => {
+  it('posts attachments with the session identity and message', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ ok: true }));
+    vi.stubGlobal('fetch', fetchMock);
+    const attachments = [{ name: 'notes.txt', mimeType: 'text/plain', data: 'aGVsbG8=' }];
+
+    await api.prompt(session, 'Read this file', attachments);
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/sessions/live/t99/prompt',
+      expect.objectContaining({ method: 'POST' }),
+    );
+    const init = fetchMock.mock.calls[0]?.[1] as RequestInit;
+    expect(JSON.parse(String(init.body))).toEqual({
+      text: 'Read this file',
+      attachments,
+      expectedPath: session.path,
+    });
+  });
+
+  it('omits the attachment field for text-only prompts', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ ok: true }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await api.prompt(session, 'Text only');
+
+    const init = fetchMock.mock.calls[0]?.[1] as RequestInit;
+    expect(JSON.parse(String(init.body))).toEqual({
+      text: 'Text only',
+      expectedPath: session.path,
+    });
+  });
+});
+
 describe('api.sessionDiff', () => {
   it('rejects the legacy response instead of letting the diff panel crash', async () => {
     vi.stubGlobal(

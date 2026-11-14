@@ -13,6 +13,7 @@ rather than mirroring the whole terminal.
   including commits, staged, unstaged, and untracked files relative to the
   session's original baseline.
 - Send prompts while Pi is idle, done, or recovering from an error; draft the next prompt while Pi is busy.
+- Attach up to five files (10 MiB each, 20 MiB total) to a prompt, including images pasted directly from the clipboard. Review thumbnails, file sizes, and remove attachments before sending.
 - Review blocked terminal dialogs and send a small allowlist of approval keys.
 - Create a Pi session beneath a configurable project root, with an explicit
   session ID and an isolated Git worktree that maps to structured history as
@@ -65,6 +66,11 @@ at 1440×900 and mobile screenshots at 390×844.
   The backend never guesses a transcript from cwd or timestamps.
 - Prompts are rejected while working, blocked, or unknown; settled errors can be
   followed by another prompt. There is no steering or follow-up queue.
+- Uploaded attachments are decoded on the server into owner-only directories beneath
+  `HURRDURR_STATE_DIR/attachments`, outside session worktrees. Pi receives their
+  absolute paths and can inspect text or supported images with its tools. Attachment
+  directories are retained after successful submission so they remain available
+  during the turn; failed submissions remove their newly staged files.
 - The service worker caches only application-shell assets. `/api/` responses and
   transcripts are never added to Cache Storage.
 
@@ -205,6 +211,8 @@ backend, run `tailscale serve reset` (with `sudo` if required).
   message/tool pairing, usage accounting, and context-window estimates.
 - `src/server/session-service.ts`: path boundaries and fresh-state mutation
   guards.
+- `src/server/prompt-attachments.ts`: bounded attachment decoding, private file staging,
+  and prompt path formatting.
 - `src/server/session-workspaces.ts`: persistent per-session branches,
   worktrees, archive/resume, and guarded deletion.
 - `src/server/git.ts`: bounded, shell-free Git command execution.

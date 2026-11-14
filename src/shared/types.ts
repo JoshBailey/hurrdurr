@@ -52,6 +52,12 @@ export interface SessionStats {
   contextUsage?: ContextUsage;
 }
 
+export interface PromptAttachment {
+  name: string;
+  mimeType: string;
+  data: string;
+}
+
 export interface TextContent {
   type: 'text';
   text: string;

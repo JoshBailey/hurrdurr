@@ -579,7 +579,7 @@ describe('SessionView composer', () => {
     fireEvent.change(input, { target: { value: 'Keyboard prompt' } });
     fireEvent.keyDown(input, { key: 'Enter' });
 
-    await waitFor(() => expect(mocks.prompt).toHaveBeenCalledWith(summary, 'Keyboard prompt'));
+    await waitFor(() => expect(mocks.prompt).toHaveBeenCalledWith(summary, 'Keyboard prompt', []));
   });
 
   it('prevents Enter from sending or adding a newline while drafting', () => {
@@ -607,7 +607,7 @@ describe('SessionView composer', () => {
     expect(send.disabled).toBe(false);
     fireEvent.click(send);
 
-    await waitFor(() => expect(mocks.prompt).toHaveBeenCalledWith(summary, 'Try again'));
+    await waitFor(() => expect(mocks.prompt).toHaveBeenCalledWith(summary, 'Try again', []));
   });
 
   it('accepts a draft while working and submits it when the turn is done', async () => {
@@ -633,6 +633,6 @@ describe('SessionView composer', () => {
     expect(send.disabled).toBe(false);
     fireEvent.click(send);
 
-    await waitFor(() => expect(mocks.prompt).toHaveBeenCalledWith(doneSummary, 'Next task'));
+    await waitFor(() => expect(mocks.prompt).toHaveBeenCalledWith(doneSummary, 'Next task', []));
   });
 });

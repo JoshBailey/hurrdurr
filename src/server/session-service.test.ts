@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { HerdrAgent, HerdrSnapshot } from './herdr';
 import { HerdrClient } from './herdr';
 import { PiSessionStore } from './pi-sessions';
+import { PromptAttachmentStore } from './prompt-attachments';
 import { SessionService } from './session-service';
 import { SessionWorkspaceStore } from './session-workspaces';
 
@@ -31,7 +32,7 @@ function agent(status: HerdrAgent['agent_status']): HerdrAgent {
   };
 }
 
-function serviceWith(status: HerdrAgent['agent_status'], mapped = true) {
+function serviceWith(status: HerdrAgent['agent_status'], mapped = true, attachmentRoot?: string) {
   const piAgent = agent(status);
   if (!mapped) {
     piAgent.agent_session = {
@@ -54,7 +55,13 @@ function serviceWith(status: HerdrAgent['agent_status'], mapped = true) {
   } as unknown as HerdrClient;
   const store = new PiSessionStore('/sessions');
   return {
-    service: new SessionService('/projects', herdr, store, new SessionWorkspaceStore('/unused')),
+    service: new SessionService(
+      '/projects',
+      herdr,
+      store,
+      new SessionWorkspaceStore('/unused'),
+      new PromptAttachmentStore(attachmentRoot),
+    ),
     herdr,
   };
 }
@@ -72,6 +79,42 @@ describe('SessionService controls', () => {
     const { service, herdr } = serviceWith(status);
     await service.prompt('w1:p1', 'test');
     expect(herdr.prompt).toHaveBeenCalledWith('w1:p1', 'test');
+  });
+
+  it('revalidates the live session after staging attachments', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'hurrdurr-prompt-staging-'));
+    tempDirs.push(root);
+    const { service, herdr } = serviceWith('idle', true, root);
+    const current = await herdr.snapshot();
+    const replaced = {
+      ...current,
+      agents: current.agents.map((candidate) => ({
+        ...candidate,
+        agent_status: 'working' as const,
+      })),
+    };
+    vi.mocked(herdr.snapshot)
+      .mockReset()
+      .mockResolvedValueOnce(current)
+      .mockResolvedValueOnce(replaced);
+
+    await expect(
+      service.prompt(
+        'w1:p1',
+        'Read this',
+        [
+          {
+            name: 'notes.txt',
+            mimeType: 'text/plain',
+            data: Buffer.from('attachment').toString('base64'),
+          },
+        ],
+        '/sessions/a.jsonl',
+      ),
+    ).rejects.toMatchObject({ code: 'agent_not_idle' });
+    expect(herdr.prompt).not.toHaveBeenCalled();
+    expect(vi.mocked(herdr.snapshot)).toHaveBeenCalledTimes(2);
+    expect(await readdir(root)).toEqual([]);
   });
 
   it('rejects approval keys while a mapped session is idle', async () => {

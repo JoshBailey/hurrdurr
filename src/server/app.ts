@@ -5,12 +5,20 @@ import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify';
 import { z, ZodError } from 'zod';
 
+import {
+  BASE64_PATTERN,
+  MAX_ATTACHMENT_BASE64_LENGTH,
+  MAX_ATTACHMENT_COUNT,
+  MAX_TOTAL_ATTACHMENT_BYTES,
+  PROMPT_BODY_LIMIT_BYTES,
+} from '../shared/attachments';
 import type { ServerEvent } from '../shared/types';
 import type { AppConfig } from './config';
 import { ServiceError } from './errors';
 import { SessionFileWatcher } from './file-watcher';
 import { HerdrCommandError, HerdrClient } from './herdr';
 import { PiSessionStore } from './pi-sessions';
+import { PromptAttachmentStore } from './prompt-attachments';
 import { SessionService } from './session-service';
 import { SessionWorkspaceStore } from './session-workspaces';
 
@@ -21,7 +29,38 @@ const createSchema = z.object({
   initialPrompt: z.string().trim().max(100_000).optional(),
 });
 const resumeSchema = z.object({ path: z.string().min(1).max(4096) });
-const promptSchema = targetSchema.extend({ text: z.string().trim().min(1).max(100_000) });
+const promptAttachmentSchema = z.object({
+  name: z.string().min(1).max(255),
+  mimeType: z.string().min(1).max(100),
+  data: z
+    .string()
+    .min(4)
+    .max(MAX_ATTACHMENT_BASE64_LENGTH)
+    .regex(BASE64_PATTERN, 'Attachment data must be valid base64.'),
+});
+const promptSchema = targetSchema
+  .extend({
+    text: z.string().trim().max(100_000).default(''),
+    attachments: z.array(promptAttachmentSchema).max(MAX_ATTACHMENT_COUNT).default([]),
+  })
+  .superRefine((input, context) => {
+    if (!input.text && input.attachments.length === 0) {
+      context.addIssue({
+        code: 'custom',
+        message: 'Enter a message or attach at least one file.',
+      });
+    }
+    const encodedBytes = input.attachments.reduce((total, attachment) => {
+      const padding = attachment.data.endsWith('==') ? 2 : attachment.data.endsWith('=') ? 1 : 0;
+      return total + (attachment.data.length / 4) * 3 - padding;
+    }, 0);
+    if (encodedBytes > MAX_TOTAL_ATTACHMENT_BYTES) {
+      context.addIssue({
+        code: 'custom',
+        message: 'Attachments exceed the combined per-prompt size limit.',
+      });
+    }
+  });
 const keysSchema = targetSchema.extend({ keys: z.array(z.string().max(20)).min(1).max(4) });
 const closeSchema = targetSchema.extend({ confirm: z.literal(true) });
 const deleteWorkspaceSchema = resumeSchema.extend({
@@ -63,6 +102,7 @@ export async function buildApp(config: AppConfig) {
     herdr,
     store,
     new SessionWorkspaceStore(config.stateDir),
+    new PromptAttachmentStore(resolve(config.stateDir, 'attachments')),
   );
   const watcher = new SessionFileWatcher();
 
@@ -122,12 +162,16 @@ export async function buildApp(config: AppConfig) {
     reply.code(201);
     return { ok: true, ...result };
   });
-  app.post('/api/sessions/live/:paneId/prompt', async (request) => {
-    const { paneId } = paneParamsSchema.parse(request.params);
-    const { text, expectedPath } = promptSchema.parse(request.body);
-    await service.prompt(paneId, text, expectedPath);
-    return { ok: true };
-  });
+  app.post(
+    '/api/sessions/live/:paneId/prompt',
+    { bodyLimit: PROMPT_BODY_LIMIT_BYTES },
+    async (request) => {
+      const { paneId } = paneParamsSchema.parse(request.params);
+      const { text, attachments, expectedPath } = promptSchema.parse(request.body);
+      await service.prompt(paneId, text, attachments, expectedPath);
+      return { ok: true };
+    },
+  );
   app.post('/api/sessions/live/:paneId/stop', async (request) => {
     const { paneId } = paneParamsSchema.parse(request.params);
     const { expectedPath } = targetSchema.parse(request.body ?? {});

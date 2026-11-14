@@ -1368,6 +1368,128 @@ summary:focus-visible,
   background: #332c1c;
   font-size: 14px;
 }
+.visually-hidden,
+.visually-hidden-file-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+.attachment-list {
+  display: flex;
+  gap: 8px;
+  width: min(100%, 820px);
+  max-height: 172px;
+  margin: 0 auto 8px;
+  padding: 1px 1px 3px;
+  overflow-x: auto;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+}
+.attachment-item {
+  display: flex;
+  flex: 0 0 min(240px, 75vw);
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 58px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-raised);
+}
+.attachment-thumbnail,
+.attachment-file-icon {
+  flex: 0 0 48px;
+  width: 48px;
+  height: 48px;
+  border-radius: 8px;
+}
+.attachment-thumbnail {
+  object-fit: cover;
+  background: #0d1117;
+}
+.attachment-file-icon {
+  display: grid;
+  place-items: center;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 25px;
+}
+.attachment-description {
+  display: block;
+  flex: 1;
+  min-width: 0;
+  line-height: 1.35;
+}
+.attachment-description strong,
+.attachment-description span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.attachment-description strong {
+  font-size: 12px;
+  font-weight: 650;
+}
+.attachment-description span {
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 10px;
+}
+.attachment-remove {
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: #c3ced4;
+  font-size: 23px;
+}
+.attachment-remove:hover:not(:disabled) {
+  background: #442328;
+  color: #ffb4ba;
+}
+.attachment-error,
+.attachment-status {
+  width: min(100%, 820px);
+  margin: 0 auto 8px;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  line-height: 1.45;
+}
+.attachment-error {
+  color: var(--danger);
+}
+.attachment-status {
+  margin-top: 6px;
+  margin-bottom: 0;
+  color: var(--muted);
+}
+.attach-button {
+  display: grid;
+  flex: 0 0 50px;
+  width: 50px;
+  height: 50px;
+  padding: 0;
+  place-items: center;
+  border: 1px solid #35434c;
+  border-radius: 15px;
+  background: var(--surface-raised);
+  font-size: 20px;
+}
+.attach-button:hover:not(:disabled) {
+  background: #2b373e;
+}
 .composer-wrap {
   flex: none;
   padding: 8px 10px max(8px, env(safe-area-inset-bottom));

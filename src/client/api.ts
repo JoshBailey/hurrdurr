@@ -2,6 +2,7 @@ import type {
   BootstrapData,
   CreateSessionInput,
   MutationResult,
+  PromptAttachment,
   ServerEvent,
   SessionDetail,
   SessionDiff,
@@ -119,10 +120,14 @@ export const api = {
     request<MutationResult & { paneId: string }>('/api/sessions', post(input)),
   resume: (path: string) =>
     request<MutationResult & { paneId: string }>('/api/sessions/resume', post({ path })),
-  prompt: (session: SessionSummary, text: string) =>
+  prompt: (session: SessionSummary, text: string, attachments: PromptAttachment[] = []) =>
     request<MutationResult>(
       `/api/sessions/live/${encodeURIComponent(session.paneId ?? '')}/prompt`,
-      post({ text, expectedPath: session.path }),
+      post({
+        text,
+        ...(attachments.length > 0 ? { attachments } : {}),
+        expectedPath: session.path,
+      }),
     ),
   stop: (session: SessionSummary) =>
     request<MutationResult>(
