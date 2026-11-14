@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
@@ -25,6 +25,12 @@ beforeEach(async () => {
   sessionPath = join(sessionDir, 'fixture.jsonl');
   await mkdir(projectPath, { recursive: true });
   await mkdir(sessionDir, { recursive: true });
+  await execFileAsync('git', ['init', '--quiet', projectPath]);
+  await execFileAsync('git', ['-C', projectPath, 'config', 'user.email', 'tests@example.invalid']);
+  await execFileAsync('git', ['-C', projectPath, 'config', 'user.name', 'Hurrdurr Tests']);
+  await writeFile(join(projectPath, 'base.txt'), 'base\n');
+  await execFileAsync('git', ['-C', projectPath, 'add', '.']);
+  await execFileAsync('git', ['-C', projectPath, 'commit', '--quiet', '-m', 'base']);
   await writeFile(
     sessionPath,
     `${JSON.stringify({ type: 'session', version: 3, id: 'fixture', timestamp: '2026-01-01T00:00:00.000Z', cwd: projectPath })}\n${JSON.stringify({ type: 'message', id: 'a', parentId: null, timestamp: '2026-01-01T00:00:01.000Z', message: { role: 'user', content: 'Hello from fixture', timestamp: 1 } })}\n`,
@@ -38,6 +44,7 @@ beforeEach(async () => {
       HERDR_BIN: fakeHerdr,
       PROJECTS_ROOT: join(root, 'projects'),
       PI_AGENT_DIR: join(root),
+      HURRDURR_STATE_DIR: join(root, 'state'),
       PORT: '8787',
     }),
   );
@@ -75,26 +82,24 @@ describe('API integration with isolated Herdr Core', () => {
     expect(detail.json().items[0]).toMatchObject({ role: 'user' });
   });
 
-  it('returns live working-tree diffs for the session cwd', async () => {
-    await execFileAsync('git', ['init', '--quiet', projectPath]);
+  it('rejects misleading diffs for legacy shared-checkout sessions', async () => {
     await writeFile(join(projectPath, 'new.ts'), 'export const fresh = true;\n');
 
     const live = await app.inject({
       method: 'GET',
       url: `/api/sessions/live/w1%3Ap1/diff?expectedPath=${encodeURIComponent(sessionPath)}`,
     });
-    expect(live.statusCode).toBe(200);
+    expect(live.statusCode).toBe(409);
     expect(live.headers['cache-control']).toBe('no-store');
-    expect(live.json().patch).toContain('diff --git a/new.ts b/new.ts');
-    expect(live.json().patch).toContain('+export const fresh = true;');
-    expect(live.json().truncated).toBe(false);
+    expect(live.json().error.code).toBe('session_diff_unavailable');
+    expect(live.json().patch).toBeUndefined();
 
     const history = await app.inject({
       method: 'GET',
       url: `/api/sessions/history/diff?path=${encodeURIComponent(sessionPath)}`,
     });
-    expect(history.statusCode).toBe(404);
-    expect(history.json().error.code).toBe('not_found');
+    expect(history.statusCode).toBe(409);
+    expect(history.json().error.code).toBe('session_diff_unavailable');
   });
 
   it('supports idle prompts and rejects working prompts', async () => {
@@ -222,6 +227,94 @@ describe('API integration with isolated Herdr Core', () => {
     });
     expect(rejected.statusCode).toBe(400);
     expect(rejected.json().error.code).toBe('invalid_project');
+  });
+
+  it('tracks, archives, and permanently deletes a managed historical workspace', async () => {
+    delete process.env.FAKE_PI_SESSION;
+    delete process.env.FAKE_PI_SESSION_ID;
+    const argvLog = join(root, 'herdr-argv.jsonl');
+    process.env.FAKE_HERDR_ARGV_LOG = argvLog;
+    const resumed = await app.inject({
+      method: 'POST',
+      url: '/api/sessions/resume',
+      payload: { path: sessionPath },
+    });
+    expect(resumed.statusCode).toBe(201);
+    const commands = (await readFile(argvLog, 'utf8'))
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line) as string[]);
+    const run = commands.find((args) => args[0] === 'run')!;
+    const worktreeCwd = run[run.indexOf('--cwd') + 1]!;
+    expect(worktreeCwd).not.toBe(projectPath);
+    expect(worktreeCwd).toContain(join(root, 'state', 'worktrees'));
+
+    await writeFile(join(worktreeCwd, 'session.ts'), 'export const session = true;\n');
+    await writeFile(join(projectPath, 'outside.ts'), 'export const outside = true;\n');
+    process.env.FAKE_PI_SESSION = sessionPath;
+    process.env.FAKE_HERDR_CWD = worktreeCwd;
+    const live = await app.inject({
+      method: 'GET',
+      url: `/api/sessions/live/w1%3Ap1/diff?expectedPath=${encodeURIComponent(sessionPath)}`,
+    });
+    expect(live.statusCode).toBe(200);
+    expect(live.json().patch).toContain('session.ts');
+    expect(live.json().patch).not.toContain('outside.ts');
+    expect(live.json().workspace.archived).toBe(false);
+
+    await execFileAsync('git', ['-C', worktreeCwd, 'add', '.']);
+    await execFileAsync('git', ['-C', worktreeCwd, 'commit', '--quiet', '-m', 'session work']);
+    const activeHistory = await app.inject({
+      method: 'GET',
+      url: `/api/sessions/history/diff?path=${encodeURIComponent(sessionPath)}`,
+    });
+    expect(activeHistory.statusCode).toBe(200);
+    expect(activeHistory.json().patch).toContain('+export const session = true;');
+    expect(activeHistory.json().patch).not.toContain('outside.ts');
+
+    const activeArchive = await app.inject({
+      method: 'POST',
+      url: '/api/sessions/history/workspace/archive',
+      payload: { path: sessionPath },
+    });
+    expect(activeArchive.statusCode).toBe(409);
+    expect(activeArchive.json().error.code).toBe('workspace_active');
+
+    process.env.FAKE_HERDR_NO_SESSIONS = '1';
+    const archived = await app.inject({
+      method: 'POST',
+      url: '/api/sessions/history/workspace/archive',
+      payload: { path: sessionPath },
+    });
+    expect(archived.statusCode).toBe(200);
+    expect(archived.json().workspace.archived).toBe(true);
+    await expect(stat(worktreeCwd)).rejects.toMatchObject({ code: 'ENOENT' });
+    const archivedHistory = await app.inject({
+      method: 'GET',
+      url: `/api/sessions/history/diff?path=${encodeURIComponent(sessionPath)}`,
+    });
+    expect(archivedHistory.statusCode).toBe(200);
+    expect(archivedHistory.json().patch).toContain('session.ts');
+
+    const unmergedDelete = await app.inject({
+      method: 'POST',
+      url: '/api/sessions/history/workspace/delete',
+      payload: { path: sessionPath, confirm: true },
+    });
+    expect(unmergedDelete.statusCode).toBe(409);
+    expect(unmergedDelete.json().error.code).toBe('unmerged_session_changes');
+    const deleted = await app.inject({
+      method: 'POST',
+      url: '/api/sessions/history/workspace/delete',
+      payload: { path: sessionPath, confirm: true, discard: true },
+    });
+    expect(deleted.statusCode).toBe(200);
+    const missing = await app.inject({
+      method: 'GET',
+      url: `/api/sessions/history/diff?path=${encodeURIComponent(sessionPath)}`,
+    });
+    expect(missing.statusCode).toBe(409);
+    expect(missing.json().error.code).toBe('session_diff_unavailable');
   });
 
   it('resumes historical sessions with an explicit Pi executable', async () => {

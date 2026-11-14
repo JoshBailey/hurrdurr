@@ -19,7 +19,9 @@ vi.mock('./api', () => ({
     bootstrap: mocks.bootstrap,
     liveDetail: mocks.liveDetail,
     historyDetail: mocks.historyDetail,
-    workingTreeDiff: mocks.workingTreeDiff,
+    sessionDiff: mocks.workingTreeDiff,
+    archiveWorkspace: vi.fn(),
+    deleteWorkspace: vi.fn(),
   },
   subscribe: mocks.subscribe,
 }));
@@ -83,7 +85,12 @@ beforeEach(() => {
   mocks.workingTreeDiff.mockResolvedValue({
     patch: '',
     truncated: false,
-    source: 'working-tree',
+    workspace: {
+      projectPath: '/tmp/project',
+      worktreePath: '/tmp/state/worktrees/test',
+      branch: 'hurrdurr/session-test',
+      archived: false,
+    },
   });
   mocks.subscribe.mockReturnValue(vi.fn());
 });
@@ -94,7 +101,7 @@ afterEach(() => {
 });
 
 describe('App desktop workspace', () => {
-  it('restores a deep-linked session beside the sidebar and working tree diff', async () => {
+  it('restores a deep-linked session beside the sidebar and session diff', async () => {
     setDesktop(true);
     window.history.replaceState({}, '', '/?session=live%3At99');
 
@@ -103,7 +110,7 @@ describe('App desktop workspace', () => {
     expect(await screen.findByRole('region', { name: 'Session transcript' })).toBeTruthy();
     const sidebar = screen.getByRole('complementary', { name: 'Sessions' });
     expect(within(sidebar).getByText('Refresh test')).toBeTruthy();
-    expect(screen.getByRole('region', { name: 'Working tree changes' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Session changes' })).toBeTruthy();
     expect(screen.getByRole('textbox', { name: 'Message Pi' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Back to sessions' })).toBeNull();
     expect(screen.queryByRole('group', { name: 'Session content' })).toBeNull();

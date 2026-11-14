@@ -9,16 +9,22 @@ rather than mirroring the whole terminal.
 - Discover live Pi terminals and search arbitrary Pi history.
 - Render Markdown/GFM, highlighted code, collapsible tool calls/results, diffs,
   session model/token/cost totals, and current context-window consumption.
-- Toggle any live session to a read-only Git working-tree diff, including staged,
-  unstaged, and untracked files. Clean working trees show the latest commit.
+- Review session-specific Git changes for managed live and historical sessions,
+  including commits, staged, unstaged, and untracked files relative to the
+  session's original baseline.
 - Send prompts while Pi is idle, done, or recovering from an error; draft the next prompt while Pi is busy.
 - Review blocked terminal dialogs and send a small allowlist of approval keys.
 - Create a Pi session beneath a configurable project root, with an explicit
-  session ID that maps to structured history as soon as Pi persists it.
-- Resume any historical Pi JSONL session in a new Herdr Core terminal.
+  session ID and an isolated Git worktree that maps to structured history as
+  soon as Pi persists it.
+- Resume any historical Pi JSONL session in a new Herdr Core terminal and
+  managed worktree. Resuming an archived session recreates its worktree from
+  the retained session branch.
 - Stop the current turn without closing Pi, or close a live terminal after confirmation.
-- Review the conversation and working-tree diff side by side on desktop, with a
+- Review the conversation and session diff side by side on desktop, with a
   persistent session sidebar and per-session drafts while switching sessions.
+- Archive clean historical workspaces while retaining their branches, or
+  permanently delete workspaces with explicit confirmation for unmerged commits.
 - Install as a PWA over Tailscale Serve HTTPS.
 
 ## Screenshots
@@ -28,14 +34,14 @@ at 1440×900 and mobile screenshots at 390×844.
 
 ### Desktop
 
-![Desktop session workspace with a persistent session sidebar, conversation, and working-tree diff](docs/screenshots/desktop-workspace.png)
+![Desktop session workspace with a persistent session sidebar, conversation, and session diff](docs/screenshots/desktop-workspace.png)
 
 ### Mobile
 
 | Session launcher                                                                                                  | Rich conversation                                                                                      |
 | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
 | ![Live session list with status badge](docs/screenshots/session-list.png)                                         | ![Collapsed Run and Read cards, task progress, and mobile composer](docs/screenshots/conversation.png) |
-| **Working tree changes**                                                                                          | **Tool and task details**                                                                              |
+| **Session changes**                                                                                               | **Tool and task details**                                                                              |
 | ![Changes toggle with file totals and highlighted working-tree code diff](docs/screenshots/working-tree-diff.png) | ![Edit tool with highlighted diff and completed task details](docs/screenshots/tool-diff.png)          |
 
 ## Security and limits
@@ -45,6 +51,13 @@ at 1440×900 and mobile screenshots at 390×844.
 - Pi only. Other Herdr Core agent kinds are not displayed.
 - Existing interactive sessions update at persisted message/tool boundaries,
   not token by token.
+- Existing sessions in shared checkouts have an explicit unavailable diff state;
+  Hurrdurr never presents repository-wide changes or an arbitrary latest commit
+  as session work. Close and resume them to begin managed tracking.
+- New and legacy-resumed sessions require a clean source Git checkout. Ignored
+  files such as `.env` and `node_modules` are not copied into worktrees.
+- Session branches are not automatically merged, rebased, or synchronized with
+  the original checkout.
 - Approval and question dialogs use a terminal fallback because Herdr Core does
   not expose them as typed Pi objects. The fallback also accepts a small set of
   keys while a new session has no persisted JSONL file.
@@ -58,7 +71,7 @@ at 1440×900 and mobile screenshots at 390×844.
 ## Requirements
 
 - Node.js 22 or newer
-- Git available on the host for working-tree diffs
+- Git with worktree support available on the host for isolated session diffs
 - Herdr Core 0.1.20 or a compatible newer release
 - Pi 1.5.2 session format (the npm package is pinned)
 - Tailscale with HTTPS certificates enabled for private HTTPS access
@@ -85,14 +98,37 @@ Environment variables are documented in `.env.example`. The backend does not
 load `.env` automatically; export variables or supply them through the generated
 systemd unit.
 
-| Variable        | Default       | Purpose                                       |
-| --------------- | ------------- | --------------------------------------------- |
-| `HERDR_BIN`     | `herdr-core`  | Herdr Core executable                         |
-| `HOST`          | `127.0.0.1`   | Backend listen address; keep loopback-only    |
-| `PORT`          | `8787`        | Backend port                                  |
-| `PROJECTS_ROOT` | `~/projects`  | Only immediate children can host new sessions |
-| `PI_AGENT_DIR`  | `~/.pi/agent` | Pi configuration and session storage          |
-| `PUBLIC_ORIGIN` | unset         | Optional HTTPS origin allowed for mutations   |
+| Variable             | Default                                      | Purpose                                       |
+| -------------------- | -------------------------------------------- | --------------------------------------------- |
+| `HERDR_BIN`          | `herdr-core`                                 | Herdr Core executable                         |
+| `HOST`               | `127.0.0.1`                                  | Backend listen address; keep loopback-only    |
+| `PORT`               | `8787`                                       | Backend port                                  |
+| `PROJECTS_ROOT`      | `~/projects`                                 | Only immediate children can host new sessions |
+| `PI_AGENT_DIR`       | `~/.pi/agent`                                | Pi configuration and session storage          |
+| `HURRDURR_STATE_DIR` | `${XDG_STATE_HOME:-~/.local/state}/hurrdurr` | Workspace metadata and worktrees              |
+| `PUBLIC_ORIGIN`      | unset                                        | Optional HTTPS origin allowed for mutations   |
+
+### Session workspaces
+
+Each newly created or resumed session receives a `hurrdurr/session-*` branch and
+a separate worktree beneath `HURRDURR_STATE_DIR/worktrees`. Metadata beneath
+`HURRDURR_STATE_DIR/workspaces` records the original project, branch, and fixed
+baseline tree. The diff includes all session commits and current worktree
+changes relative to that baseline; other sessions and the original checkout do
+not pollute it.
+
+Creation starts at the source checkout's current `HEAD` and refuses staged,
+unstaged, or untracked source changes. Ignored files are allowed in the source
+but are not copied, so each worktree may need its own environment and dependency
+setup. Changes remain on the session branch until the user explicitly merges or
+applies them elsewhere.
+
+Closing a terminal always retains its worktree. For a historical session,
+**Archive workspace** removes a clean worktree but keeps its branch and metadata;
+Resume recreates it. Archiving refuses uncommitted, untracked, or ignored files
+so local state such as `.env` is not silently discarded. **Delete workspace**
+keeps the Pi conversation but removes the Git workspace and branch. Unmerged
+commits require a second discard confirmation. No time-based cleanup runs.
 
 ## Checks
 
@@ -118,7 +154,8 @@ systemctl --user enable --now hurrdurr.service
 ```
 
 `PUBLIC_ORIGIN` is optional but recommended. `PROJECTS_ROOT`, `PI_AGENT_DIR`,
-`HERDR_BIN`, `HOST`, and `PORT` can be overridden in the same command.
+`HURRDURR_STATE_DIR`, `HERDR_BIN`, `HOST`, and `PORT` can be overridden in the
+same command.
 `SYSTEMD_USER_DIR` changes where the unit is written, which is also useful for
 installer testing.
 
@@ -168,7 +205,11 @@ backend, run `tailscale serve reset` (with `sudo` if required).
   message/tool pairing, usage accounting, and context-window estimates.
 - `src/server/session-service.ts`: path boundaries and fresh-state mutation
   guards.
-- `src/server/git-diff.ts`: bounded, shell-free Git working-tree diffs.
+- `src/server/session-workspaces.ts`: persistent per-session branches,
+  worktrees, archive/resume, and guarded deletion.
+- `src/server/git.ts`: bounded, shell-free Git command execution.
+- `src/server/git-diff.ts`: baseline-based session diffs for active and archived
+  workspaces.
 - `src/server/app.ts`: same-origin REST/SSE API and production static hosting.
 - `src/client/`: Responsive React UI and rich transcript rendering.
 - `scripts/install-service.ts`: portable systemd unit generator.

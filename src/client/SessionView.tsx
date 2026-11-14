@@ -2,10 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 
 import type { ContextUsage, SessionDetail, SessionSummary } from '../shared/types';
 import { api } from './api';
+import { SessionDiffView } from './SessionDiffView';
 import { SubmitButton } from './SubmitButton';
 import { TaskPanel } from './TaskPanel';
 import { Transcript } from './Transcript';
-import { WorkingTreeDiffView } from './WorkingTreeDiffView';
 
 const number = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 });
 
@@ -119,7 +119,7 @@ export function SessionView({
   const scrollRef = useRef<HTMLDivElement>(null);
   const stickToBottom = useRef(true);
   const isLive = summary.kind === 'live';
-  const showSideBySide = desktop && isLive;
+  const showSideBySide = desktop;
   const canPrompt =
     isLive &&
     (summary.status === 'idle' || summary.status === 'done' || summary.status === 'error');
@@ -240,7 +240,7 @@ export function SessionView({
         )}
       </header>
       <Stats detail={detail} />
-      {isLive && !desktop && (
+      {!desktop && (
         <div className="segmented session-view-switch" role="group" aria-label="Session content">
           <button
             type="button"
@@ -339,11 +339,13 @@ export function SessionView({
             </div>
           )}
         </section>
-        {isLive && (showSideBySide || view === 'changes') && (
-          <WorkingTreeDiffView
+        {(showSideBySide || view === 'changes') && (
+          <SessionDiffView
             key={summary.id}
             session={summary}
             refreshRevision={successfulEditRevision}
+            onChanged={onChanged}
+            onDeleted={onClosed}
           />
         )}
       </div>

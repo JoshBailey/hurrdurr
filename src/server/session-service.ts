@@ -10,9 +10,10 @@ import type {
   SessionSummary,
 } from '../shared/types';
 import { assertCondition, ServiceError } from './errors';
-import { readWorkingTreeDiff } from './git-diff';
-import { HerdrClient, type HerdrAgent, isPiAgent, piSessionPath } from './herdr';
+import { readSessionDiff } from './git-diff';
+import { HerdrClient, type HerdrAgent, isPiAgent, piSessionId, piSessionPath } from './herdr';
 import { PiSessionStore } from './pi-sessions';
+import { SessionWorkspaceStore, workspaceInfo } from './session-workspaces';
 
 const ALLOWED_KEYS = new Set([
   '1',
@@ -37,6 +38,7 @@ export class SessionService {
     readonly projectsRoot: string,
     private readonly herdr: HerdrClient,
     private readonly store: PiSessionStore,
+    private readonly workspaces: SessionWorkspaceStore,
   ) {}
 
   async projects(): Promise<ProjectInfo[]> {
@@ -69,11 +71,12 @@ export class SessionService {
         const path = piSessionPath(agent);
         const historical = path ? historyByPath.get(path) : undefined;
         const mapping = !path ? 'unmapped' : pathCounts.get(path) === 1 ? 'mapped' : 'ambiguous';
-        const cwd = historical?.cwd || agent.foreground_cwd || agent.cwd || '';
+        const cwd = agent.foreground_cwd || agent.cwd || historical?.cwd || '';
+        const sessionId = historical?.sessionId ?? piSessionId(agent);
         return {
           id: `live:${agent.pane_id}`,
           kind: 'live',
-          ...(historical?.sessionId ? { sessionId: historical.sessionId } : {}),
+          ...(sessionId ? { sessionId } : {}),
           ...(path ? { path } : {}),
           paneId: agent.pane_id,
           workspaceLabel: workspaces.get(agent.workspace_id),
@@ -182,17 +185,93 @@ export class SessionService {
     const summaries = await this.liveSessions();
     const summary = summaries.find((item) => item.paneId === agent.pane_id);
     assertCondition(summary, 404, 'agent_not_found', 'The Herdr Pi session no longer exists.');
-    return this.diffForSummary(summary);
+    assertCondition(
+      summary.sessionId,
+      409,
+      'session_diff_unavailable',
+      'This session has no stable Pi session identity for a managed workspace.',
+    );
+    const workspace = await this.workspaces.get(summary.sessionId);
+    assertCondition(
+      workspace && !workspace.archivedAt,
+      409,
+      'session_diff_unavailable',
+      'Session changes are available only for sessions running in Hurrdurr-managed worktrees.',
+    );
+    const expectedCwd = await realpath(this.workspaces.cwd(workspace)).catch(() => undefined);
+    const actualCwd = agent.cwd ? await realpath(agent.cwd).catch(() => undefined) : undefined;
+    assertCondition(
+      expectedCwd && actualCwd === expectedCwd,
+      409,
+      'session_diff_unavailable',
+      'This session is not running in its Hurrdurr-managed worktree.',
+    );
+    const diff = await readSessionDiff(this.workspaces.cwd(workspace), workspace.baseTree);
+    return { ...diff, workspace: workspaceInfo(workspace) };
   }
 
-  private async diffForSummary(summary: SessionSummary) {
+  async historyDiff(path: string) {
+    const canonical = await this.store.validatePath(path);
+    const summary = await this.store.summary(canonical);
     assertCondition(
-      summary.cwd,
+      summary.sessionId,
       409,
-      'missing_cwd',
-      'This session has no working directory to inspect.',
+      'session_diff_unavailable',
+      'This legacy session has no managed workspace.',
     );
-    return readWorkingTreeDiff(summary.cwd);
+    const workspace = await this.workspaces.get(summary.sessionId);
+    assertCondition(
+      workspace,
+      409,
+      'session_diff_unavailable',
+      'Session changes cannot be reconstructed for a legacy session without a managed workspace.',
+    );
+    const diff = await readSessionDiff(
+      workspace.archivedAt ? workspace.repositoryRoot : this.workspaces.cwd(workspace),
+      workspace.baseTree,
+      workspace.archivedAt ? workspace.branch : undefined,
+    );
+    return { ...diff, workspace: workspaceInfo(workspace) };
+  }
+
+  private async assertWorkspaceInactive(path: string, sessionId: string): Promise<void> {
+    const snapshot = await this.herdr.snapshot();
+    const live = snapshot.agents.some(
+      (agent) => piSessionPath(agent) === path || piSessionId(agent) === sessionId,
+    );
+    assertCondition(
+      !live,
+      409,
+      'workspace_active',
+      'Close the live session before changing its workspace.',
+    );
+  }
+
+  async archiveWorkspace(path: string) {
+    const canonical = await this.store.validatePath(path);
+    const summary = await this.store.summary(canonical);
+    assertCondition(
+      summary.sessionId,
+      409,
+      'session_diff_unavailable',
+      'No managed workspace exists.',
+    );
+    await this.assertWorkspaceInactive(canonical, summary.sessionId);
+    const workspace = await this.workspaces.archive(summary.sessionId);
+    return { workspace: workspaceInfo(workspace) };
+  }
+
+  async deleteWorkspace(path: string, discard: boolean): Promise<void> {
+    const canonical = await this.store.validatePath(path);
+    const summary = await this.store.summary(canonical);
+    assertCondition(
+      summary.sessionId,
+      409,
+      'session_diff_unavailable',
+      'No managed workspace exists.',
+    );
+    await this.assertWorkspaceInactive(canonical, summary.sessionId);
+    await this.workspaces.remove(summary.sessionId, discard);
   }
 
   private async validateProject(cwd: string): Promise<string> {
@@ -212,16 +291,33 @@ export class SessionService {
   }
 
   async create(input: CreateSessionInput): Promise<{ paneId: string }> {
-    const cwd = await this.validateProject(input.cwd);
+    const projectPath = await this.validateProject(input.cwd);
+    const sessionId = randomUUID();
+    const workspace = await this.workspaces.create(sessionId, projectPath);
+    const cwd = this.workspaces.cwd(workspace);
     const agentName = `mobile-${randomBytes(4).toString('hex')}`;
     const piArgs = input.name?.trim() ? ['--name', input.name.trim()] : undefined;
-    const started = await this.herdr.startSession({
-      cwd,
-      label: input.name?.trim() || basename(cwd),
-      agentName,
-      sessionId: randomUUID(),
-      piArgs,
-    });
+    let started: { paneId: string };
+    try {
+      started = await this.herdr.startSession({
+        cwd,
+        label: input.name?.trim() || basename(projectPath),
+        agentName,
+        sessionId,
+        piArgs,
+      });
+    } catch (error) {
+      try {
+        await this.workspaces.rollback(sessionId);
+      } catch (cleanupError) {
+        throw new ServiceError(
+          500,
+          'workspace_cleanup_failed',
+          `Session startup failed and its workspace was retained: ${cleanupError instanceof Error ? cleanupError.message : 'cleanup failed'}`,
+        );
+      }
+      throw error;
+    }
     if (input.initialPrompt?.trim()) {
       await this.herdr.prompt(started.paneId, input.initialPrompt.trim());
     }
@@ -232,22 +328,27 @@ export class SessionService {
     const canonical = await this.store.validatePath(path);
     const summary = await this.store.summary(canonical);
     assertCondition(summary.cwd, 400, 'missing_cwd', 'This session has no working directory.');
-    const cwdInfo = await stat(summary.cwd).catch(() => undefined);
-    assertCondition(
-      cwdInfo?.isDirectory(),
-      409,
-      'missing_cwd',
-      `Working directory does not exist: ${summary.cwd}`,
-    );
+    assertCondition(summary.sessionId, 400, 'missing_session_id', 'This session has no Pi ID.');
     const snapshot = await this.herdr.snapshot();
     assertCondition(
-      !snapshot.agents.some((agent) => piSessionPath(agent) === canonical),
+      !snapshot.agents.some(
+        (agent) => piSessionPath(agent) === canonical || piSessionId(agent) === summary.sessionId,
+      ),
       409,
       'already_live',
       'This session is already open in Herdr Core.',
     );
+    const workspace = await this.workspaces.activate(summary.sessionId, summary.cwd);
+    const cwd = this.workspaces.cwd(workspace);
+    const cwdInfo = await stat(cwd).catch(() => undefined);
+    assertCondition(
+      cwdInfo?.isDirectory(),
+      409,
+      'missing_cwd',
+      `Working directory does not exist: ${cwd}`,
+    );
     const started = await this.herdr.startSession({
-      cwd: summary.cwd,
+      cwd,
       label: `Resume: ${summary.name}`.slice(0, 80),
       agentName: `mobile-${randomBytes(4).toString('hex')}`,
       piArgs: ['--session', canonical],

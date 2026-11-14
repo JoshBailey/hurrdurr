@@ -33,7 +33,7 @@ const terminal = {
 const result = (value) => process.stdout.write(`${JSON.stringify(value)}\n`);
 
 if (args[0] === 'ls') {
-  result({ hidden_finished: 0, terminals: [summary] });
+  result({ hidden_finished: 0, terminals: process.env.FAKE_HERDR_NO_SESSIONS ? [] : [summary] });
 } else if (args[0] === 'get') {
   result(terminal);
 } else if (args[0] === 'read') {

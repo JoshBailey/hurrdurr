@@ -115,10 +115,17 @@ export interface SessionDetail {
   approval?: ApprovalView;
 }
 
-export interface WorkingTreeDiff {
+export interface SessionWorkspaceInfo {
+  projectPath: string;
+  worktreePath: string;
+  branch: string;
+  archived: boolean;
+}
+
+export interface SessionDiff {
   patch: string;
   truncated: boolean;
-  source: 'working-tree' | 'latest-commit';
+  workspace: SessionWorkspaceInfo;
 }
 
 export interface CreateSessionInput {

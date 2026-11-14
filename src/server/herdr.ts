@@ -125,6 +125,15 @@ export function piSessionPath(agent: HerdrAgent): string | undefined {
     : undefined;
 }
 
+export function piSessionId(agent: HerdrAgent): string | undefined {
+  const ref = agent.agent_session;
+  return ref?.agent === 'pi' &&
+    ['herdr:pi', 'herdr-core:pi'].includes(ref.source) &&
+    ref.kind === 'id'
+    ? ref.value
+    : undefined;
+}
+
 export function isPiAgent(agent: HerdrAgent): boolean {
   return [agent.agent, agent.display_agent, agent.agent_session?.agent].some(
     (value) => value?.toLowerCase() === 'pi',

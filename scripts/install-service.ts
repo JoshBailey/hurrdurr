@@ -30,6 +30,10 @@ const replacements: Record<string, string> = {
   PORT: process.env.PORT ?? '8787',
   PROJECTS_ROOT: resolve(process.env.PROJECTS_ROOT ?? join(homedir(), 'projects')),
   PI_AGENT_DIR: resolve(process.env.PI_AGENT_DIR ?? join(homedir(), '.pi', 'agent')),
+  HURRDURR_STATE_DIR: resolve(
+    process.env.HURRDURR_STATE_DIR ??
+      join(process.env.XDG_STATE_HOME ?? join(homedir(), '.local', 'state'), 'hurrdurr'),
+  ),
   HERDR_BIN: process.env.HERDR_BIN ?? 'herdr-core',
   PUBLIC_ORIGIN_LINE: publicOrigin
     ? `Environment="PUBLIC_ORIGIN=${systemdValue(publicOrigin)}"`

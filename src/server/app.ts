@@ -12,6 +12,7 @@ import { SessionFileWatcher } from './file-watcher';
 import { HerdrCommandError, HerdrClient } from './herdr';
 import { PiSessionStore } from './pi-sessions';
 import { SessionService } from './session-service';
+import { SessionWorkspaceStore } from './session-workspaces';
 
 const targetSchema = z.object({ expectedPath: z.string().max(4096).optional() });
 const createSchema = z.object({
@@ -23,6 +24,10 @@ const resumeSchema = z.object({ path: z.string().min(1).max(4096) });
 const promptSchema = targetSchema.extend({ text: z.string().trim().min(1).max(100_000) });
 const keysSchema = targetSchema.extend({ keys: z.array(z.string().max(20)).min(1).max(4) });
 const closeSchema = targetSchema.extend({ confirm: z.literal(true) });
+const deleteWorkspaceSchema = resumeSchema.extend({
+  confirm: z.literal(true),
+  discard: z.boolean().optional(),
+});
 const paneParamsSchema = z.object({ paneId: z.string().min(1).max(100) });
 const expectedPathQuerySchema = z.object({ expectedPath: z.string().max(4096).optional() });
 const historyQuerySchema = z.object({ path: z.string().min(1).max(4096) });
@@ -53,7 +58,12 @@ export async function buildApp(config: AppConfig) {
     (id) => store.sessionPathForId(id),
     resolve(config.piAgentDir, 'bin', 'pi'),
   );
-  const service = new SessionService(config.projectsRoot, herdr, store);
+  const service = new SessionService(
+    config.projectsRoot,
+    herdr,
+    store,
+    new SessionWorkspaceStore(config.stateDir),
+  );
   const watcher = new SessionFileWatcher();
 
   app.addHook('onRequest', async (request, reply) => {
@@ -88,6 +98,19 @@ export async function buildApp(config: AppConfig) {
     const { paneId } = paneParamsSchema.parse(request.params);
     const { expectedPath } = expectedPathQuerySchema.parse(request.query);
     return service.liveDiff(paneId, expectedPath);
+  });
+  app.get('/api/sessions/history/diff', async (request) => {
+    const { path } = historyQuerySchema.parse(request.query);
+    return service.historyDiff(path);
+  });
+  app.post('/api/sessions/history/workspace/archive', async (request) => {
+    const { path } = resumeSchema.parse(request.body);
+    return service.archiveWorkspace(path);
+  });
+  app.post('/api/sessions/history/workspace/delete', async (request) => {
+    const { path, discard } = deleteWorkspaceSchema.parse(request.body);
+    await service.deleteWorkspace(path, discard ?? false);
+    return { ok: true };
   });
   app.post('/api/sessions', async (request, reply) => {
     const result = await service.create(createSchema.parse(request.body));

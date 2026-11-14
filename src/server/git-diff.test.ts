@@ -6,7 +6,8 @@ import { promisify } from 'node:util';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { readWorkingTreeDiff } from './git-diff';
+import { EMPTY_TREE } from './git';
+import { readSessionDiff } from './git-diff';
 
 const execFileAsync = promisify(execFile);
 const tempDirs: string[] = [];
@@ -25,10 +26,14 @@ async function repository() {
 }
 
 async function git(root: string, ...args: string[]) {
-  await execFileAsync('git', ['-C', root, ...args]);
+  return execFileAsync('git', ['-C', root, ...args]);
 }
 
-describe('readWorkingTreeDiff', () => {
+async function headTree(root: string): Promise<string> {
+  return (await git(root, 'rev-parse', 'HEAD^{tree}')).stdout.trim();
+}
+
+describe('readSessionDiff', () => {
   it('includes staged, unstaged, and untracked text while respecting ignores', async () => {
     const root = await repository();
     await writeFile(join(root, '.gitignore'), 'ignored.txt\n');
@@ -36,6 +41,7 @@ describe('readWorkingTreeDiff', () => {
     await writeFile(join(root, 'staged.txt'), 'before\n');
     await git(root, 'add', '.');
     await git(root, 'commit', '--quiet', '-m', 'base');
+    const baseline = await headTree(root);
 
     await writeFile(join(root, 'tracked.txt'), 'before\nunstaged\n');
     await writeFile(join(root, 'staged.txt'), 'before\nstaged\n');
@@ -43,10 +49,9 @@ describe('readWorkingTreeDiff', () => {
     await writeFile(join(root, 'untracked.txt'), 'new file\n');
     await writeFile(join(root, 'ignored.txt'), 'not shown\n');
 
-    const result = await readWorkingTreeDiff(root);
+    const result = await readSessionDiff(root, baseline);
 
     expect(result.truncated).toBe(false);
-    expect(result.source).toBe('working-tree');
     expect(result.patch).toContain('diff --git a/tracked.txt b/tracked.txt');
     expect(result.patch).toContain('+unstaged');
     expect(result.patch).toContain('diff --git a/staged.txt b/staged.txt');
@@ -56,20 +61,19 @@ describe('readWorkingTreeDiff', () => {
     expect(result.patch).not.toContain('ignored.txt');
   });
 
-  it('shows the most recent commit when the working tree is clean', async () => {
+  it('includes session commits relative to the original baseline', async () => {
     const root = await repository();
     await writeFile(join(root, 'tracked.txt'), 'before\n');
     await git(root, 'add', 'tracked.txt');
     await git(root, 'commit', '--quiet', '-m', 'base');
+    const baseline = await headTree(root);
     await writeFile(join(root, 'tracked.txt'), 'after\n');
     await git(root, 'add', 'tracked.txt');
-    await git(root, 'commit', '--quiet', '-m', 'latest change');
+    await git(root, 'commit', '--quiet', '-m', 'session change');
 
-    const result = await readWorkingTreeDiff(root);
+    const result = await readSessionDiff(root, baseline);
 
-    expect(result.source).toBe('latest-commit');
     expect(result.truncated).toBe(false);
-    expect(result.patch).toContain('latest change');
     expect(result.patch).toContain('diff --git a/tracked.txt b/tracked.txt');
     expect(result.patch).toContain('-before');
     expect(result.patch).toContain('+after');
@@ -78,10 +82,9 @@ describe('readWorkingTreeDiff', () => {
   it('returns an empty patch for a clean repository without commits', async () => {
     const root = await repository();
 
-    await expect(readWorkingTreeDiff(root)).resolves.toEqual({
+    await expect(readSessionDiff(root, EMPTY_TREE)).resolves.toEqual({
       patch: '',
       truncated: false,
-      source: 'working-tree',
     });
   });
 
@@ -89,18 +92,17 @@ describe('readWorkingTreeDiff', () => {
     const root = await repository();
     await writeFile(join(root, 'first.ts'), 'export const first = true;\n');
 
-    const result = await readWorkingTreeDiff(root);
+    const result = await readSessionDiff(root, EMPTY_TREE);
 
     expect(result.patch).toContain('diff --git a/first.ts b/first.ts');
     expect(result.patch).toContain('+export const first = true;');
-    expect(result.source).toBe('working-tree');
   });
 
   it('rejects directories outside Git repositories', async () => {
     const root = await mkdtemp(join(tmpdir(), 'hurrdurr-no-git-'));
     tempDirs.push(root);
 
-    await expect(readWorkingTreeDiff(root)).rejects.toMatchObject({
+    await expect(readSessionDiff(root, EMPTY_TREE)).rejects.toMatchObject({
       code: 'not_git_repository',
       statusCode: 409,
     });

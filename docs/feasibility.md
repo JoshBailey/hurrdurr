@@ -61,14 +61,47 @@ iterates the per-cwd directories beneath Pi's session root. Real-data validation
 projected a live transcript with messages, tools, model, thinking level, and
 usage/cost.
 
+## Session workspaces and diff attribution
+
+Managed sessions run in per-session Git worktrees rather than the source
+checkout. Workspace metadata is keyed by the Pi session ID and records an
+internally generated `hurrdurr/session-*` branch, worktree path, repository root,
+relative cwd, and fixed baseline commit/tree. New and legacy-resumed sessions
+require a clean source checkout and start at its current `HEAD`; repositories
+without commits use an orphan worktree and Git's empty-tree object as baseline.
+Ignored source files are not copied.
+
+Active session diffs compare the fixed baseline tree with the session worktree,
+which includes both commits and staged/unstaged tracked state, then append
+bounded untracked-file patches. Archived diffs compare the baseline tree with
+the retained session branch. Clean sessions return an empty patch; there is no
+latest-commit fallback. Existing shared-checkout sessions and legacy history
+without metadata return `session_diff_unavailable` because authorship cannot be
+reconstructed reliably.
+
+Closing a Core terminal does not remove a worktree. Historical workspaces can
+be archived only after fresh Core state shows no matching live session and Git
+reports no uncommitted, untracked, or ignored files. Archive removes the
+worktree but retains its branch; resume materializes that branch at the same
+path. Permanent deletion requires a clean active worktree, keeps Pi JSONL, and
+requires explicit discard confirmation when session commits are not ancestors
+of the repository's current `HEAD`. All Git commands use argument arrays with
+`shell: false`. Temporary-repository tests cover cross-session isolation,
+same-file edits, commits, orphan repositories, ignored files, archive/resume,
+and deletion guards.
+
 ## Control mapping
 
-- New: validate an immediate child of the configured project root; generate a
-  session ID; run interactive Pi with `--session-id`, a matching `pi.session.id`
-  label, `--bg --outlive-parent --no-notify`, then wait for startup readiness.
-- Resume: validate a JSONL file beneath Pi's session root, ensure its cwd exists
-  and it is not already live, then run Pi with `--session <path>` and an explicit
-  `pi.session` label in a new Core terminal.
+- New: validate an immediate child of the configured project root and a clean
+  Git checkout; generate a session ID and managed worktree; run interactive Pi
+  from that worktree with `--session-id`, a matching `pi.session.id` label,
+  `--bg --outlive-parent --no-notify`, then wait for startup readiness. Failed
+  startup rolls back only an untouched newly created workspace.
+- Resume: validate a JSONL file beneath Pi's session root, ensure it is not
+  already live, then activate its managed worktree or create one from clean
+  legacy source state. Run Pi from the worktree with `--session <path>` and an
+  explicit `pi.session` label in a new Core terminal. Existing resumed
+  workspaces are retained if startup fails.
 - Prompt: re-read Core state and allow the settled `idle`, `done`, or `error`
   states, then use `send` without `--wait` so the HTTP request does not block
   for a model turn. Pi's `error` state is resting and accepts another prompt.
@@ -77,7 +110,8 @@ usage/cost.
   only allowlisted logical keys. Fallback keys are accepted for blocked dialogs
   or sessions without a resolved JSONL path, after re-reading live Core state.
 - Close: resolve the current terminal by ID/session path immediately before
-  `kill`; never act against a stale or replaced session.
+  `kill`; never act against a stale or replaced session. Closing does not clean
+  up the session worktree or branch.
 
 Real acceptance checks created a test Pi, submitted a local `/name` command,
 closed it, and resumed/closed an inactive historical session. No existing user

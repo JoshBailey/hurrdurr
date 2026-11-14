@@ -29,6 +29,7 @@ describe('systemd service installer', () => {
         SYSTEMD_USER_DIR: outputDirectory,
         PROJECTS_ROOT: '/srv/example-projects',
         PI_AGENT_DIR: '/srv/example-pi',
+        HURRDURR_STATE_DIR: '/srv/example-hurrdurr-state',
         PUBLIC_ORIGIN: 'https://agent.example.ts.net',
       },
     });
@@ -39,6 +40,7 @@ describe('systemd service installer', () => {
     expect(unit).toContain(`WorkingDirectory=${repositoryRoot}`);
     expect(unit).toContain('PROJECTS_ROOT=/srv/example-projects');
     expect(unit).toContain('PI_AGENT_DIR=/srv/example-pi');
+    expect(unit).toContain('HURRDURR_STATE_DIR=/srv/example-hurrdurr-state');
     expect(unit).toContain('PUBLIC_ORIGIN=https://agent.example.ts.net');
     expect(unit).toContain(`ExecStart=${process.execPath}`);
     expect(unit).not.toMatch(/@[A-Z_]+@/);

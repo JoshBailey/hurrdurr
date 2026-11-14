@@ -4,18 +4,30 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { SessionDetail, SessionSummary, ToolItem } from '../shared/types';
+import { ApiError } from './api';
 import { SessionView } from './SessionView';
 
-const mocks = vi.hoisted(() => ({ prompt: vi.fn(), workingTreeDiff: vi.fn() }));
-vi.mock('./api', () => ({
-  api: {
-    prompt: mocks.prompt,
-    workingTreeDiff: mocks.workingTreeDiff,
-    stop: vi.fn(),
-    close: vi.fn(),
-    keys: vi.fn(),
-  },
+const mocks = vi.hoisted(() => ({
+  prompt: vi.fn(),
+  workingTreeDiff: vi.fn(),
+  archiveWorkspace: vi.fn(),
+  deleteWorkspace: vi.fn(),
 }));
+vi.mock('./api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./api')>();
+  return {
+    ApiError: actual.ApiError,
+    api: {
+      prompt: mocks.prompt,
+      sessionDiff: mocks.workingTreeDiff,
+      archiveWorkspace: mocks.archiveWorkspace,
+      deleteWorkspace: mocks.deleteWorkspace,
+      stop: vi.fn(),
+      close: vi.fn(),
+      keys: vi.fn(),
+    },
+  };
+});
 
 afterEach(() => cleanup());
 
@@ -236,13 +248,19 @@ describe('SessionView task area', () => {
   });
 });
 
-describe('SessionView working tree changes', () => {
+describe('SessionView session changes', () => {
+  const workspace = {
+    projectPath: '/tmp/project',
+    worktreePath: '/tmp/state/worktrees/test',
+    branch: 'hurrdurr/session-test',
+    archived: false,
+  };
   it('shows the transcript, composer, and diff together on desktop', async () => {
     mocks.workingTreeDiff.mockClear();
     mocks.workingTreeDiff.mockResolvedValue({
       patch: '',
       truncated: false,
-      source: 'working-tree',
+      workspace,
     });
     const summary = liveSession('idle');
 
@@ -250,7 +268,7 @@ describe('SessionView working tree changes', () => {
 
     expect(screen.getByRole('region', { name: 'Conversation' })).toBeTruthy();
     expect(screen.getByRole('region', { name: 'Session transcript' })).toBeTruthy();
-    expect(await screen.findByRole('region', { name: 'Working tree changes' })).toBeTruthy();
+    expect(await screen.findByRole('region', { name: 'Session changes' })).toBeTruthy();
     expect(screen.getByRole('textbox', { name: 'Message Pi' })).toBeTruthy();
     expect(screen.queryByRole('group', { name: 'Session content' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Back to sessions' })).toBeNull();
@@ -263,12 +281,12 @@ describe('SessionView working tree changes', () => {
       .mockResolvedValueOnce({
         patch: '+const revision = 1;',
         truncated: false,
-        source: 'latest-commit',
+        workspace,
       })
       .mockResolvedValueOnce({
         patch: '+const revision = 2;',
         truncated: false,
-        source: 'latest-commit',
+        workspace,
       });
     const summary = liveSession('idle');
     const viewProps = props();
@@ -298,12 +316,12 @@ describe('SessionView working tree changes', () => {
       .mockResolvedValueOnce({
         patch: '+const revision = 1;',
         truncated: false,
-        source: 'working-tree',
+        workspace,
       })
       .mockResolvedValueOnce({
         patch: '+const revision = 2;',
         truncated: false,
-        source: 'working-tree',
+        workspace,
       });
     const summary = liveSession('working');
     const firstEdit: ToolItem = {
@@ -382,7 +400,7 @@ describe('SessionView working tree changes', () => {
         '+const ready = true;',
       ].join('\n'),
       truncated: false,
-      source: 'latest-commit',
+      workspace,
     });
     const summary = liveSession('idle');
     const detail: SessionDetail = {
@@ -405,7 +423,7 @@ describe('SessionView working tree changes', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Changes' }));
 
     expect(await screen.findByText('+const ready = true;')).toBeTruthy();
-    expect(screen.getByText('Latest commit')).toBeTruthy();
+    expect(screen.getByText('Session changes')).toBeTruthy();
     expect(screen.getByText('1 file changed')).toBeTruthy();
     expect(mocks.workingTreeDiff).toHaveBeenCalledWith(summary);
     expect(screen.queryByRole('textbox', { name: 'Message Pi' })).toBeNull();
@@ -415,11 +433,12 @@ describe('SessionView working tree changes', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Transcript' }));
     expect(screen.getByRole('textbox', { name: 'Message Pi' })).toBeTruthy();
-    expect(screen.queryByLabelText('Latest commit diff')).toBeNull();
+    expect(screen.queryByLabelText('Session diff')).toBeNull();
   });
 
-  it('does not offer a diff view for historical sessions on mobile or desktop', () => {
+  it('offers managed diffs and workspace controls for historical sessions', async () => {
     mocks.workingTreeDiff.mockClear();
+    mocks.workingTreeDiff.mockResolvedValue({ patch: '', truncated: false, workspace });
     const summary: SessionSummary = {
       ...liveSession('idle'),
       id: 'history:test',
@@ -431,14 +450,86 @@ describe('SessionView working tree changes', () => {
       <SessionView summary={summary} detail={undefined} {...viewProps} />,
     );
 
-    expect(screen.queryByRole('button', { name: 'Changes' })).toBeNull();
-    expect(screen.queryByRole('group', { name: 'Session content' })).toBeNull();
+    expect(screen.getByRole('group', { name: 'Session content' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Resume' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Changes' }));
+    expect(await screen.findByRole('region', { name: 'Session changes' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Archive workspace' })).toBeTruthy();
 
     rerender(<SessionView summary={summary} detail={undefined} desktop {...viewProps} />);
     expect(screen.getByRole('region', { name: 'Session transcript' })).toBeTruthy();
-    expect(screen.queryByRole('region', { name: 'Working tree changes' })).toBeNull();
-    expect(mocks.workingTreeDiff).not.toHaveBeenCalled();
+    expect(screen.getByRole('region', { name: 'Session changes' })).toBeTruthy();
+    expect(mocks.workingTreeDiff).toHaveBeenCalledWith(summary);
+  });
+
+  it('archives a clean historical workspace and reloads its committed diff', async () => {
+    mocks.workingTreeDiff.mockClear();
+    mocks.archiveWorkspace.mockClear();
+    mocks.workingTreeDiff
+      .mockResolvedValueOnce({ patch: '', truncated: false, workspace })
+      .mockResolvedValueOnce({
+        patch: '',
+        truncated: false,
+        workspace: { ...workspace, archived: true },
+      });
+    mocks.archiveWorkspace.mockResolvedValue({
+      workspace: { ...workspace, archived: true },
+    });
+    const summary: SessionSummary = {
+      ...liveSession('idle'),
+      id: 'history:archive',
+      kind: 'history',
+      paneId: undefined,
+    };
+    const viewProps = props();
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    render(<SessionView summary={summary} detail={undefined} desktop {...viewProps} />);
+
+    const archive = await screen.findByRole('button', { name: 'Archive workspace' });
+    fireEvent.click(archive);
+
+    await waitFor(() => expect(mocks.archiveWorkspace).toHaveBeenCalledWith(summary));
+    expect(viewProps.onChanged).toHaveBeenCalledOnce();
+    expect(confirm).toHaveBeenCalledOnce();
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Archive workspace' })).toBeNull(),
+    );
+    confirm.mockRestore();
+  });
+
+  it('requires a second confirmation before discarding unmerged commits', async () => {
+    mocks.deleteWorkspace.mockClear();
+    mocks.deleteWorkspace
+      .mockRejectedValueOnce(new ApiError('Unmerged commits.', 'unmerged_session_changes', 409))
+      .mockResolvedValueOnce({ ok: true });
+    const summary: SessionSummary = {
+      ...liveSession('idle'),
+      id: 'history:delete',
+      kind: 'history',
+      paneId: undefined,
+    };
+    const viewProps = props();
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    render(<SessionView summary={summary} detail={undefined} desktop {...viewProps} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete workspace' }));
+
+    await waitFor(() => expect(viewProps.onClosed).toHaveBeenCalledOnce());
+    expect(mocks.deleteWorkspace).toHaveBeenNthCalledWith(1, summary, false);
+    expect(mocks.deleteWorkspace).toHaveBeenNthCalledWith(2, summary, true);
+    expect(confirm).toHaveBeenCalledTimes(2);
+    confirm.mockRestore();
+  });
+
+  it('explains why a legacy shared-checkout diff is unavailable', async () => {
+    mocks.workingTreeDiff.mockClear();
+    mocks.workingTreeDiff.mockRejectedValue(
+      new ApiError('No managed workspace.', 'session_diff_unavailable', 409),
+    );
+    render(<SessionView summary={liveSession('idle')} detail={undefined} desktop {...props()} />);
+
+    expect(await screen.findByText('No managed workspace.')).toBeTruthy();
+    expect(screen.getByText(/Close and resume this session/)).toBeTruthy();
   });
 });
 

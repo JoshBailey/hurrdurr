@@ -1116,6 +1116,21 @@ summary:focus-visible,
   padding: 0 12px;
   font-size: 11px;
 }
+.workspace-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+}
+.workspace-actions button {
+  min-height: 44px;
+  padding: 0 12px;
+  font-size: 11px;
+}
+.workspace-actions .danger-button {
+  color: var(--danger);
+}
 .working-tree-summary {
   display: flex;
   align-items: center;

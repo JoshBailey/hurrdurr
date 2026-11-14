@@ -4,8 +4,9 @@ import type {
   MutationResult,
   ServerEvent,
   SessionDetail,
+  SessionDiff,
   SessionSummary,
-  WorkingTreeDiff,
+  SessionWorkspaceInfo,
 } from '../shared/types';
 
 interface ApiErrorBody {
@@ -45,6 +46,33 @@ function post(body: unknown): RequestInit {
   return { method: 'POST', body: JSON.stringify(body) };
 }
 
+function isSessionDiff(value: unknown): value is SessionDiff {
+  if (!value || typeof value !== 'object') return false;
+  const diff = value as Partial<SessionDiff>;
+  const workspace = diff.workspace;
+  return (
+    typeof diff.patch === 'string' &&
+    typeof diff.truncated === 'boolean' &&
+    !!workspace &&
+    typeof workspace.projectPath === 'string' &&
+    typeof workspace.worktreePath === 'string' &&
+    typeof workspace.branch === 'string' &&
+    typeof workspace.archived === 'boolean'
+  );
+}
+
+async function sessionDiffRequest(path: string): Promise<SessionDiff> {
+  const diff = await request<unknown>(path);
+  if (!isSessionDiff(diff)) {
+    throw new ApiError(
+      'The Hurrdurr server returned an incompatible diff response. Restart the Hurrdurr service to update the backend.',
+      'incompatible_diff_response',
+      502,
+    );
+  }
+  return diff;
+}
+
 export const api = {
   bootstrap: () => request<BootstrapData>('/api/bootstrap'),
   liveDetail: (session: SessionSummary) => {
@@ -56,19 +84,36 @@ export const api = {
   },
   historyDetail: (path: string) =>
     request<SessionDetail>(`/api/sessions/history?path=${encodeURIComponent(path)}`),
-  workingTreeDiff: (session: SessionSummary) => {
+  sessionDiff: (session: SessionSummary) => {
     if (session.kind === 'history') {
-      throw new ApiError(
-        'Working tree diffs are available only for live sessions.',
-        'invalid_session',
-        400,
+      if (!session.path) throw new ApiError('History session has no path.', 'invalid_session', 400);
+      return sessionDiffRequest(
+        `/api/sessions/history/diff?path=${encodeURIComponent(session.path)}`,
       );
     }
     if (!session.paneId) throw new ApiError('Live session has no pane ID.', 'invalid_session', 400);
     const query = session.path ? `?expectedPath=${encodeURIComponent(session.path)}` : '';
-    return request<WorkingTreeDiff>(
+    return sessionDiffRequest(
       `/api/sessions/live/${encodeURIComponent(session.paneId)}/diff${query}`,
     );
+  },
+  archiveWorkspace: (session: SessionSummary) => {
+    if (session.kind !== 'history' || !session.path) {
+      throw new ApiError('Close the session before archiving it.', 'workspace_active', 409);
+    }
+    return request<{ workspace: SessionWorkspaceInfo }>(
+      '/api/sessions/history/workspace/archive',
+      post({ path: session.path }),
+    );
+  },
+  deleteWorkspace: (session: SessionSummary, discard: boolean) => {
+    if (session.kind !== 'history' || !session.path) {
+      throw new ApiError('Close the session before deleting it.', 'workspace_active', 409);
+    }
+    return request<MutationResult>('/api/sessions/history/workspace/delete', {
+      method: 'POST',
+      body: JSON.stringify({ path: session.path, confirm: true, discard }),
+    });
   },
   create: (input: CreateSessionInput) =>
     request<MutationResult & { paneId: string }>('/api/sessions', post(input)),

@@ -1,6 +1,8 @@
+import { execFile } from 'node:child_process';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { promisify } from 'node:util';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -8,7 +10,9 @@ import type { HerdrAgent, HerdrSnapshot } from './herdr';
 import { HerdrClient } from './herdr';
 import { PiSessionStore } from './pi-sessions';
 import { SessionService } from './session-service';
+import { SessionWorkspaceStore } from './session-workspaces';
 
+const exec = promisify(execFile);
 const tempDirs: string[] = [];
 afterEach(async () => {
   await Promise.all(tempDirs.splice(0).map((path) => rm(path, { recursive: true, force: true })));
@@ -49,7 +53,10 @@ function serviceWith(status: HerdrAgent['agent_status'], mapped = true) {
     sendKeys: vi.fn().mockResolvedValue(undefined),
   } as unknown as HerdrClient;
   const store = new PiSessionStore('/sessions');
-  return { service: new SessionService('/projects', herdr, store), herdr };
+  return {
+    service: new SessionService('/projects', herdr, store, new SessionWorkspaceStore('/unused')),
+    herdr,
+  };
 }
 
 describe('SessionService controls', () => {
@@ -87,10 +94,21 @@ describe('project boundaries', () => {
     const root = await mkdtemp(join(tmpdir(), 'hurrdurr-projects-'));
     tempDirs.push(root);
     await mkdir(join(root, 'one', 'nested'), { recursive: true });
+    await writeFile(join(root, 'one', 'nested', '.gitignore'), 'nested/\n');
+    await exec('git', ['init', '--quiet', join(root, 'one')]);
+    await exec('git', ['-C', join(root, 'one'), 'config', 'user.email', 'tests@example.invalid']);
+    await exec('git', ['-C', join(root, 'one'), 'config', 'user.name', 'Hurrdurr Tests']);
+    await exec('git', ['-C', join(root, 'one'), 'add', '.']);
+    await exec('git', ['-C', join(root, 'one'), 'commit', '--quiet', '-m', 'base']);
     const herdr = {
       startSession: vi.fn().mockResolvedValue({ paneId: 'w1:p1', agent: agent('idle') }),
     } as unknown as HerdrClient;
-    const service = new SessionService(root, herdr, new PiSessionStore('/sessions'));
+    const service = new SessionService(
+      root,
+      herdr,
+      new PiSessionStore('/sessions'),
+      new SessionWorkspaceStore(join(root, 'state')),
+    );
 
     await service.create({ cwd: join(root, 'one') });
     expect(herdr.startSession).toHaveBeenCalledOnce();
