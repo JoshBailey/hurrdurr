@@ -84,7 +84,7 @@ describe('SessionService controls', () => {
 
 describe('project boundaries', () => {
   it('allows immediate children and rejects nested directories', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'herdr-pwa-projects-'));
+    const root = await mkdtemp(join(tmpdir(), 'hurrdurr-projects-'));
     tempDirs.push(root);
     await mkdir(join(root, 'one', 'nested'), { recursive: true });
     const herdr = {
@@ -105,7 +105,7 @@ describe('project boundaries', () => {
 
 describe('PiSessionStore path validation', () => {
   it('accepts JSONL beneath the session root and rejects outside files', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'herdr-pwa-sessions-'));
+    const root = await mkdtemp(join(tmpdir(), 'hurrdurr-sessions-'));
     tempDirs.push(root);
     const inside = join(root, 'session.jsonl');
     const outside = join(root, '..', 'outside.jsonl');

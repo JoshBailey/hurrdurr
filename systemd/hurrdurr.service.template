@@ -1,5 +1,5 @@
 [Unit]
-Description=Herdr Mobile PWA
+Description=Hurrdurr Mobile PWA
 After=network-online.target
 Wants=network-online.target
 
@@ -19,7 +19,7 @@ Restart=on-failure
 RestartSec=3
 TimeoutStopSec=15
 NoNewPrivileges=true
-SyslogIdentifier=herdr-pwa
+SyslogIdentifier=hurrdurr
 
 [Install]
 WantedBy=default.target

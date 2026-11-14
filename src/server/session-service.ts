@@ -244,7 +244,7 @@ export class SessionService {
       !snapshot.agents.some((agent) => piSessionPath(agent) === canonical),
       409,
       'already_live',
-      'This session is already open in Herdr.',
+      'This session is already open in Herdr Core.',
     );
     const started = await this.herdr.startSession({
       cwd: summary.cwd,

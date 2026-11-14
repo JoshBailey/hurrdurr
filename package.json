@@ -1,9 +1,9 @@
 {
-  "name": "herdr-pwa",
+  "name": "hurrdurr",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "A tailnet-only responsive PWA for structured Pi sessions running in Herdr.",
+  "description": "A tailnet-only responsive PWA for structured Pi sessions running in Herdr Core.",
   "engines": {
     "node": ">=22"
   },

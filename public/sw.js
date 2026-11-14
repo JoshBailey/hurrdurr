@@ -1,6 +1,6 @@
 /// <reference lib="webworker" />
 
-const CACHE = 'herdr-pwa-shell-v2';
+const CACHE = 'hurrdurr-shell-v1';
 const CORE = [
   '/',
   '/index.html',

@@ -289,7 +289,8 @@ export class HerdrClient {
       tab_id: 'core',
       agent_status: terminal.status?.state ?? 'unknown',
       revision: terminal.turn,
-      name: terminal.labels?.['herdr-pwa.name'] ?? terminal.name,
+      name:
+        terminal.labels?.['hurrdurr.name'] ?? terminal.labels?.['herdr-pwa.name'] ?? terminal.name,
       agent: terminal.agent ?? terminal.foreground?.name ?? terminal.status?.app,
       display_agent: terminal.status?.app ?? terminal.foreground?.name,
       cwd: terminal.cwd,
@@ -368,9 +369,9 @@ export class HerdrClient {
       '--cwd',
       input.cwd,
       '--label',
-      'herdr-pwa=true',
+      'hurrdurr=true',
       '--label',
-      `herdr-pwa.name=${input.label}`,
+      `hurrdurr.name=${input.label}`,
     ];
     const resumeIndex = input.piArgs?.indexOf('--session') ?? -1;
     const resumePath = resumeIndex >= 0 ? input.piArgs?.[resumeIndex + 1] : undefined;

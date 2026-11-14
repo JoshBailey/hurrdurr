@@ -3,7 +3,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
 const repositoryRoot = process.cwd();
-const templatePath = join(repositoryRoot, 'systemd', 'herdr-pwa.service.template');
+const templatePath = join(repositoryRoot, 'systemd', 'hurrdurr.service.template');
 const systemdUserDir = resolve(
   process.env.SYSTEMD_USER_DIR ?? join(homedir(), '.config', 'systemd', 'user'),
 );
@@ -48,10 +48,10 @@ if (/@[A-Z_]+@/.test(unit)) {
 }
 
 await mkdir(systemdUserDir, { recursive: true });
-const outputPath = join(systemdUserDir, 'herdr-pwa.service');
+const outputPath = join(systemdUserDir, 'hurrdurr.service');
 await writeFile(outputPath, unit, { mode: 0o644 });
 
 console.log(`Installed ${outputPath}`);
 console.log('Next steps:');
 console.log('  systemctl --user daemon-reload');
-console.log('  systemctl --user enable --now herdr-pwa.service');
+console.log('  systemctl --user enable --now hurrdurr.service');

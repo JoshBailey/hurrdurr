@@ -246,7 +246,7 @@ export default function App() {
       ) : (
         <main className="loading-screen">
           <div className="brand-mark">H</div>
-          <h1>Herdr</h1>
+          <h1>Hurrdurr</h1>
           <p>
             {initializing ? 'Connecting to your private workspace…' : 'Could not load sessions.'}
           </p>
@@ -269,7 +269,7 @@ export default function App() {
           onCreate={create}
         />
       )}
-      {busy && selected && <div className="busy-banner">Working with Herdr…</div>}
+      {busy && selected && <div className="busy-banner">Working with Hurrdurr…</div>}
       {error && (
         <div className="error-toast" role="alert">
           <span>{error}</span>

@@ -19,7 +19,7 @@ const execFileAsync = promisify(execFile);
 const previousEnv = { ...process.env };
 
 beforeEach(async () => {
-  root = await mkdtemp(join(tmpdir(), 'herdr-pwa-api-'));
+  root = await mkdtemp(join(tmpdir(), 'hurrdurr-api-'));
   projectPath = join(root, 'projects', 'demo');
   const sessionDir = join(root, 'sessions', '--demo--');
   sessionPath = join(sessionDir, 'fixture.jsonl');
@@ -49,7 +49,7 @@ afterEach(async () => {
   process.env = { ...previousEnv };
 });
 
-describe('API integration with isolated Herdr', () => {
+describe('API integration with isolated Herdr Core', () => {
   it('discovers projects, live sessions, and structured history', async () => {
     const bootstrap = await app.inject({ method: 'GET', url: '/api/bootstrap' });
     expect(bootstrap.statusCode).toBe(200);
@@ -212,6 +212,8 @@ describe('API integration with isolated Herdr', () => {
     const sessionId = run![sessionIdIndex + 1];
     expect(sessionId).toMatch(/^[0-9a-f-]{36}$/);
     expect(run).toContain(`pi.session.id=${sessionId}`);
+    expect(run).toContain('hurrdurr=true');
+    expect(run).toContain('hurrdurr.name=Fixture session');
 
     const rejected = await app.inject({
       method: 'POST',

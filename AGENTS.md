@@ -1,10 +1,10 @@
 # AGENTS.md
 
-Guidance for AI coding agents working on Herdr.
+Guidance for AI coding agents working on Hurrdurr.
 
 ## Purpose
 
-Herdr is a responsive mobile and desktop PWA for viewing and controlling **Pi
+Hurrdurr is a responsive mobile and desktop PWA for viewing and controlling **Pi
 sessions running in Herdr Core** on this machine. It provides structured transcripts and
 controls over a private Tailscale network; it is not a generic terminal mirror,
 a public hosted service, or a multi-agent interface.
@@ -32,9 +32,9 @@ npm run service:install   # Generate a local systemd user unit
 Production runs through the systemd user service:
 
 ```bash
-systemctl --user restart herdr-pwa
-systemctl --user status herdr-pwa
-journalctl --user -u herdr-pwa -f
+systemctl --user restart hurrdurr
+systemctl --user status hurrdurr
+journalctl --user -u hurrdurr -f
 ```
 
 The backend binds to `127.0.0.1:8787`. Tailscale Serve supplies tailnet-only
@@ -74,7 +74,7 @@ API/transcript responses in the service worker.
 - Avoid unnecessary dependencies; the application intentionally uses a small
   custom service worker instead of a PWA framework.
 
-## Herdr and Pi safety rules
+## Herdr Core and Pi safety rules
 
 - Spawn Herdr commands with argument arrays and `shell: false`; never construct
   shell command strings from user input.
@@ -115,7 +115,7 @@ Storage.
 
 ## Deployment changes
 
-Keep deployment behavior in `systemd/herdr-pwa.service.template` and
+Keep deployment behavior in `systemd/hurrdurr.service.template` and
 `scripts/install-service.ts`; never commit machine-specific generated units or
 local origins. Test generation with `SYSTEMD_USER_DIR` pointed at a temporary
 directory. Run `systemctl --user daemon-reload` and restart the service after

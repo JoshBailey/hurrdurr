@@ -34,9 +34,10 @@ Pi JSONL path by default, so the adapter uses this order:
    this way through its intercom broker child.
 
 Missing or duplicate identities produce an unmapped warning. cwd, terminal
-title, and modification time are never used as substitutes. PWA-created terminals
-also receive a `herdr-pwa.name` label so an empty session has a friendly name
-before Pi persists its first message.
+title, and modification time are never used as substitutes. Hurrdurr-created terminals
+also receive a `hurrdurr.name` label so an empty session has a friendly name
+before Pi persists its first message. The legacy `herdr-pwa.name` label remains
+supported when reading existing terminals.
 
 `PrivateTmp=true` in the systemd unit was found to change `/proc` permission
 checks and block broker environment discovery, so it is intentionally disabled.

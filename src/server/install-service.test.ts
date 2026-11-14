@@ -17,7 +17,7 @@ afterEach(async () => {
 
 describe('systemd service installer', () => {
   it('generates local configuration from the environment and current clone', async () => {
-    const outputDirectory = await mkdtemp(join(tmpdir(), 'herdr-pwa-systemd-'));
+    const outputDirectory = await mkdtemp(join(tmpdir(), 'hurrdurr-systemd-'));
     temporaryDirectories.push(outputDirectory);
     const script = resolve('scripts/install-service.ts');
     const repositoryRoot = process.cwd();
@@ -33,7 +33,9 @@ describe('systemd service installer', () => {
       },
     });
 
-    const unit = await readFile(join(outputDirectory, 'herdr-pwa.service'), 'utf8');
+    const unit = await readFile(join(outputDirectory, 'hurrdurr.service'), 'utf8');
+    expect(unit).toContain('Description=Hurrdurr Mobile PWA');
+    expect(unit).toContain('SyslogIdentifier=hurrdurr');
     expect(unit).toContain(`WorkingDirectory=${repositoryRoot}`);
     expect(unit).toContain('PROJECTS_ROOT=/srv/example-projects');
     expect(unit).toContain('PI_AGENT_DIR=/srv/example-pi');

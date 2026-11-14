@@ -147,7 +147,7 @@ export async function buildApp(config: AppConfig) {
         }
         previousRevision = revision;
       } catch {
-        // The next bootstrap request reports the actual Herdr error.
+        // The next bootstrap request reports the actual Herdr Core error.
       } finally {
         polling = false;
       }

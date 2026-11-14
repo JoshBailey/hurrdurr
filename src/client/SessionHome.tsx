@@ -47,7 +47,7 @@ function SessionCard({
       </button>
       {onResume && session.path && (
         <button className="secondary-button resume-button" type="button" onClick={onResume}>
-          Resume in Herdr
+          Resume in Hurrdurr
         </button>
       )}
     </article>
@@ -93,7 +93,7 @@ export function SessionHome({
       <header className="home-header">
         <div>
           <span className="eyebrow">PRIVATE TAILNET</span>
-          <h1>Herdr</h1>
+          <h1>Hurrdurr</h1>
         </div>
         <button className="primary-button" type="button" onClick={onNew} disabled={busy}>
           + New

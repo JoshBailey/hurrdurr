@@ -169,7 +169,7 @@ export function SessionView({
     await run(() => api.prompt(summary, text));
   };
   const close = async () => {
-    if (!window.confirm(`Close “${summary.name}”? This terminates its Herdr pane.`)) return;
+    if (!window.confirm(`Close “${summary.name}”? This terminates its Herdr Core pane.`)) return;
     const closed = await run(() => api.close(summary), false);
     if (closed) onClosed();
   };

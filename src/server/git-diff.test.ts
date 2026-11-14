@@ -16,11 +16,11 @@ afterEach(async () => {
 });
 
 async function repository() {
-  const root = await mkdtemp(join(tmpdir(), 'herdr-pwa-diff-'));
+  const root = await mkdtemp(join(tmpdir(), 'hurrdurr-diff-'));
   tempDirs.push(root);
   await execFileAsync('git', ['init', '--quiet', root]);
   await execFileAsync('git', ['-C', root, 'config', 'user.email', 'tests@example.invalid']);
-  await execFileAsync('git', ['-C', root, 'config', 'user.name', 'Herdr Tests']);
+  await execFileAsync('git', ['-C', root, 'config', 'user.name', 'Hurrdurr Tests']);
   return root;
 }
 
@@ -97,7 +97,7 @@ describe('readWorkingTreeDiff', () => {
   });
 
   it('rejects directories outside Git repositories', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'herdr-pwa-no-git-'));
+    const root = await mkdtemp(join(tmpdir(), 'hurrdurr-no-git-'));
     tempDirs.push(root);
 
     await expect(readWorkingTreeDiff(root)).rejects.toMatchObject({

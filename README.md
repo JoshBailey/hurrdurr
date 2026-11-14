@@ -1,4 +1,4 @@
-# Herdr
+# Hurrdurr
 
 A responsive mobile and desktop PWA for viewing and controlling **Pi sessions in
 Herdr Core** over a private Tailscale network. It provides structured transcripts
@@ -114,7 +114,7 @@ npm run icons
 npm run build
 PUBLIC_ORIGIN=https://your-machine.your-tailnet.ts.net npm run service:install
 systemctl --user daemon-reload
-systemctl --user enable --now herdr-pwa.service
+systemctl --user enable --now hurrdurr.service
 ```
 
 `PUBLIC_ORIGIN` is optional but recommended. `PROJECTS_ROOT`, `PI_AGENT_DIR`,
@@ -122,8 +122,8 @@ systemctl --user enable --now herdr-pwa.service
 `SYSTEMD_USER_DIR` changes where the unit is written, which is also useful for
 installer testing.
 
-The installer reads `systemd/herdr-pwa.service.template` and writes local,
-machine-specific values only to `~/.config/systemd/user/herdr-pwa.service`.
+The installer reads `systemd/hurrdurr.service.template` and writes local,
+machine-specific values only to `~/.config/systemd/user/hurrdurr.service`.
 The unit starts at login and restarts on failure; it does not enable lingering.
 
 Expose the loopback backend privately:
@@ -143,9 +143,9 @@ action; desktop browsers can also install the PWA.
 Operate the service:
 
 ```bash
-systemctl --user status herdr-pwa
-journalctl --user -u herdr-pwa -f
-systemctl --user restart herdr-pwa
+systemctl --user status hurrdurr
+journalctl --user -u hurrdurr -f
+systemctl --user restart hurrdurr
 ```
 
 After code changes:
@@ -153,7 +153,7 @@ After code changes:
 ```bash
 npm ci
 npm run build
-systemctl --user restart herdr-pwa
+systemctl --user restart hurrdurr
 ```
 
 Regenerate the unit with `npm run service:install` only when its paths or
