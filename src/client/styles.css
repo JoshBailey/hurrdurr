@@ -1514,6 +1514,8 @@ summary:focus-visible,
   .session-sidebar .session-list {
     flex: 1;
     grid-template-columns: minmax(0, 1fr);
+    /* Prevent overflowing auto rows from collapsing to the cards' borders. */
+    grid-auto-rows: max-content;
     align-content: start;
     min-height: 0;
     overflow-y: auto;
