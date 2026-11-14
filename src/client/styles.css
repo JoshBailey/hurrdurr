@@ -654,15 +654,24 @@ summary:focus-visible,
 .copy-button {
   position: absolute;
   z-index: 1;
-  top: 7px;
-  right: 7px;
-  min-height: 44px;
-  padding: 0 12px;
+  top: 6px;
+  right: 6px;
+  display: grid;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  place-items: center;
   border: 1px solid #3a454d;
-  border-radius: 7px;
+  border-radius: 6px;
   background: #1a2228e8;
   color: #d5dde2;
-  font-size: 11px;
+}
+.copy-button:hover,
+.copy-button:focus-visible {
+  background: #273239;
+}
+.copy-button.is-copied {
+  color: #9be7c6;
 }
 .markdown table {
   display: block;

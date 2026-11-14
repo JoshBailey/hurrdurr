@@ -23,9 +23,33 @@ export function CopyButton({ getText }: { getText: () => string }) {
     setCopied(true);
     setTimeout(() => setCopied(false), 1200);
   };
+  const label = copied ? 'Code copied' : 'Copy code';
   return (
-    <button className="copy-button" type="button" onClick={copy} aria-label="Copy code">
-      {copied ? 'Copied' : 'Copy'}
+    <button
+      className={`copy-button${copied ? ' is-copied' : ''}`}
+      type="button"
+      onClick={copy}
+      aria-label={label}
+      title={label}
+    >
+      <svg
+        viewBox="0 0 16 16"
+        width="16"
+        height="16"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        aria-hidden="true"
+      >
+        {copied ? (
+          <path d="m3.5 8.5 3 3 6-7" strokeLinecap="round" strokeLinejoin="round" />
+        ) : (
+          <>
+            <rect x="5.5" y="5.5" width="8" height="8" rx="1.5" />
+            <path d="M10.5 5.5v-2a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2" />
+          </>
+        )}
+      </svg>
     </button>
   );
 }

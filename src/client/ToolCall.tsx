@@ -506,7 +506,7 @@ export function ToolCard({ tool }: { tool: ToolItem }) {
             : tool.name.toLowerCase() === 'taskcreate'
               ? 'pending'
               : 'updated';
-  const collapsible = kind === 'bash' || kind === 'read';
+  const collapsible = kind === 'bash' || kind === 'read' || kind === 'search';
   const status = tool.status === 'completed' ? '' : tool.status === 'error' ? 'Failed' : 'Running';
   return (
     <article

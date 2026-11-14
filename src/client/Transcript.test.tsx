@@ -199,6 +199,17 @@ describe('Transcript tools', () => {
     const search = screen.getByRole('article', {
       name: 'Search Pi transcripts | React tool rendering',
     });
+    expect(within(search).queryByLabelText('Results')).toBeNull();
+    expect(within(search).queryByLabelText('Options')).toBeNull();
+    const searchToggle = within(search).getByRole('button', {
+      name: 'Search Pi transcripts | React tool rendering: Show details',
+    });
+    expect(searchToggle.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(searchToggle);
+    expect(searchToggle.getAttribute('aria-expanded')).toBe('true');
+    expect(within(search).getByLabelText('Results').textContent).toBe(
+      'first search result\nlast search result',
+    );
     expect(within(search).getByLabelText('Options').textContent).toContain('"numResults": 2');
     expect(screen.getByRole('article', { name: 'Fetch https://example.com/docs' })).toBeDefined();
     expect(screen.getByText('complete fetched body')).toBeDefined();

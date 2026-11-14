@@ -9,7 +9,9 @@ describe('Markdown', () => {
   it('renders formatted markdown and code copy controls', () => {
     const { container } = render(<Markdown text={'**bold**\n\n```ts\nconst answer = 42;\n```'} />);
     expect(screen.getByText('bold').tagName).toBe('STRONG');
-    expect(screen.getByRole('button', { name: 'Copy code' })).toBeDefined();
+    const copyButton = screen.getByRole('button', { name: 'Copy code' });
+    expect(copyButton.textContent).toBe('');
+    expect(copyButton.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
     expect(container.querySelector('code')).toBeTruthy();
   });
 
