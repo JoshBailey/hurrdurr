@@ -64,6 +64,7 @@ textarea:focus-visible,
 select:focus-visible,
 summary:focus-visible,
 .conversation-scroll:focus-visible,
+.task-panel:focus-visible,
 .tool-title:focus-visible,
 .tool-scroll:focus-visible,
 .diff-view:focus-visible {
@@ -465,6 +466,12 @@ summary:focus-visible,
   display: none;
 }
 .conversation-container {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.conversation-main {
   position: relative;
   flex: 1;
   min-height: 0;
@@ -761,6 +768,65 @@ summary:focus-visible,
 .tool-call.error .tool-status {
   color: var(--danger);
 }
+.task-panel {
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: min(30dvh, 220px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+.task-panel-list {
+  width: min(100%, 820px);
+  margin: 0 auto;
+  padding: 3px 12px;
+  list-style: none;
+}
+.task-panel-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+  min-height: 32px;
+  padding: 4px 2px;
+}
+.task-panel-item + .task-panel-item {
+  border-top: 1px solid var(--border);
+}
+.task-panel-subject {
+  min-width: 0;
+  color: #dbe3e8;
+  font-size: 12px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.task-panel-item.completed .task-panel-subject,
+.task-panel-item.deleted .task-panel-subject {
+  color: var(--muted);
+}
+.task-status-icon {
+  display: grid;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  place-items: center;
+  color: #d8cafa;
+  font-size: 17px;
+  font-weight: 800;
+  line-height: 1;
+}
+.task-panel-item.creating .task-status-icon,
+.task-panel-item.in_progress .task-status-icon {
+  color: #a9ceff;
+}
+.task-panel-item.completed .task-status-icon {
+  color: #9be7c6;
+}
+.task-panel-item.deleted .task-status-icon {
+  color: #ffb4ba;
+}
 .task-call {
   border-color: #51466d;
   background: #191720;
@@ -831,6 +897,7 @@ summary:focus-visible,
   font-size: 10px;
   font-weight: 750;
 }
+.task-state.creating,
 .task-state.in_progress {
   background: #142e4b;
   color: #a9ceff;

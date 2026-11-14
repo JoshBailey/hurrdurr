@@ -179,6 +179,63 @@ describe('SessionView transcript scrolling', () => {
   });
 });
 
+describe('SessionView task area', () => {
+  it('pins current tasks between the transcript and composer', () => {
+    const summary = liveSession('working');
+    const detail: SessionDetail = {
+      summary,
+      items: [
+        {
+          id: 'tool-create',
+          type: 'tool',
+          callId: 'call-create',
+          name: 'TaskCreate',
+          arguments: { subject: 'Improve task activity' },
+          timestamp: 1,
+          status: 'completed',
+          result: [{ type: 'text', text: 'Task #42 created successfully.' }],
+        },
+      ],
+      stats: {
+        usage: {
+          input: 0,
+          output: 0,
+          cacheRead: 0,
+          cacheWrite: 0,
+          reasoning: 0,
+          totalTokens: 0,
+          cost: 0,
+        },
+      },
+    };
+    const { rerender } = render(<SessionView summary={summary} detail={detail} {...props()} />);
+
+    const transcript = screen.getByRole('region', { name: 'Session transcript' });
+    const tasks = screen.getByRole('region', { name: 'Session tasks' });
+    const composer = screen.getByRole('textbox', { name: 'Message Pi' });
+    expect(
+      transcript.compareDocumentPosition(tasks) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(tasks.compareDocumentPosition(composer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByRole('img', { name: 'Pending' })).toBeTruthy();
+
+    detail.items.push({
+      id: 'tool-update',
+      type: 'tool',
+      callId: 'call-update',
+      name: 'TaskUpdate',
+      arguments: { taskId: '42', status: 'in_progress' },
+      timestamp: 2,
+      status: 'completed',
+      result: [{ type: 'text', text: 'Updated task #42 status' }],
+    });
+    rerender(<SessionView summary={summary} detail={{ ...detail }} {...props()} />);
+    expect(screen.getByRole('img', { name: 'In progress' })).toBeTruthy();
+    expect(screen.queryByRole('img', { name: 'Pending' })).toBeNull();
+    expect(screen.getAllByText('Improve task activity')).toHaveLength(1);
+  });
+});
+
 describe('SessionView working tree changes', () => {
   it('shows the transcript, composer, and diff together on desktop', async () => {
     mocks.workingTreeDiff.mockClear();

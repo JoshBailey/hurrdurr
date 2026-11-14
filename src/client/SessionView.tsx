@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { ContextUsage, SessionDetail, SessionSummary } from '../shared/types';
 import { api } from './api';
 import { SubmitButton } from './SubmitButton';
+import { TaskPanel } from './TaskPanel';
 import { Transcript } from './Transcript';
 import { WorkingTreeDiffView } from './WorkingTreeDiffView';
 
@@ -264,36 +265,39 @@ export function SessionView({
               />
             ) : (
               <>
-                <div
-                  className="conversation-scroll"
-                  ref={scrollRef}
-                  role="region"
-                  aria-label="Session transcript"
-                  tabIndex={0}
-                  onScroll={(event) => {
-                    const element = event.currentTarget;
-                    const isAtBottom =
-                      element.scrollHeight - element.scrollTop - element.clientHeight < 100;
-                    stickToBottom.current = isAtBottom;
-                    setShowScrollToLatest(!isAtBottom);
-                  }}
-                >
-                  {!detail ? (
-                    <p className="empty-state">Loading transcript…</p>
-                  ) : (
-                    <Transcript items={detail.items} />
+                <div className="conversation-main">
+                  <div
+                    className="conversation-scroll"
+                    ref={scrollRef}
+                    role="region"
+                    aria-label="Session transcript"
+                    tabIndex={0}
+                    onScroll={(event) => {
+                      const element = event.currentTarget;
+                      const isAtBottom =
+                        element.scrollHeight - element.scrollTop - element.clientHeight < 100;
+                      stickToBottom.current = isAtBottom;
+                      setShowScrollToLatest(!isAtBottom);
+                    }}
+                  >
+                    {!detail ? (
+                      <p className="empty-state">Loading transcript…</p>
+                    ) : (
+                      <Transcript items={detail.items} />
+                    )}
+                  </div>
+                  {showScrollToLatest && (
+                    <button
+                      className="scroll-latest-button"
+                      type="button"
+                      onClick={scrollToLatest}
+                      aria-label="Scroll to latest messages"
+                    >
+                      <span aria-hidden="true">↓</span> Latest
+                    </button>
                   )}
                 </div>
-                {showScrollToLatest && (
-                  <button
-                    className="scroll-latest-button"
-                    type="button"
-                    onClick={scrollToLatest}
-                    aria-label="Scroll to latest messages"
-                  >
-                    <span aria-hidden="true">↓</span> Latest
-                  </button>
-                )}
+                <TaskPanel items={detail?.items ?? []} />
               </>
             )}
           </div>

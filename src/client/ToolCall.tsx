@@ -4,6 +4,12 @@ import type { ReactNode } from 'react';
 
 import type { BashItem, DisplayContent, ToolItem } from '../shared/types';
 import { DiffPatch } from './DiffPatch';
+import {
+  parseTaskGetResult,
+  parseTaskListResult,
+  TaskStatusBadge,
+  taskResultText,
+} from './TaskPanel';
 
 type ToolKind =
   | 'read'
@@ -28,13 +34,6 @@ interface Presentation {
 interface EditPair {
   oldText: string;
   newText: string;
-}
-
-interface TaskInfo {
-  id: string;
-  subject: string;
-  status: string;
-  description?: string;
 }
 
 const SEARCH_TOOLS = new Set([
@@ -291,72 +290,6 @@ function ToolOptions({ tool, consumed }: { tool: ToolItem; consumed: ReadonlySet
     Object.entries(tool.arguments).filter(([key]) => !consumed.has(key)),
   );
   return Object.keys(options).length ? <JsonSection value={options} label="Options" /> : null;
-}
-
-function taskResultText(tool: ToolItem): string {
-  return (
-    tool.result?.flatMap((block) => (block.type === 'text' ? [block.text] : [])).join('\n') ?? ''
-  );
-}
-
-function parseTaskListResult(result: string): TaskInfo[] | undefined {
-  if (/^no tasks found\.?$/i.test(result.trim())) return [];
-  const lines = result.split(/\r?\n/).filter((line) => line.trim());
-  if (!lines.length) return undefined;
-  const tasks = lines.map((line) => {
-    const match = /^#(\d+) \[([^\]]+)\]\s+(.+)$/.exec(line);
-    return match?.[1] && match[2] && match[3]
-      ? { id: match[1], status: match[2], subject: match[3] }
-      : undefined;
-  });
-  return tasks.every((task): task is TaskInfo => task !== undefined) ? tasks : undefined;
-}
-
-function parseTaskGetResult(result: string): TaskInfo | undefined {
-  const lines = result.split(/\r?\n/);
-  const header = /^Task #(\d+):\s*(.*)$/.exec(lines[0] ?? '');
-  if (!header?.[1] || header[2] === undefined) return undefined;
-  let status = 'unknown';
-  let description: string | undefined;
-  for (const line of lines.slice(1)) {
-    if (description !== undefined) {
-      description += `\n${line}`;
-      continue;
-    }
-    const statusMatch = /^Status:\s*(.*)$/.exec(line);
-    if (statusMatch?.[1] !== undefined) {
-      status = statusMatch[1];
-      continue;
-    }
-    const descriptionMatch = /^Description:\s*(.*)$/.exec(line);
-    if (descriptionMatch?.[1] !== undefined) description = descriptionMatch[1];
-  }
-  return {
-    id: header[1],
-    subject: header[2],
-    status,
-    ...(description !== undefined ? { description } : {}),
-  };
-}
-
-function taskStatusClass(status: string): string {
-  return ['pending', 'in_progress', 'completed', 'deleted'].includes(status) ? status : 'updated';
-}
-
-function TaskStatusBadge({ status }: { status: string }) {
-  const label =
-    status === 'in_progress'
-      ? 'In progress'
-      : status === 'pending'
-        ? 'Pending'
-        : status === 'completed'
-          ? 'Completed'
-          : status === 'deleted'
-            ? 'Deleted'
-            : status === 'unknown'
-              ? 'Unknown'
-              : 'Updated';
-  return <span className={`task-state ${taskStatusClass(status)}`}>{label}</span>;
 }
 
 function TaskListView({ tool }: { tool: ToolItem }) {

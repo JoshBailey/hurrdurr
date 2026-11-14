@@ -1,5 +1,6 @@
 import type { DisplayContent, MessageItem, TranscriptItem } from '../shared/types';
 import { Markdown } from './Markdown';
+import { isDedicatedTaskTool } from './TaskPanel';
 import { BashCard, ToolCard } from './ToolCall';
 import { UserContent } from './UserContent';
 
@@ -48,15 +49,17 @@ export function Transcript({ items }: { items: TranscriptItem[] }) {
   }
   return (
     <div className="transcript">
-      {items.map((item) =>
-        item.type === 'message' ? (
-          <MessageCard item={item} key={item.id} />
-        ) : item.type === 'tool' ? (
-          <ToolCard tool={item} key={item.id} />
-        ) : (
-          <BashCard item={item} key={item.id} />
-        ),
-      )}
+      {items
+        .filter((item) => !isDedicatedTaskTool(item))
+        .map((item) =>
+          item.type === 'message' ? (
+            <MessageCard item={item} key={item.id} />
+          ) : item.type === 'tool' ? (
+            <ToolCard tool={item} key={item.id} />
+          ) : (
+            <BashCard item={item} key={item.id} />
+          ),
+        )}
     </div>
   );
 }

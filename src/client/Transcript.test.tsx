@@ -225,7 +225,7 @@ describe('Transcript tools', () => {
     expect(screen.getByLabelText('Options').textContent).toContain('"worktree": false');
   });
 
-  it('presents task creation with a title, ID, status, and description', () => {
+  it('projects task creation into the task panel instead of a tool card', () => {
     render(
       <Transcript
         items={[
@@ -242,43 +242,37 @@ describe('Transcript tools', () => {
       />,
     );
 
-    const article = screen.getByRole('article', { name: 'Task created Improve task activity' });
-    expect(article.classList.contains('task-call')).toBe(true);
-    expect(article.classList.contains('task-pending')).toBe(true);
-    expect(within(article).getByText('#42')).toBeDefined();
-    expect(within(article).getByText('Pending')).toBeDefined();
-    expect(
-      within(article).getByText('Show workflow progress without diagnostic noise.'),
-    ).toBeDefined();
-    expect(within(article).queryByText('Task #42 created successfully.')).toBeNull();
-    expect(within(article).queryByLabelText('Arguments')).toBeNull();
+    expect(screen.queryByRole('article', { name: /Task created/ })).toBeNull();
+    expect(screen.queryByText('Improve task activity')).toBeNull();
+    expect(screen.queryByLabelText('Arguments')).toBeNull();
   });
 
-  it('distinguishes an in-progress task update', () => {
+  it('updates the existing task without adding another tool card', () => {
     render(
       <Transcript
         items={[
           makeTool(
-            'TaskUpdate',
+            'TaskCreate',
             {
-              taskId: '42',
-              status: 'in_progress',
               subject: 'Improve task activity',
+              description: 'Show workflow progress without diagnostic noise.',
             },
+            textResult('Task #42 created successfully.'),
+          ),
+          makeTool(
+            'TaskUpdate',
+            { taskId: '42', status: 'in_progress' },
             textResult('Updated task #42 status'),
           ),
         ]}
       />,
     );
 
-    const article = screen.getByRole('article', { name: 'Task updated Improve task activity' });
-    expect(article.classList.contains('task-in_progress')).toBe(true);
-    expect(within(article).getByText('#42')).toBeDefined();
-    expect(within(article).getByText('In progress')).toBeDefined();
-    expect(within(article).queryByText('Updated task #42 status')).toBeNull();
+    expect(screen.queryByRole('article', { name: /Task (created|updated)/ })).toBeNull();
+    expect(screen.queryByText('Improve task activity')).toBeNull();
   });
 
-  it('gives task completion a distinct success treatment', () => {
+  it('does not render a completed task update as an ordinary result or options card', () => {
     render(
       <Transcript
         items={[
@@ -291,14 +285,12 @@ describe('Transcript tools', () => {
       />,
     );
 
-    const article = screen.getByRole('article', { name: 'Task completed #42' });
-    expect(article.classList.contains('task-completed')).toBe(true);
-    expect(within(article).getByText('Completed')).toBeDefined();
-    expect(within(article).queryByLabelText('Result')).toBeNull();
-    expect(within(article).queryByLabelText('Options')).toBeNull();
+    expect(screen.queryByRole('article', { name: /Task completed/ })).toBeNull();
+    expect(screen.queryByLabelText('Result')).toBeNull();
+    expect(screen.queryByLabelText('Options')).toBeNull();
   });
 
-  it('does not present a failed completion update as completed', () => {
+  it('keeps a failed task update visible for diagnosis', () => {
     render(
       <Transcript
         items={[
@@ -318,7 +310,7 @@ describe('Transcript tools', () => {
     expect(within(article).getByRole('alert').textContent).toBe('Task update was rejected');
   });
 
-  it('presents TaskList as readable tasks with status badges', () => {
+  it('consumes a recognized TaskList snapshot without a tool card', () => {
     render(
       <Transcript
         items={[
@@ -331,26 +323,20 @@ describe('Transcript tools', () => {
       />,
     );
 
-    const article = screen.getByRole('article', { name: 'Task list 2 tasks' });
-    expect(within(article).getByText('#41')).toBeDefined();
-    expect(within(article).getByText('Design task list')).toBeDefined();
-    expect(within(article).getByText('Pending')).toBeDefined();
-    expect(within(article).getByText('#42')).toBeDefined();
-    expect(within(article).getByText('Improve task activity')).toBeDefined();
-    expect(within(article).getByText('Completed')).toBeDefined();
-    expect(within(article).queryByLabelText('Result')).toBeNull();
-    expect(article.textContent).not.toContain('[completed]');
+    expect(screen.queryByRole('article', { name: /Task list/ })).toBeNull();
+    expect(screen.queryByText('Design task list')).toBeNull();
+    expect(screen.queryByLabelText('Result')).toBeNull();
   });
 
-  it('gives TaskList a human-friendly empty state', () => {
+  it('consumes an empty TaskList snapshot without a tool card', () => {
     render(<Transcript items={[makeTool('TaskList', {}, textResult('No tasks found.'))]} />);
 
-    const article = screen.getByRole('article', { name: 'Task list 0 tasks' });
-    expect(within(article).getByText('No tasks yet.')).toBeDefined();
-    expect(within(article).queryByText('No tasks found.')).toBeNull();
+    expect(screen.queryByRole('article', { name: /Task list/ })).toBeNull();
+    expect(screen.queryByText('No tasks yet.')).toBeNull();
+    expect(screen.queryByText('No tasks found.')).toBeNull();
   });
 
-  it('presents TaskGet as task details including multiline descriptions', () => {
+  it('consumes recognized TaskGet details without a tool card', () => {
     render(
       <Transcript
         items={[
@@ -365,13 +351,9 @@ describe('Transcript tools', () => {
       />,
     );
 
-    const article = screen.getByRole('article', { name: 'Task details Improve task activity' });
-    expect(article.classList.contains('task-in_progress')).toBe(true);
-    expect(within(article).getByText('#42')).toBeDefined();
-    expect(within(article).getByText('In progress')).toBeDefined();
-    expect(article.querySelector('.task-description')?.textContent).toBe('First line\nSecond line');
-    expect(within(article).queryByLabelText('Result')).toBeNull();
-    expect(article.textContent).not.toContain('Status: in_progress');
+    expect(screen.queryByRole('article', { name: /Task details/ })).toBeNull();
+    expect(screen.queryByText('Improve task activity')).toBeNull();
+    expect(screen.queryByLabelText('Result')).toBeNull();
   });
 
   it('retains the raw fallback for unrecognized task output', () => {
