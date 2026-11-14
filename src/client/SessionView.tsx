@@ -123,6 +123,17 @@ export function SessionView({
   const canPrompt =
     isLive &&
     (summary.status === 'idle' || summary.status === 'done' || summary.status === 'error');
+  const successfulEditRevision =
+    detail?.items
+      .flatMap((item) =>
+        item.type === 'tool' &&
+        item.name.toLowerCase() === 'edit' &&
+        item.status === 'completed' &&
+        !item.isError
+          ? [item.callId]
+          : [],
+      )
+      .join('\n') ?? '';
 
   const updatePrompt = (value: string) => {
     setPrompt(value);
@@ -329,7 +340,11 @@ export function SessionView({
           )}
         </section>
         {isLive && (showSideBySide || view === 'changes') && (
-          <WorkingTreeDiffView key={summary.id} session={summary} />
+          <WorkingTreeDiffView
+            key={summary.id}
+            session={summary}
+            refreshRevision={successfulEditRevision}
+          />
         )}
       </div>
     </main>

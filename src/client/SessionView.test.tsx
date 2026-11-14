@@ -3,7 +3,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { SessionDetail, SessionSummary } from '../shared/types';
+import type { SessionDetail, SessionSummary, ToolItem } from '../shared/types';
 import { SessionView } from './SessionView';
 
 const mocks = vi.hoisted(() => ({ prompt: vi.fn(), workingTreeDiff: vi.fn() }));
@@ -255,6 +255,119 @@ describe('SessionView working tree changes', () => {
     expect(screen.queryByRole('group', { name: 'Session content' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Back to sessions' })).toBeNull();
     expect(mocks.workingTreeDiff).toHaveBeenCalledWith(summary);
+  });
+
+  it('refreshes the diff when the live session is refreshed', async () => {
+    mocks.workingTreeDiff.mockClear();
+    mocks.workingTreeDiff
+      .mockResolvedValueOnce({
+        patch: '+const revision = 1;',
+        truncated: false,
+        source: 'latest-commit',
+      })
+      .mockResolvedValueOnce({
+        patch: '+const revision = 2;',
+        truncated: false,
+        source: 'latest-commit',
+      });
+    const summary = liveSession('idle');
+    const viewProps = props();
+    const { rerender } = render(
+      <SessionView summary={summary} detail={undefined} desktop {...viewProps} />,
+    );
+
+    expect(await screen.findByText('+const revision = 1;')).toBeTruthy();
+
+    rerender(
+      <SessionView
+        summary={{ ...summary, modified: '2026-01-01T00:01:00.000Z' }}
+        detail={undefined}
+        desktop
+        {...viewProps}
+      />,
+    );
+
+    expect(await screen.findByText('+const revision = 2;')).toBeTruthy();
+    expect(screen.queryByText('+const revision = 1;')).toBeNull();
+    expect(mocks.workingTreeDiff).toHaveBeenCalledTimes(2);
+  });
+
+  it('refreshes the diff when an edit succeeds, but not when one fails', async () => {
+    mocks.workingTreeDiff.mockClear();
+    mocks.workingTreeDiff
+      .mockResolvedValueOnce({
+        patch: '+const revision = 1;',
+        truncated: false,
+        source: 'working-tree',
+      })
+      .mockResolvedValueOnce({
+        patch: '+const revision = 2;',
+        truncated: false,
+        source: 'working-tree',
+      });
+    const summary = liveSession('working');
+    const firstEdit: ToolItem = {
+      id: 'edit-1',
+      type: 'tool',
+      callId: 'call-1',
+      name: 'edit',
+      arguments: { path: 'first.ts' },
+      timestamp: 1,
+      status: 'running',
+    };
+    const secondEdit: ToolItem = {
+      ...firstEdit,
+      id: 'edit-2',
+      callId: 'call-2',
+      arguments: { path: 'second.ts' },
+    };
+    const detail: SessionDetail = {
+      summary,
+      items: [firstEdit, secondEdit],
+      stats: {
+        usage: {
+          input: 0,
+          output: 0,
+          cacheRead: 0,
+          cacheWrite: 0,
+          reasoning: 0,
+          totalTokens: 0,
+          cost: 0,
+        },
+      },
+    };
+    const viewProps = props();
+    const { rerender } = render(
+      <SessionView summary={summary} detail={detail} desktop {...viewProps} />,
+    );
+
+    expect(await screen.findByText('+const revision = 1;')).toBeTruthy();
+
+    const failedSecondEdit: ToolItem = { ...secondEdit, status: 'error', isError: true };
+    rerender(
+      <SessionView
+        summary={summary}
+        detail={{ ...detail, items: [firstEdit, failedSecondEdit] }}
+        desktop
+        {...viewProps}
+      />,
+    );
+    expect(mocks.workingTreeDiff).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <SessionView
+        summary={summary}
+        detail={{
+          ...detail,
+          items: [{ ...firstEdit, status: 'completed' }, failedSecondEdit],
+        }}
+        desktop
+        {...viewProps}
+      />,
+    );
+
+    expect(await screen.findByText('+const revision = 2;')).toBeTruthy();
+    expect(mocks.workingTreeDiff).toHaveBeenCalledTimes(2);
   });
 
   it('toggles between the transcript and the current Git diff', async () => {

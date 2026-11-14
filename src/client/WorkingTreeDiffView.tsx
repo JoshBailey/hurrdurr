@@ -20,7 +20,13 @@ function summarize(patch: string) {
   return { files, additions, deletions };
 }
 
-export function WorkingTreeDiffView({ session }: { session: SessionSummary }) {
+export function WorkingTreeDiffView({
+  session,
+  refreshRevision,
+}: {
+  session: SessionSummary;
+  refreshRevision: string;
+}) {
   const [diff, setDiff] = useState<WorkingTreeDiff | undefined>(undefined);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | undefined>(undefined);
@@ -47,7 +53,7 @@ export function WorkingTreeDiffView({ session }: { session: SessionSummary }) {
     return () => {
       requestId.current += 1;
     };
-  }, [load]);
+  }, [load, refreshRevision, session]);
 
   const stats = diff ? summarize(diff.patch) : undefined;
   const latestCommit = diff?.source === 'latest-commit';
