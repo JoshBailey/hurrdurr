@@ -454,6 +454,16 @@ summary:focus-visible,
   min-height: 44px;
   font-size: 12px;
 }
+.mobile-session-content,
+.mobile-transcript-panel {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.mobile-transcript-panel[hidden] {
+  display: none;
+}
 .conversation-container {
   position: relative;
   flex: 1;
@@ -1399,6 +1409,109 @@ summary:focus-visible,
   }
   .key-grid {
     grid-template-columns: repeat(10, 1fr);
+  }
+}
+
+@media (min-width: 1200px) {
+  .desktop-workspace {
+    display: grid;
+    grid-template-columns: 300px minmax(0, 1fr);
+    height: 100dvh;
+    overflow: hidden;
+  }
+  .desktop-workspace .session-sidebar {
+    display: flex;
+    flex-direction: column;
+    width: auto;
+    height: 100dvh;
+    min-height: 0;
+    margin: 0;
+    padding: 20px 12px 12px;
+    border-right: 1px solid var(--border);
+    background: #12181c;
+  }
+  .session-sidebar .home-header {
+    flex: none;
+    margin-bottom: 16px;
+    padding: 0 4px;
+  }
+  .session-sidebar .home-header h1 {
+    font-size: 30px;
+  }
+  .session-sidebar .home-controls {
+    position: static;
+    flex: none;
+    padding: 4px 4px 12px;
+    background: transparent;
+  }
+  .session-sidebar .session-list {
+    flex: 1;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 2px 4px 20px;
+  }
+  .session-sidebar .session-card.selected {
+    border-color: var(--accent);
+    box-shadow: inset 3px 0 var(--accent);
+  }
+  .session-sidebar .session-open {
+    padding: 14px;
+  }
+  .session-sidebar .resume-button {
+    margin: 0 14px 14px;
+    width: calc(100% - 28px);
+  }
+  .desktop-session-view {
+    max-width: none;
+    min-width: 0;
+  }
+  .desktop-session-view .session-header {
+    border-right: 0;
+    border-left: 0;
+  }
+  .desktop-session-content {
+    display: grid;
+    flex: 1;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    min-width: 0;
+    min-height: 0;
+  }
+  .desktop-transcript-panel {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+  }
+  .desktop-transcript-panel .transcript,
+  .desktop-transcript-panel .composer {
+    width: 100%;
+  }
+  .desktop-transcript-panel .message.user {
+    margin-left: min(12%, 80px);
+  }
+  .desktop-session-content > .working-tree-view {
+    min-width: 0;
+    border-left: 1px solid var(--border);
+  }
+  .desktop-empty-state {
+    display: grid;
+    min-width: 0;
+    place-items: center;
+    padding: 32px;
+    text-align: center;
+  }
+  .desktop-empty-state h1 {
+    margin: 0 0 10px;
+    font-size: 24px;
+  }
+  .desktop-empty-state p {
+    max-width: 360px;
+    margin: 0;
+    color: var(--muted);
+    line-height: 1.6;
   }
 }
 

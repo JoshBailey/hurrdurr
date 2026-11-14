@@ -13,18 +13,25 @@ function shortCwd(cwd: string, projectsRoot: string): string {
 
 function SessionCard({
   session,
+  selected,
   onOpen,
   onResume,
   projectsRoot,
 }: {
   session: SessionSummary;
+  selected: boolean;
   onOpen: () => void;
   onResume?: () => void;
   projectsRoot: string;
 }) {
   return (
-    <article className="session-card">
-      <button className="session-open" type="button" onClick={onOpen}>
+    <article className={`session-card${selected ? ' selected' : ''}`}>
+      <button
+        className="session-open"
+        type="button"
+        onClick={onOpen}
+        aria-current={selected ? 'page' : undefined}
+      >
         <span className="session-card-top">
           <strong>{session.name}</strong>
           {session.status && <StatusBadge status={session.status} />}
@@ -50,17 +57,22 @@ function SessionCard({
 export function SessionHome({
   data,
   busy,
+  desktop = false,
+  selectedSessionId,
   onNew,
   onOpen,
   onResume,
 }: {
   data: BootstrapData;
   busy: boolean;
+  desktop?: boolean;
+  selectedSessionId?: string;
   onNew: () => void;
   onOpen: (session: SessionSummary) => void;
   onResume: (path: string) => void;
 }) {
   const [tab, setTab] = useState<'live' | 'history'>('live');
+  const Shell = desktop ? 'aside' : 'main';
   const [query, setQuery] = useState('');
   const sessions = tab === 'live' ? data.liveSessions : data.historicalSessions;
   const filtered = useMemo(() => {
@@ -74,7 +86,10 @@ export function SessionHome({
   }, [query, sessions]);
 
   return (
-    <main className="home-shell">
+    <Shell
+      className={`home-shell${desktop ? ' session-sidebar' : ''}`}
+      aria-label={desktop ? 'Sessions' : undefined}
+    >
       <header className="home-header">
         <div>
           <span className="eyebrow">PRIVATE TAILNET</span>
@@ -115,6 +130,7 @@ export function SessionHome({
           <SessionCard
             key={session.id}
             session={session}
+            selected={session.id === selectedSessionId}
             onOpen={() => onOpen(session)}
             onResume={tab === 'history' && session.path ? () => onResume(session.path!) : undefined}
             projectsRoot={data.projectsRoot}
@@ -130,6 +146,6 @@ export function SessionHome({
           </p>
         )}
       </section>
-    </main>
+    </Shell>
   );
 }

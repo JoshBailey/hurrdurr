@@ -1,8 +1,8 @@
-# Herdr Mobile
+# Herdr
 
-An Android-first PWA for viewing and controlling **Pi sessions in Herdr Core**
-over a private Tailscale network. It provides structured transcripts rather than
-mirroring the whole terminal.
+A responsive mobile and desktop PWA for viewing and controlling **Pi sessions in
+Herdr Core** over a private Tailscale network. It provides structured transcripts
+rather than mirroring the whole terminal.
 
 ## Capabilities
 
@@ -17,11 +17,20 @@ mirroring the whole terminal.
   session ID that maps to structured history as soon as Pi persists it.
 - Resume any historical Pi JSONL session in a new Herdr Core terminal.
 - Stop the current turn without closing Pi, or close a live terminal after confirmation.
+- Review the conversation and working-tree diff side by side on desktop, with a
+  persistent session sidebar and per-session drafts while switching sessions.
 - Install as a PWA over Tailscale Serve HTTPS.
 
-## Mobile screenshots
+## Screenshots
 
-All screenshots use a synthetic demo session and are captured at 390×844.
+All screenshots use a synthetic demo session. The desktop screenshot is captured
+at 1440×900 and mobile screenshots at 390×844.
+
+### Desktop
+
+![Desktop session workspace with a persistent session sidebar, conversation, and working-tree diff](docs/screenshots/desktop-workspace.png)
+
+### Mobile
 
 | Session launcher                                                                                                  | Rich conversation                                                                                      |
 | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
@@ -127,8 +136,9 @@ tailscale serve status
 If the host requires root for Serve configuration, run the same command with
 `sudo`. Do **not** enable Funnel.
 
-Then open **https://your-machine.your-tailnet.ts.net/** on the Android phone and
-use Chrome's **Add to Home screen / Install app** action.
+Then open **https://your-machine.your-tailnet.ts.net/** in a browser on your
+tailnet device. On Android, use Chrome's **Add to Home screen / Install app**
+action; desktop browsers can also install the PWA.
 
 Operate the service:
 
@@ -160,7 +170,7 @@ backend, run `tailscale serve reset` (with `sudo` if required).
   guards.
 - `src/server/git-diff.ts`: bounded, shell-free Git working-tree diffs.
 - `src/server/app.ts`: same-origin REST/SSE API and production static hosting.
-- `src/client/`: React mobile UI and rich transcript rendering.
+- `src/client/`: Responsive React UI and rich transcript rendering.
 - `scripts/install-service.ts`: portable systemd unit generator.
 - `docs/feasibility.md`: verified Herdr Core/Pi contracts and control mapping.
 

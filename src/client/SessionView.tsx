@@ -88,6 +88,9 @@ export function SessionView({
   summary,
   detail,
   busy,
+  desktop = false,
+  initialDraft = '',
+  onDraftChange,
   onBack,
   onRefresh,
   onChanged,
@@ -98,6 +101,9 @@ export function SessionView({
   summary: SessionSummary;
   detail?: SessionDetail;
   busy: boolean;
+  desktop?: boolean;
+  initialDraft?: string;
+  onDraftChange?: (draft: string) => void;
   onBack: () => void;
   onRefresh: () => Promise<void>;
   onChanged: () => Promise<void>;
@@ -105,27 +111,33 @@ export function SessionView({
   onResume: (path: string) => void;
   onError: (error: unknown) => void;
 }) {
-  const [prompt, setPrompt] = useState('');
+  const [prompt, setPrompt] = useState(initialDraft);
   const [actionBusy, setActionBusy] = useState(false);
   const [view, setView] = useState<'transcript' | 'changes'>('transcript');
   const [showScrollToLatest, setShowScrollToLatest] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const stickToBottom = useRef(true);
   const isLive = summary.kind === 'live';
+  const showSideBySide = desktop && isLive;
   const canPrompt =
     isLive &&
     (summary.status === 'idle' || summary.status === 'done' || summary.status === 'error');
 
+  const updatePrompt = (value: string) => {
+    setPrompt(value);
+    onDraftChange?.(value);
+  };
+
   useEffect(() => {
     const element = scrollRef.current;
-    if (!element || view === 'changes') return;
+    if (!element || (!showSideBySide && view === 'changes')) return;
     if (stickToBottom.current) {
       element.scrollTop = element.scrollHeight;
       setShowScrollToLatest(false);
     } else {
       setShowScrollToLatest(element.scrollHeight - element.scrollTop - element.clientHeight >= 100);
     }
-  }, [detail, view]);
+  }, [detail, showSideBySide, view]);
 
   const scrollToLatest = () => {
     const element = scrollRef.current;
@@ -152,7 +164,7 @@ export function SessionView({
   const send = async () => {
     const text = prompt.trim();
     if (!text || !canPrompt || actionBusy) return;
-    setPrompt('');
+    updatePrompt('');
     await run(() => api.prompt(summary, text));
   };
   const close = async () => {
@@ -162,16 +174,18 @@ export function SessionView({
   };
 
   return (
-    <main className="session-view">
+    <main className={`session-view${desktop ? ' desktop-session-view' : ''}`}>
       <header className="session-header">
-        <button
-          className="icon-button"
-          type="button"
-          onClick={onBack}
-          aria-label="Back to sessions"
-        >
-          ←
-        </button>
+        {!desktop && (
+          <button
+            className="icon-button"
+            type="button"
+            onClick={onBack}
+            aria-label="Back to sessions"
+          >
+            ←
+          </button>
+        )}
         <button className="session-title" type="button" onClick={() => void onRefresh()}>
           <strong>{summary.name}</strong>
           <span>
@@ -214,7 +228,7 @@ export function SessionView({
         )}
       </header>
       <Stats detail={detail} />
-      {isLive && (
+      {isLive && !desktop && (
         <div className="segmented session-view-switch" role="group" aria-label="Session content">
           <button
             type="button"
@@ -234,75 +248,86 @@ export function SessionView({
           </button>
         </div>
       )}
-      <div className="conversation-container" hidden={view === 'changes'}>
-        {detail && isLive && view === 'transcript' && detail.approval ? (
-          <ApprovalPanel
-            detail={detail}
-            session={summary}
-            busy={actionBusy}
-            onKeys={(keys) => void run(() => api.keys(summary, keys))}
-          />
-        ) : (
-          <>
-            <div
-              className="conversation-scroll"
-              ref={scrollRef}
-              role="region"
-              aria-label="Session transcript"
-              tabIndex={0}
-              onScroll={(event) => {
-                const element = event.currentTarget;
-                const isAtBottom =
-                  element.scrollHeight - element.scrollTop - element.clientHeight < 100;
-                stickToBottom.current = isAtBottom;
-                setShowScrollToLatest(!isAtBottom);
-              }}
-            >
-              {!detail ? (
-                <p className="empty-state">Loading transcript…</p>
-              ) : (
-                <Transcript items={detail.items} />
-              )}
-            </div>
-            {showScrollToLatest && (
-              <button
-                className="scroll-latest-button"
-                type="button"
-                onClick={scrollToLatest}
-                aria-label="Scroll to latest messages"
-              >
-                <span aria-hidden="true">↓</span> Latest
-              </button>
+      <div className={showSideBySide ? 'desktop-session-content' : 'mobile-session-content'}>
+        <section
+          className={showSideBySide ? 'desktop-transcript-panel' : 'mobile-transcript-panel'}
+          aria-label={showSideBySide ? 'Conversation' : undefined}
+          hidden={!showSideBySide && view === 'changes'}
+        >
+          <div className="conversation-container">
+            {detail && isLive && (showSideBySide || view === 'transcript') && detail.approval ? (
+              <ApprovalPanel
+                detail={detail}
+                session={summary}
+                busy={actionBusy}
+                onKeys={(keys) => void run(() => api.keys(summary, keys))}
+              />
+            ) : (
+              <>
+                <div
+                  className="conversation-scroll"
+                  ref={scrollRef}
+                  role="region"
+                  aria-label="Session transcript"
+                  tabIndex={0}
+                  onScroll={(event) => {
+                    const element = event.currentTarget;
+                    const isAtBottom =
+                      element.scrollHeight - element.scrollTop - element.clientHeight < 100;
+                    stickToBottom.current = isAtBottom;
+                    setShowScrollToLatest(!isAtBottom);
+                  }}
+                >
+                  {!detail ? (
+                    <p className="empty-state">Loading transcript…</p>
+                  ) : (
+                    <Transcript items={detail.items} />
+                  )}
+                </div>
+                {showScrollToLatest && (
+                  <button
+                    className="scroll-latest-button"
+                    type="button"
+                    onClick={scrollToLatest}
+                    aria-label="Scroll to latest messages"
+                  >
+                    <span aria-hidden="true">↓</span> Latest
+                  </button>
+                )}
+              </>
             )}
-          </>
+          </div>
+          {isLive && (
+            <div className="composer-wrap">
+              <div className="composer">
+                <textarea
+                  value={prompt}
+                  onChange={(event) => updatePrompt(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' && !event.shiftKey) {
+                      if (event.nativeEvent.isComposing) return;
+                      event.preventDefault();
+                      if (canPrompt && !actionBusy) void send();
+                    }
+                  }}
+                  placeholder={canPrompt ? 'Message Pi…' : 'Draft next message…'}
+                  aria-label="Message Pi"
+                  rows={1}
+                  disabled={actionBusy}
+                />
+                <SubmitButton
+                  status={summary.status ?? 'unknown'}
+                  disabled={!prompt.trim() || !canPrompt || actionBusy}
+                  onSubmit={() => void send()}
+                />
+              </div>
+            </div>
+          )}
+        </section>
+        {isLive && (showSideBySide || view === 'changes') && (
+          <WorkingTreeDiffView key={summary.id} session={summary} />
         )}
       </div>
-      {isLive && view === 'changes' && <WorkingTreeDiffView key={summary.id} session={summary} />}
-      {isLive && view === 'transcript' && (
-        <div className="composer-wrap">
-          <div className="composer">
-            <textarea
-              value={prompt}
-              onChange={(event) => setPrompt(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter' && !event.shiftKey) {
-                  event.preventDefault();
-                  void send();
-                }
-              }}
-              placeholder={canPrompt ? 'Message Pi…' : 'Draft next message…'}
-              aria-label="Message Pi"
-              rows={1}
-              disabled={actionBusy}
-            />
-            <SubmitButton
-              status={summary.status ?? 'unknown'}
-              disabled={!prompt.trim() || !canPrompt || actionBusy}
-              onSubmit={() => void send()}
-            />
-          </div>
-        </div>
-      )}
     </main>
   );
 }

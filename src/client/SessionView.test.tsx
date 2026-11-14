@@ -180,6 +180,26 @@ describe('SessionView transcript scrolling', () => {
 });
 
 describe('SessionView working tree changes', () => {
+  it('shows the transcript, composer, and diff together on desktop', async () => {
+    mocks.workingTreeDiff.mockClear();
+    mocks.workingTreeDiff.mockResolvedValue({
+      patch: '',
+      truncated: false,
+      source: 'working-tree',
+    });
+    const summary = liveSession('idle');
+
+    render(<SessionView summary={summary} detail={undefined} desktop {...props()} />);
+
+    expect(screen.getByRole('region', { name: 'Conversation' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Session transcript' })).toBeTruthy();
+    expect(await screen.findByRole('region', { name: 'Working tree changes' })).toBeTruthy();
+    expect(screen.getByRole('textbox', { name: 'Message Pi' })).toBeTruthy();
+    expect(screen.queryByRole('group', { name: 'Session content' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Back to sessions' })).toBeNull();
+    expect(mocks.workingTreeDiff).toHaveBeenCalledWith(summary);
+  });
+
   it('toggles between the transcript and the current Git diff', async () => {
     mocks.workingTreeDiff.mockClear();
     mocks.workingTreeDiff.mockResolvedValue({
@@ -228,7 +248,7 @@ describe('SessionView working tree changes', () => {
     expect(screen.queryByLabelText('Latest commit diff')).toBeNull();
   });
 
-  it('does not offer a diff view for historical sessions', () => {
+  it('does not offer a diff view for historical sessions on mobile or desktop', () => {
     mocks.workingTreeDiff.mockClear();
     const summary: SessionSummary = {
       ...liveSession('idle'),
@@ -236,11 +256,18 @@ describe('SessionView working tree changes', () => {
       kind: 'history',
       paneId: undefined,
     };
-    render(<SessionView summary={summary} detail={undefined} {...props()} />);
+    const viewProps = props();
+    const { rerender } = render(
+      <SessionView summary={summary} detail={undefined} {...viewProps} />,
+    );
 
     expect(screen.queryByRole('button', { name: 'Changes' })).toBeNull();
     expect(screen.queryByRole('group', { name: 'Session content' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Resume' })).toBeTruthy();
+
+    rerender(<SessionView summary={summary} detail={undefined} desktop {...viewProps} />);
+    expect(screen.getByRole('region', { name: 'Session transcript' })).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'Working tree changes' })).toBeNull();
     expect(mocks.workingTreeDiff).not.toHaveBeenCalled();
   });
 });
@@ -281,6 +308,31 @@ describe('SessionView terminal fallback', () => {
 });
 
 describe('SessionView composer', () => {
+  it('submits with Enter when prompting is allowed', async () => {
+    mocks.prompt.mockClear();
+    mocks.prompt.mockResolvedValue(undefined);
+    const summary = liveSession('idle');
+    render(<SessionView summary={summary} detail={undefined} {...props()} />);
+    const input = screen.getByRole('textbox', { name: 'Message Pi' });
+
+    fireEvent.change(input, { target: { value: 'Keyboard prompt' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+
+    await waitFor(() => expect(mocks.prompt).toHaveBeenCalledWith(summary, 'Keyboard prompt'));
+  });
+
+  it('prevents Enter from sending or adding a newline while drafting', () => {
+    mocks.prompt.mockClear();
+    render(<SessionView summary={liveSession('working')} detail={undefined} {...props()} />);
+    const input = screen.getByRole('textbox', { name: 'Message Pi' }) as HTMLTextAreaElement;
+    fireEvent.change(input, { target: { value: 'Draft only' } });
+
+    expect(fireEvent.keyDown(input, { key: 'Enter' })).toBe(false);
+    expect(input.value).toBe('Draft only');
+    expect(mocks.prompt).not.toHaveBeenCalled();
+    expect(fireEvent.keyDown(input, { key: 'Enter', shiftKey: true })).toBe(true);
+  });
+
   it('allows another prompt after an error', async () => {
     mocks.prompt.mockClear();
     mocks.prompt.mockResolvedValue(undefined);

@@ -10,6 +10,7 @@ import { api, subscribe } from './api';
 import { NewSessionDialog } from './NewSessionDialog';
 import { SessionHome } from './SessionHome';
 import { SessionView } from './SessionView';
+import { useMediaQuery } from './useMediaQuery';
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : 'Something went wrong.';
@@ -33,6 +34,7 @@ function findSession(data: BootstrapData, sessionId: string): SessionSummary | u
 }
 
 export default function App() {
+  const desktop = useMediaQuery('(min-width: 1200px)');
   const [data, setData] = useState<BootstrapData | undefined>(undefined);
   const [selected, setSelected] = useState<SessionSummary | undefined>(undefined);
   const [detail, setDetail] = useState<SessionDetail | undefined>(undefined);
@@ -41,6 +43,7 @@ export default function App() {
   const [newOpen, setNewOpen] = useState(false);
   const [error, setError] = useState<string | undefined>(undefined);
   const selectedRef = useRef<SessionSummary | undefined>(undefined);
+  const draftsRef = useRef(new Map<string, string>());
 
   const openSession = useCallback(async (session: SessionSummary, navigate = true) => {
     if (navigate) updateLocationSession(session.id);
@@ -152,6 +155,11 @@ export default function App() {
     void refreshBootstrap().catch((cause) => setError(errorMessage(cause)));
   };
 
+  const updateDraft = useCallback((sessionId: string, draft: string) => {
+    if (draft) draftsRef.current.set(sessionId, draft);
+    else draftsRef.current.delete(sessionId);
+  }, []);
+
   const create = async (input: CreateSessionInput) => {
     setBusy(true);
     setError(undefined);
@@ -185,21 +193,48 @@ export default function App() {
     }
   };
 
+  const sessionView = selected ? (
+    <SessionView
+      key={selected.id}
+      summary={selected}
+      detail={detail}
+      busy={busy}
+      desktop={desktop}
+      initialDraft={draftsRef.current.get(selected.id) ?? ''}
+      onDraftChange={(draft) => updateDraft(selected.id, draft)}
+      onBack={back}
+      onRefresh={refreshAll}
+      onChanged={refreshAll}
+      onClosed={back}
+      onResume={resume}
+      onError={(cause) => setError(errorMessage(cause))}
+    />
+  ) : undefined;
+
   return (
     <>
-      {selected ? (
-        <SessionView
-          key={selected.path ?? selected.paneId}
-          summary={selected}
-          detail={detail}
-          busy={busy}
-          onBack={back}
-          onRefresh={refreshAll}
-          onChanged={refreshAll}
-          onClosed={back}
-          onResume={resume}
-          onError={(cause) => setError(errorMessage(cause))}
-        />
+      {data && desktop ? (
+        <div className="desktop-workspace">
+          <SessionHome
+            data={data}
+            busy={busy}
+            desktop
+            selectedSessionId={selected?.id}
+            onNew={() => setNewOpen(true)}
+            onOpen={openSession}
+            onResume={resume}
+          />
+          {sessionView ?? (
+            <main className="desktop-empty-state">
+              <div>
+                <h1>Select a session</h1>
+                <p>Choose a live or historical session to view its conversation.</p>
+              </div>
+            </main>
+          )}
+        </div>
+      ) : sessionView ? (
+        sessionView
       ) : data ? (
         <SessionHome
           data={data}

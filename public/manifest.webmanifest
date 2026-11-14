@@ -1,12 +1,11 @@
 {
-  "name": "Herdr Mobile",
+  "name": "Herdr",
   "short_name": "Herdr",
-  "description": "Private mobile access to Pi sessions in Herdr",
+  "description": "Private access to Pi sessions in Herdr",
   "id": "/",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "orientation": "portrait",
   "theme_color": "#101418",
   "background_color": "#101418",
   "icons": [

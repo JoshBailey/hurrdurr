@@ -1,11 +1,11 @@
 # AGENTS.md
 
-Guidance for AI coding agents working on Herdr Mobile.
+Guidance for AI coding agents working on Herdr.
 
 ## Purpose
 
-Herdr Mobile is an Android-first PWA for viewing and controlling **Pi sessions
-running in Herdr Core** on this machine. It provides structured transcripts and
+Herdr is a responsive mobile and desktop PWA for viewing and controlling **Pi
+sessions running in Herdr Core** on this machine. It provides structured transcripts and
 controls over a private Tailscale network; it is not a generic terminal mirror,
 a public hosted service, or a multi-agent interface.
 
@@ -52,7 +52,7 @@ The MVP intentionally trusts every device on the tailnet.
 - `src/server/app.ts` — REST/SSE API, origin checks, security headers, and
   static production hosting.
 - `src/shared/types.ts` — API and transcript contracts shared with the UI.
-- `src/client/` — React mobile screens and rich transcript rendering.
+- `src/client/` — Responsive React screens and rich transcript rendering.
 - `public/sw.js` — application-shell caching only.
 - `test/fixtures/fake-herdr.mjs` — isolated Herdr Core test double.
 
@@ -66,8 +66,8 @@ API/transcript responses in the service worker.
 - Use small functions and meaningful names; document non-obvious integration
   assumptions.
 - Keep server and client contracts in `src/shared/types.ts` synchronized.
-- Use functional React components and preserve mobile accessibility: labeled
-  controls, adequate touch targets, keyboard behavior, and no horizontal
+- Use functional React components and preserve mobile and desktop accessibility:
+  labeled controls, adequate touch targets, keyboard behavior, and no horizontal
   overflow.
 - Do not enable raw HTML in Markdown. Preserve safe-link and content-sanitizing
   behavior.
@@ -108,8 +108,8 @@ Use the fake Herdr fixture for API mutations. When changing Core integration,
 perform a narrowly scoped real smoke test only with test-owned terminals and
 verify cleanup with `herdr-core ls --json`.
 
-For UI changes, also check a mobile viewport (390×844), transcript overflow,
-composer placement, dialogs, and browser errors. For PWA changes, verify the
+For UI changes, also check mobile (390×844) and desktop (1280×720 and 1440×900)
+viewports, transcript overflow, composer placement, dialogs, and browser errors. For PWA changes, verify the
 manifest, service-worker registration, and that no `/api/` URL enters Cache
 Storage.
 

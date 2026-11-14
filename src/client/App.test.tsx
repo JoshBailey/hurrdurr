@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { BootstrapData, SessionDetail, SessionSummary } from '../shared/types';
@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   bootstrap: vi.fn(),
   liveDetail: vi.fn(),
   historyDetail: vi.fn(),
+  workingTreeDiff: vi.fn(),
   subscribe: vi.fn(),
 }));
 
@@ -18,6 +19,7 @@ vi.mock('./api', () => ({
     bootstrap: mocks.bootstrap,
     liveDetail: mocks.liveDetail,
     historyDetail: mocks.historyDetail,
+    workingTreeDiff: mocks.workingTreeDiff,
   },
   subscribe: mocks.subscribe,
 }));
@@ -60,17 +62,96 @@ const sessionDetail: SessionDetail = {
   },
 };
 
+function setDesktop(desktop: boolean): void {
+  Object.defineProperty(window, 'matchMedia', {
+    configurable: true,
+    value: vi.fn().mockImplementation((query: string) => ({
+      matches: desktop,
+      media: query,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    })),
+  });
+}
+
 beforeEach(() => {
   window.history.replaceState({}, '', '/');
+  setDesktop(false);
   mocks.bootstrap.mockResolvedValue(bootstrapData);
   mocks.liveDetail.mockResolvedValue(sessionDetail);
   mocks.historyDetail.mockResolvedValue(sessionDetail);
+  mocks.workingTreeDiff.mockResolvedValue({
+    patch: '',
+    truncated: false,
+    source: 'working-tree',
+  });
   mocks.subscribe.mockReturnValue(vi.fn());
 });
 
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+});
+
+describe('App desktop workspace', () => {
+  it('restores a deep-linked session beside the sidebar and working tree diff', async () => {
+    setDesktop(true);
+    window.history.replaceState({}, '', '/?session=live%3At99');
+
+    render(<App />);
+
+    expect(await screen.findByRole('region', { name: 'Session transcript' })).toBeTruthy();
+    const sidebar = screen.getByRole('complementary', { name: 'Sessions' });
+    expect(within(sidebar).getByText('Refresh test')).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Working tree changes' })).toBeTruthy();
+    expect(screen.getByRole('textbox', { name: 'Message Pi' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Back to sessions' })).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Session content' })).toBeNull();
+    expect(mocks.workingTreeDiff).toHaveBeenCalledWith(liveSession);
+  });
+
+  it('shows an empty detail pane until a session is selected', async () => {
+    setDesktop(true);
+    render(<App />);
+
+    expect(await screen.findByRole('heading', { name: 'Select a session' })).toBeTruthy();
+    expect(screen.getByRole('complementary', { name: 'Sessions' })).toBeTruthy();
+    expect(mocks.liveDetail).not.toHaveBeenCalled();
+    expect(mocks.workingTreeDiff).not.toHaveBeenCalled();
+  });
+
+  it('restores in-memory drafts when switching between sessions', async () => {
+    const otherSession: SessionSummary = {
+      ...liveSession,
+      id: 'live:t100',
+      paneId: 't100',
+      path: '/tmp/other-session.jsonl',
+      name: 'Other session',
+    };
+    mocks.bootstrap.mockResolvedValue({
+      ...bootstrapData,
+      liveSessions: [liveSession, otherSession],
+    });
+    setDesktop(true);
+    render(<App />);
+    const sidebar = await screen.findByRole('complementary', { name: 'Sessions' });
+
+    fireEvent.click(within(sidebar).getByText('Refresh test'));
+    const input = (await screen.findByRole('textbox', {
+      name: 'Message Pi',
+    })) as HTMLTextAreaElement;
+    fireEvent.change(input, { target: { value: 'Preserve this draft' } });
+
+    fireEvent.click(within(sidebar).getByText('Other session'));
+    expect((screen.getByRole('textbox', { name: 'Message Pi' }) as HTMLTextAreaElement).value).toBe(
+      '',
+    );
+
+    fireEvent.click(within(sidebar).getByText('Refresh test'));
+    expect((screen.getByRole('textbox', { name: 'Message Pi' }) as HTMLTextAreaElement).value).toBe(
+      'Preserve this draft',
+    );
+  });
 });
 
 describe('App session location', () => {
