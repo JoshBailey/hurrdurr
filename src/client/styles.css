@@ -536,6 +536,33 @@ summary:focus-visible,
   border-radius: 16px 16px 4px 16px;
   padding: 10px 13px;
 }
+.message-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 9px;
+  padding: 0;
+  list-style: none;
+}
+.message-attachment {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  min-width: 0;
+  padding: 4px 8px;
+  border: 1px solid #347563;
+  border-radius: 999px;
+  background: #102e27;
+  color: #c8f3e1;
+  font-size: 11px;
+  line-height: 1.35;
+}
+.message-attachment > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .skill-invocation {
   display: inline-flex;
   align-items: center;

@@ -4,6 +4,46 @@ import { Markdown } from './Markdown';
 const SKILL_COMPONENT =
   /<skill\b(?=[^>]*\bname\s*=\s*["']([^"']+)["'])[^>]*>[\s\S]*?<\/skill\s*>/gi;
 const FENCED_CODE = /(```[\s\S]*?```|~~~[\s\S]*?~~~)/g;
+const ATTACHED_FILES = /(<attached_files>[\s\S]*?<\/attached_files>)/gi;
+
+function attachmentPaths(block: string): string[] {
+  if (!block.startsWith('<attached_files>')) return [];
+  return (block.match(/^- .+$/gm) ?? []).map((line) => line.slice(2));
+}
+
+function AttachmentSummary({ block }: { block: string }) {
+  const paths = attachmentPaths(block);
+  return (
+    <ul className="message-attachments" aria-label="Attached files">
+      {paths.map((path) => {
+        const name = path.split(/[\\/]/).at(-1) ?? path;
+        return (
+          <li
+            className="message-attachment"
+            key={path}
+            title={path}
+            aria-label={`Attachment: ${name}`}
+          >
+            <span aria-hidden="true">📎</span>
+            <span>{name}</span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+function TextWithAttachments({ text }: { text: string }) {
+  return text
+    .split(ATTACHED_FILES)
+    .map((part, index) =>
+      attachmentPaths(part).length > 0 ? (
+        <AttachmentSummary block={part} key={index} />
+      ) : (
+        <TextWithSkills text={part} key={index} />
+      ),
+    );
+}
 
 function TextWithSkills({ text }: { text: string }) {
   return text.split(SKILL_COMPONENT).map((part, index) => {
@@ -39,7 +79,7 @@ export function UserContent({ content }: { content: DisplayContent[] }) {
                 segmentIndex % 2 === 1 ? (
                   <Markdown key={segmentIndex} text={segment} />
                 ) : (
-                  <TextWithSkills key={segmentIndex} text={segment} />
+                  <TextWithAttachments key={segmentIndex} text={segment} />
                 ),
               )}
           </div>
