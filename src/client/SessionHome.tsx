@@ -91,9 +91,12 @@ export function SessionHome({
       aria-label={desktop ? 'Sessions' : undefined}
     >
       <header className="home-header">
-        <div>
-          <span className="eyebrow">PRIVATE TAILNET</span>
-          <h1>Hurrdurr</h1>
+        <div className="brand-lockup">
+          <img className="brand-avatar" src="/icons/derp-ram.webp" alt="" />
+          <div>
+            <span className="eyebrow">PRIVATE TAILNET</span>
+            <h1>hurrdurr</h1>
+          </div>
         </div>
         <button className="primary-button" type="button" onClick={onNew} disabled={busy}>
           + New

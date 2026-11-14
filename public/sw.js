@@ -1,10 +1,11 @@
 /// <reference lib="webworker" />
 
-const CACHE = 'hurrdurr-shell-v1';
+const CACHE = 'hurrdurr-shell-v2';
 const CORE = [
   '/',
   '/index.html',
   '/manifest.webmanifest',
+  '/icons/derp-ram.webp',
   '/icons/icon-192.png',
   '/icons/icon-512.png',
   '/icons/icon-maskable-512.png',

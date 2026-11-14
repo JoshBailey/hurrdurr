@@ -245,8 +245,8 @@ export default function App() {
         />
       ) : (
         <main className="loading-screen">
-          <div className="brand-mark">H</div>
-          <h1>Hurrdurr</h1>
+          <img className="brand-mark" src="/icons/derp-ram.webp" alt="" />
+          <h1>hurrdurr</h1>
           <p>
             {initializing ? 'Connecting to your private workspace…' : 'Could not load sessions.'}
           </p>
