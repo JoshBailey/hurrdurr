@@ -1534,6 +1534,7 @@ summary:focus-visible,
     width: calc(100% - 28px);
   }
   .desktop-session-view {
+    width: 100%;
     max-width: none;
     min-width: 0;
   }
