@@ -88,7 +88,9 @@ describe('TaskPanel', () => {
     items[1] = { ...items[1], status: 'completed' } as ToolItem;
     rerender(<TaskPanel items={items} />);
     const panel = screen.getByRole('region', { name: 'Session tasks' });
-    expect(within(panel).getByRole('img', { name: 'In progress' })).toBeDefined();
+    const inProgressIcon = within(panel).getByRole('img', { name: 'In progress' });
+    expect(inProgressIcon.querySelector('.status-dot')).not.toBeNull();
+    expect(inProgressIcon.textContent).toBe('');
     expect(within(panel).getAllByText('Improve task activity')).toHaveLength(1);
     expect(
       within(panel).queryByText('Show workflow progress without diagnostic noise.'),
@@ -242,6 +244,30 @@ describe('TaskPanel', () => {
 
     expect(screen.getByText('Improve task activity')).toBeDefined();
     expect(screen.getByRole('img', { name: 'Pending' })).toBeDefined();
+  });
+
+  it('scrolls to the bottom only when projected task states change', () => {
+    const created = createdTask();
+    const inProgress = makeTool(
+      'TaskUpdate',
+      { taskId: '42', status: 'in_progress' },
+      textResult('Updated task #42 status'),
+    );
+    const { rerender } = render(<TaskPanel items={[created, inProgress]} />);
+    const panel = screen.getByRole('region', { name: 'Session tasks' });
+    Object.defineProperty(panel, 'scrollHeight', { configurable: true, value: 480 });
+
+    panel.scrollTop = 12;
+    rerender(<TaskPanel items={[created, inProgress]} />);
+    expect(panel.scrollTop).toBe(12);
+
+    const completed = makeTool(
+      'TaskUpdate',
+      { taskId: '42', status: 'completed' },
+      textResult('Updated task #42 status'),
+    );
+    rerender(<TaskPanel items={[created, completed]} />);
+    expect(panel.scrollTop).toBe(480);
   });
 
   it('removes a task when its status changes to deleted', () => {

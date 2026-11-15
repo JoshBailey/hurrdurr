@@ -470,10 +470,15 @@ function SourceTruncation({ details }: { details: unknown }) {
 }
 
 function ToolStatusIcon({ status }: { status: string }) {
-  const icon = status === 'Running' ? '◐' : status === 'Cancelled' ? '■' : '!';
+  const active = status === 'Running';
+  const icon = status === 'Cancelled' ? '■' : '!';
   return (
     <span className="tool-status" role="img" aria-label={status} title={status}>
-      <span aria-hidden="true">{icon}</span>
+      {active ? (
+        <span className="status-dot" aria-hidden="true" />
+      ) : (
+        <span aria-hidden="true">{icon}</span>
+      )}
     </span>
   );
 }

@@ -1,3 +1,5 @@
+import { useEffect, useRef } from 'react';
+
 import type { ToolItem, TranscriptItem } from '../shared/types';
 
 interface SessionTask {
@@ -43,19 +45,18 @@ function TaskStatusIcon({ status }: { status: string }) {
   const icon =
     status === 'completed'
       ? '✓'
-      : status === 'creating' || status === 'in_progress'
-        ? '◐'
-        : status === 'deleted'
-          ? '×'
-          : status === 'unknown'
-            ? '?'
-            : status === 'pending'
-              ? '○'
-              : '•';
+      : status === 'deleted'
+        ? '×'
+        : status === 'unknown'
+          ? '?'
+          : status === 'pending'
+            ? '○'
+            : '•';
   const label = taskStatusLabel(status);
+  const active = status === 'creating' || status === 'in_progress';
   return (
     <span className="task-status-icon" role="img" aria-label={label} title={label}>
-      {icon}
+      {active ? <span className="status-dot" aria-hidden="true" /> : icon}
     </span>
   );
 }
@@ -189,10 +190,18 @@ function projectTasks(items: TranscriptItem[]): SessionTask[] {
 
 export function TaskPanel({ items }: { items: TranscriptItem[] }) {
   const tasks = projectTasks(items);
+  const panelRef = useRef<HTMLElement>(null);
+  const stateRevision = tasks.map((task) => `${task.key}:${task.status}`).join('\n');
+
+  useEffect(() => {
+    const panel = panelRef.current;
+    if (panel) panel.scrollTop = panel.scrollHeight;
+  }, [stateRevision]);
+
   if (!tasks.length) return null;
 
   return (
-    <section className="task-panel" aria-label="Session tasks" tabIndex={0}>
+    <section className="task-panel" aria-label="Session tasks" tabIndex={0} ref={panelRef}>
       <ul className="task-panel-list" aria-label="Task list">
         {tasks.map((task) => (
           <li className={`task-panel-item ${taskStatusClass(task.status)}`} key={task.key}>

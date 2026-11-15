@@ -220,8 +220,11 @@ describe('Transcript tools', () => {
   });
 
   it('expands a read card when its image result arrives', async () => {
-    const runningRead = makeTool('read', { path: 'diagram.png' });
+    const runningRead = makeTool('read', { path: 'diagram.png' }, { status: 'running' });
     const { rerender } = render(<Transcript items={[runningRead]} />);
+    const runningIcon = screen.getByRole('img', { name: 'Running' });
+    expect(runningIcon.querySelector('.status-dot')).not.toBeNull();
+    expect(runningIcon.textContent).toBe('');
     expect(
       screen
         .getByRole('button', { name: 'Read diagram.png: Show details' })

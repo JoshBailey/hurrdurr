@@ -1056,28 +1056,28 @@ summary:focus-visible,
   margin-left: auto;
   padding: 0;
   place-items: center;
-  border-radius: 50%;
-  background: var(--neutral-fill);
-  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-subtle) 55%, var(--rp-text));
-  color: var(--filled-ink);
-  font-size: 12px;
+  color: var(--muted);
+  font-size: 14px;
   font-weight: 800;
   line-height: 1;
 }
+.tool-status .status-dot {
+  display: block;
+}
 .tool-call.running .tool-status {
-  background: var(--info-fill);
-  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-foam) 45%, var(--rp-text));
-  color: var(--filled-ink);
+  color: var(--info);
+}
+.tool-call.running .status-dot {
+  animation: status-pulse 1.4s ease-in-out infinite;
 }
 .tool-call.error .tool-status {
-  background: var(--danger-fill);
-  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-love) 55%, var(--rp-text));
-  color: var(--filled-ink);
+  color: var(--danger);
 }
 .task-panel {
+  --task-row-height: 32px;
   flex: 0 1 auto;
   min-height: 0;
-  max-height: min(30dvh, 220px);
+  max-height: calc(var(--task-row-height) * 4 + 6px);
   overflow-y: auto;
   overscroll-behavior: contain;
   border-top: 1px solid var(--border);
@@ -1095,7 +1095,8 @@ summary:focus-visible,
   justify-content: space-between;
   gap: 12px;
   min-width: 0;
-  min-height: 32px;
+  height: var(--task-row-height);
+  min-height: var(--task-row-height);
   padding: 4px 2px;
 }
 .task-panel-item + .task-panel-item {
@@ -1103,10 +1104,12 @@ summary:focus-visible,
 }
 .task-panel-subject {
   min-width: 0;
+  overflow: hidden;
   color: var(--text);
   font-size: 12px;
   line-height: 1.4;
-  overflow-wrap: anywhere;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .task-panel-item.completed .task-panel-subject,
 .task-panel-item.deleted .task-panel-subject {
@@ -1118,29 +1121,27 @@ summary:focus-visible,
   width: 24px;
   height: 24px;
   place-items: center;
-  border-radius: 50%;
-  background: var(--iris-fill);
-  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-iris) 55%, var(--rp-text));
-  color: var(--filled-ink);
-  font-size: 13px;
+  color: var(--iris-fill);
+  font-size: 16px;
   font-weight: 800;
   line-height: 1;
 }
+.task-status-icon .status-dot {
+  display: block;
+}
 .task-panel-item.creating .task-status-icon,
 .task-panel-item.in_progress .task-status-icon {
-  background: var(--info-fill);
-  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-foam) 45%, var(--rp-text));
-  color: var(--filled-ink);
+  color: var(--info);
+}
+.task-panel-item.creating .status-dot,
+.task-panel-item.in_progress .status-dot {
+  animation: status-pulse 1.4s ease-in-out infinite;
 }
 .task-panel-item.completed .task-status-icon {
-  background: var(--success-fill);
-  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-pine) 65%, var(--rp-text));
-  color: var(--filled-ink);
+  color: var(--success);
 }
 .task-panel-item.deleted .task-status-icon {
-  background: var(--danger-fill);
-  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-love) 55%, var(--rp-text));
-  color: var(--filled-ink);
+  color: var(--danger);
 }
 .task-call {
   border-color: color-mix(in srgb, var(--rp-iris) 35%, var(--border));
