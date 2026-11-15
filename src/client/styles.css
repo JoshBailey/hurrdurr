@@ -139,7 +139,8 @@ summary:focus-visible,
 }
 
 .primary-button,
-.secondary-button {
+.secondary-button,
+.danger-confirm-button {
   min-height: 48px;
   border-radius: 16px;
   padding: 0 18px;
@@ -159,6 +160,7 @@ summary:focus-visible,
   background: var(--accent-hover);
 }
 .primary-button:active:not(:disabled),
+.danger-confirm-button:active:not(:disabled),
 .send-button:active:not(:disabled) {
   box-shadow: none;
   transform: translateY(2px);
@@ -2046,6 +2048,20 @@ summary:focus-visible,
   grid-template-columns: 1fr 1.5fr;
   gap: 10px;
   margin-top: 5px;
+}
+.confirm-dialog {
+  width: min(100%, 440px);
+}
+.confirm-dialog .dialog-actions {
+  margin-top: 22px;
+}
+.danger-confirm-button {
+  background: var(--danger-fill);
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-love) 55%, var(--rp-text));
+  color: var(--filled-ink);
+}
+.danger-confirm-button:hover:not(:disabled) {
+  background: var(--danger-fill-hover);
 }
 .loading-screen {
   min-height: 100dvh;

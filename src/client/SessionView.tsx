@@ -7,6 +7,7 @@ import type {
   SessionSummary,
 } from '../shared/types';
 import { api } from './api';
+import { ConfirmDialog } from './ConfirmDialog';
 import { PromptComposer } from './PromptComposer';
 import { SessionDiffView } from './SessionDiffView';
 import { TaskPanel } from './TaskPanel';
@@ -120,6 +121,7 @@ export function SessionView({
 }) {
   const [prompt, setPrompt] = useState(initialDraft);
   const [actionBusy, setActionBusy] = useState(false);
+  const [showCloseDialog, setShowCloseDialog] = useState(false);
   const [view, setView] = useState<'transcript' | 'changes'>('transcript');
   const [showScrollToLatest, setShowScrollToLatest] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -184,10 +186,11 @@ export function SessionView({
     return run(() => api.prompt(summary, text, attachments));
   };
   const close = async () => {
-    if (!window.confirm(`End session “${summary.name}”? This terminates its Herdr Core pane.`))
-      return;
     const closed = await run(() => api.close(summary), false);
-    if (closed) onClosed();
+    if (closed) {
+      setShowCloseDialog(false);
+      onClosed();
+    }
   };
 
   return (
@@ -214,7 +217,7 @@ export function SessionView({
           <button
             className="session-control-button close-session-button"
             type="button"
-            onClick={close}
+            onClick={() => setShowCloseDialog(true)}
             disabled={actionBusy}
             aria-label="End session"
             title="End session"
@@ -334,6 +337,17 @@ export function SessionView({
           />
         )}
       </div>
+      {showCloseDialog && (
+        <ConfirmDialog
+          title="End session?"
+          description={`This terminates “${summary.name}” and its Herdr Core pane.`}
+          confirmLabel="End session"
+          busyConfirmLabel="Ending…"
+          busy={actionBusy}
+          onCancel={() => setShowCloseDialog(false)}
+          onConfirm={() => void close()}
+        />
+      )}
     </main>
   );
 }

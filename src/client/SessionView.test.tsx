@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { SessionDetail, SessionSummary, ToolItem } from '../shared/types';
@@ -10,6 +10,7 @@ import { SessionView } from './SessionView';
 const mocks = vi.hoisted(() => ({
   prompt: vi.fn(),
   stop: vi.fn(),
+  close: vi.fn(),
   workingTreeDiff: vi.fn(),
   archiveWorkspace: vi.fn(),
   deleteWorkspace: vi.fn(),
@@ -24,7 +25,7 @@ vi.mock('./api', async (importOriginal) => {
       archiveWorkspace: mocks.archiveWorkspace,
       deleteWorkspace: mocks.deleteWorkspace,
       stop: mocks.stop,
-      close: vi.fn(),
+      close: mocks.close,
       keys: vi.fn(),
     },
   };
@@ -579,6 +580,47 @@ describe('SessionView session changes', () => {
 
     expect(await screen.findByText('No managed workspace.')).toBeTruthy();
     expect(screen.getByText(/Close and resume this session/)).toBeTruthy();
+  });
+});
+
+describe('SessionView close confirmation', () => {
+  it('ends the session only after confirmation in the app dialog', async () => {
+    mocks.close.mockClear();
+    mocks.close.mockResolvedValue(undefined);
+    const summary = liveSession('idle');
+    const viewProps = props();
+    render(<SessionView summary={summary} detail={undefined} {...viewProps} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'End session' }));
+
+    const dialog = screen.getByRole('dialog', { name: 'End session?' });
+    expect(
+      within(dialog).getByText('This terminates “Draft test” and its Herdr Core pane.'),
+    ).toBeTruthy();
+    expect(mocks.close).not.toHaveBeenCalled();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'End session' }));
+
+    await waitFor(() => expect(mocks.close).toHaveBeenCalledWith(summary));
+    expect(viewProps.onClosed).toHaveBeenCalledOnce();
+    expect(viewProps.onChanged).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('dismisses the dialog with Escape without ending the session', () => {
+    mocks.close.mockClear();
+    render(<SessionView summary={liveSession('idle')} detail={undefined} {...props()} />);
+
+    const trigger = screen.getByRole('button', { name: 'End session' });
+    trigger.focus();
+    fireEvent.click(trigger);
+    expect(screen.getByRole('dialog', { name: 'End session?' })).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.keyDown(window, { key: 'Escape' });
+
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+    expect(mocks.close).not.toHaveBeenCalled();
   });
 });
 
