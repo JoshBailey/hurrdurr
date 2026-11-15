@@ -8,6 +8,36 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : 'Could not load session changes.';
 }
 
+const COPY_FEEDBACK_MS = 2000;
+
+function PathButton({
+  label,
+  path,
+  copied,
+  onCopy,
+}: {
+  label: 'project' | 'worktree';
+  path: string;
+  copied: boolean;
+  onCopy: (label: 'project' | 'worktree', path: string) => Promise<void>;
+}) {
+  return (
+    <button
+      className={`workspace-path-button${copied ? ' is-copied' : ''}`}
+      type="button"
+      onClick={() => void onCopy(label, path)}
+      aria-label={copied ? `Copied ${label} path` : `Copy ${label} path: ${path}`}
+    >
+      <span className="workspace-path-text">{path}</span>
+      {copied && (
+        <span className="workspace-path-feedback" aria-hidden="true">
+          Copied
+        </span>
+      )}
+    </button>
+  );
+}
+
 function summarize(patch: string) {
   let files = 0;
   let additions = 0;
@@ -36,6 +66,9 @@ export function SessionDiffView({
   const [actionBusy, setActionBusy] = useState(false);
   const [error, setError] = useState<string | undefined>(undefined);
   const [errorCode, setErrorCode] = useState<string | undefined>(undefined);
+  const [copiedPath, setCopiedPath] = useState<string | undefined>(undefined);
+  const [copyError, setCopyError] = useState<string | undefined>(undefined);
+  const copyTimeout = useRef<number | undefined>(undefined);
   const requestId = useRef(0);
   const sessionRef = useRef(session);
   sessionRef.current = session;
@@ -65,6 +98,26 @@ export function SessionDiffView({
       requestId.current += 1;
     };
   }, [load, refreshRevision, session]);
+
+  useEffect(
+    () => () => {
+      window.clearTimeout(copyTimeout.current);
+    },
+    [],
+  );
+
+  const copyPath = async (label: 'project' | 'worktree', path: string) => {
+    try {
+      await navigator.clipboard.writeText(path);
+    } catch {
+      setCopyError(`Could not copy the ${label} path. Select it and copy it manually.`);
+      return;
+    }
+    setCopyError(undefined);
+    setCopiedPath(path);
+    window.clearTimeout(copyTimeout.current);
+    copyTimeout.current = window.setTimeout(() => setCopiedPath(undefined), COPY_FEEDBACK_MS);
+  };
 
   const archive = async () => {
     if (
@@ -123,28 +176,46 @@ export function SessionDiffView({
 
   const stats = diff ? summarize(diff.patch) : undefined;
   const archived = diff?.workspace.archived;
+  const projectPath = diff?.workspace.projectPath || session.cwd;
+  const worktreePath = diff?.workspace.worktreePath;
+  const branch = diff?.workspace.branch;
   return (
     <section className="working-tree-view" aria-label="Session changes">
       <div className="working-tree-toolbar">
-        <div>
+        <div className="working-tree-heading">
           <strong>Session changes</strong>
-          <span>{diff?.workspace.projectPath || session.cwd || 'Unknown project'}</span>
-          {diff && (
-            <span className="workspace-details" title={diff.workspace.worktreePath}>
-              {diff.workspace.branch} · {archived ? 'Archived' : diff.workspace.worktreePath}
+          <span className="workspace-paths">
+            {projectPath ? (
+              <PathButton
+                label="project"
+                path={projectPath}
+                copied={copiedPath === projectPath}
+                onCopy={copyPath}
+              />
+            ) : (
+              <span className="workspace-path-missing">Unknown project</span>
+            )}
+            {worktreePath && (
+              <PathButton
+                label="worktree"
+                path={worktreePath}
+                copied={copiedPath === worktreePath}
+                onCopy={copyPath}
+              />
+            )}
+          </span>
+          {(branch || archived) && (
+            <span className="workspace-details">
+              {[branch, archived ? 'Archived' : undefined].filter(Boolean).join(' · ')}
             </span>
           )}
         </div>
-        <button
-          className="secondary-button"
-          type="button"
-          onClick={() => void load()}
-          disabled={loading || actionBusy}
-          aria-label="Refresh changes"
-        >
-          ↻ Refresh
-        </button>
       </div>
+      {copyError && (
+        <p className="workspace-copy-error" role="alert">
+          {copyError}
+        </p>
+      )}
       {session.kind === 'history' && diff && (
         <div className="workspace-actions" aria-label="Workspace controls">
           {!archived && (
@@ -190,7 +261,6 @@ export function SessionDiffView({
             </span>
             <span className="diff-additions">+{stats.additions}</span>
             <span className="diff-deletions">−{stats.deletions}</span>
-            {loading && <span>Refreshing…</span>}
           </div>
           {diff.truncated && (
             <p className="diff-truncated" role="status">
