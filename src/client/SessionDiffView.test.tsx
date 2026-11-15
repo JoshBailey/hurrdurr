@@ -100,6 +100,7 @@ describe('SessionDiffView toolbar', () => {
     const { rerender } = renderView();
 
     expect(await screen.findByText('1 file changed')).toBeTruthy();
+    expect(document.querySelector('.working-tree-toolbar .working-tree-summary')).not.toBeNull();
     expect(mocks.sessionDiff).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('button', { name: /refresh/i })).toBeNull();
     expect(screen.queryByText(/↻/)).toBeNull();

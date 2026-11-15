@@ -6,6 +6,7 @@ import { promisify } from 'node:util';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import type { SessionSummary } from '../shared/types';
 import type { HerdrAgent, HerdrSnapshot } from './herdr';
 import { HerdrClient } from './herdr';
 import { PiSessionStore } from './pi-sessions';
@@ -129,6 +130,45 @@ describe('SessionService controls', () => {
     const { service, herdr } = serviceWith('idle', false);
     await service.approvalKeys('w1:p1', ['1', 'enter']);
     expect(herdr.sendKeys).toHaveBeenCalledWith('w1:p1', ['1', 'enter']);
+  });
+});
+
+describe('bootstrap repository labels', () => {
+  it('uses managed workspace metadata instead of opaque worktree directory names', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'hurrdurr-repository-label-'));
+    tempDirs.push(root);
+    await mkdir(join(root, 'demo'), { recursive: true });
+    const historical: SessionSummary = {
+      id: 'history:a',
+      kind: 'history',
+      sessionId: 'session-a',
+      path: '/sessions/a.jsonl',
+      name: 'Session A',
+      cwd: '/opaque/worktree-id',
+      preview: '',
+      messageCount: 0,
+      modified: '2026-01-01T00:00:00.000Z',
+    };
+    const store = {
+      listHistory: vi.fn().mockResolvedValue([historical]),
+    } as unknown as PiSessionStore;
+    const workspaces = {
+      get: vi.fn().mockResolvedValue({ repositoryRoot: join(root, 'demo') }),
+    } as unknown as SessionWorkspaceStore;
+    const snapshot: HerdrSnapshot = {
+      version: '0.9.5',
+      protocol: 22,
+      agents: [agent('idle')],
+      workspaces: [],
+    };
+    const herdr = { snapshot: vi.fn().mockResolvedValue(snapshot) } as unknown as HerdrClient;
+    const service = new SessionService(root, herdr, store, workspaces);
+
+    const bootstrap = await service.bootstrap();
+
+    expect(bootstrap.liveSessions[0]?.repositoryName).toBe('demo');
+    expect(bootstrap.historicalSessions[0]?.repositoryName).toBe('demo');
+    expect(workspaces.get).toHaveBeenCalledWith('session-a');
   });
 });
 

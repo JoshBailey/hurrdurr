@@ -9,6 +9,7 @@ import { SessionView } from './SessionView';
 
 const mocks = vi.hoisted(() => ({
   prompt: vi.fn(),
+  stop: vi.fn(),
   workingTreeDiff: vi.fn(),
   archiveWorkspace: vi.fn(),
   deleteWorkspace: vi.fn(),
@@ -22,7 +23,7 @@ vi.mock('./api', async (importOriginal) => {
       sessionDiff: mocks.workingTreeDiff,
       archiveWorkspace: mocks.archiveWorkspace,
       deleteWorkspace: mocks.deleteWorkspace,
-      stop: vi.fn(),
+      stop: mocks.stop,
       close: vi.fn(),
       keys: vi.fn(),
     },
@@ -188,6 +189,52 @@ describe('SessionView transcript scrolling', () => {
     scroller.scrollTop = 1150;
     fireEvent.scroll(scroller);
     expect(screen.queryByRole('button', { name: 'Scroll to latest messages' })).toBeNull();
+  });
+});
+
+describe('SessionView working indicator', () => {
+  it('shows the spinning logo only while Pi is working', () => {
+    const summary = liveSession('working');
+    const detail: SessionDetail = {
+      summary,
+      items: [
+        {
+          id: 'latest-message',
+          type: 'message',
+          role: 'assistant',
+          content: [{ type: 'text', text: 'Latest response' }],
+          timestamp: 1,
+        },
+      ],
+      stats: {
+        usage: {
+          input: 0,
+          output: 0,
+          cacheRead: 0,
+          cacheWrite: 0,
+          reasoning: 0,
+          totalTokens: 0,
+          cost: 0,
+        },
+      },
+    };
+    const { rerender } = render(<SessionView summary={summary} detail={detail} {...props()} />);
+
+    const indicator = screen.getByRole('status', { name: 'Pi is working' });
+    expect(indicator.className).toBe('working-logo');
+    expect(indicator.previousElementSibling?.className).toBe('transcript');
+    expect(indicator.parentElement?.className).toBe('conversation-scroll');
+    expect(indicator.querySelector('img')?.getAttribute('src')).toBe('/icons/icon-192.png');
+
+    const doneSummary = liveSession('done');
+    rerender(
+      <SessionView
+        summary={doneSummary}
+        detail={{ ...detail, summary: doneSummary }}
+        {...props()}
+      />,
+    );
+    expect(screen.queryByRole('status', { name: 'Pi is working' })).toBeNull();
   });
 });
 
@@ -569,6 +616,21 @@ describe('SessionView terminal fallback', () => {
 });
 
 describe('SessionView composer', () => {
+  it('stops from the composer and keeps only the End Session header action', async () => {
+    mocks.stop.mockClear();
+    mocks.stop.mockResolvedValue(undefined);
+    const summary = liveSession('working');
+    render(<SessionView summary={summary} detail={undefined} {...props()} />);
+
+    expect(screen.getAllByRole('button', { name: 'Stop current turn' })).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'End session' }).textContent).toContain(
+      'End Session',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Stop current turn' }));
+
+    await waitFor(() => expect(mocks.stop).toHaveBeenCalledWith(summary));
+  });
+
   it('submits with Enter when prompting is allowed', async () => {
     mocks.prompt.mockClear();
     mocks.prompt.mockResolvedValue(undefined);
@@ -621,9 +683,9 @@ describe('SessionView composer', () => {
     expect(input.placeholder).toBe('Draft next message…');
 
     fireEvent.change(input, { target: { value: 'Next task' } });
-    expect((screen.getByRole('button', { name: 'Working' }) as HTMLButtonElement).disabled).toBe(
-      true,
-    );
+    expect(
+      (screen.getByRole('button', { name: 'Stop current turn' }) as HTMLButtonElement).disabled,
+    ).toBe(false);
     expect(mocks.prompt).not.toHaveBeenCalled();
 
     const doneSummary = liveSession('done');

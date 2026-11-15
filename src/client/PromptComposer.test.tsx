@@ -14,6 +14,7 @@ function props(onSubmit = vi.fn().mockResolvedValue(true)) {
     busy: false,
     onDraftChange: vi.fn(),
     onSubmit,
+    onStop: vi.fn().mockResolvedValue(true),
   };
 }
 
@@ -24,6 +25,31 @@ function fileInput(): HTMLInputElement {
 }
 
 afterEach(() => cleanup());
+
+describe('PromptComposer controls', () => {
+  it('stops a working turn without requiring draft content', async () => {
+    const viewProps = { ...props(), status: 'working' as const, canPrompt: false };
+    render(<PromptComposer {...viewProps} />);
+
+    const stop = screen.getByRole('button', { name: 'Stop current turn' });
+    expect((stop as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(stop);
+
+    await waitFor(() => expect(viewProps.onStop).toHaveBeenCalledOnce());
+    expect(viewProps.onSubmit).not.toHaveBeenCalled();
+  });
+
+  it('grows the textarea to fit the draft content', () => {
+    const viewProps = props();
+    const { rerender } = render(<PromptComposer {...viewProps} />);
+    const textarea = screen.getByRole('textbox', { name: 'Message Pi' });
+    Object.defineProperty(textarea, 'scrollHeight', { configurable: true, value: 240 });
+
+    rerender(<PromptComposer {...viewProps} draft={'Several\nlines\nof\ncontent'} />);
+
+    expect(textarea.style.height).toBe('240px');
+  });
+});
 
 describe('PromptComposer attachments', () => {
   it('shows a selected file, submits its base64 content, and supports removal', async () => {

@@ -469,6 +469,15 @@ function SourceTruncation({ details }: { details: unknown }) {
   );
 }
 
+function ToolStatusIcon({ status }: { status: string }) {
+  const icon = status === 'Running' ? '◐' : status === 'Cancelled' ? '■' : '!';
+  return (
+    <span className="tool-status" role="img" aria-label={status} title={status}>
+      <span aria-hidden="true">{icon}</span>
+    </span>
+  );
+}
+
 function CollapsibleToolHeader({
   action,
   target,
@@ -501,7 +510,7 @@ function CollapsibleToolHeader({
           <strong>{action}</strong>
           {visibleTarget && <code>{visibleTarget}</code>}
         </span>
-        {status && <span className="tool-status">{status}</span>}
+        {status && <ToolStatusIcon status={status} />}
         <span className="tool-disclosure">{expanded ? 'Hide' : 'Details'}</span>
       </button>
     </header>
@@ -556,7 +565,7 @@ export function ToolCard({ tool }: { tool: ToolItem }) {
             <strong>{action}</strong>
             {target && <code>{target}</code>}
           </div>
-          {!isTask && status && <span className="tool-status">{status}</span>}
+          {!isTask && status && <ToolStatusIcon status={status} />}
         </header>
       )}
       {(!collapsible || expanded) && (

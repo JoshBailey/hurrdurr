@@ -110,11 +110,22 @@ export class SessionService {
     );
   }
 
+  private async withRepositoryName(session: SessionSummary): Promise<SessionSummary> {
+    if (!session.sessionId) return session;
+    const workspace = await this.workspaces.get(session.sessionId);
+    // Managed worktree directories are opaque IDs; metadata preserves the real repository name.
+    return workspace ? { ...session, repositoryName: basename(workspace.repositoryRoot) } : session;
+  }
+
   async bootstrap(): Promise<BootstrapData> {
-    const [projects, liveSessions, historicalSessions] = await Promise.all([
+    const [projects, live, historical] = await Promise.all([
       this.projects(),
       this.liveSessions(),
       this.store.listHistory(),
+    ]);
+    const [liveSessions, historicalSessions] = await Promise.all([
+      Promise.all(live.map((session) => this.withRepositoryName(session))),
+      Promise.all(historical.map((session) => this.withRepositoryName(session))),
     ]);
     return {
       projectsRoot: this.projectsRoot,

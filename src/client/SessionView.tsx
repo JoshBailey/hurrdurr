@@ -183,7 +183,8 @@ export function SessionView({
     return run(() => api.prompt(summary, text, attachments));
   };
   const close = async () => {
-    if (!window.confirm(`Close “${summary.name}”? This terminates its Herdr Core pane.`)) return;
+    if (!window.confirm(`End session “${summary.name}”? This terminates its Herdr Core pane.`))
+      return;
     const closed = await run(() => api.close(summary), false);
     if (closed) onClosed();
   };
@@ -209,28 +210,16 @@ export function SessionView({
           </span>
         </button>
         {isLive ? (
-          <>
-            <button
-              className="session-control-button stop-session-button"
-              type="button"
-              onClick={() => void run(() => api.stop(summary))}
-              disabled={actionBusy}
-              aria-label="Stop current turn"
-              title="Stop current turn"
-            >
-              <span aria-hidden="true">■</span> Stop
-            </button>
-            <button
-              className="session-control-button close-session-button"
-              type="button"
-              onClick={close}
-              disabled={actionBusy}
-              aria-label="Close session"
-              title="Close session"
-            >
-              <span aria-hidden="true">×</span> Close
-            </button>
-          </>
+          <button
+            className="session-control-button close-session-button"
+            type="button"
+            onClick={close}
+            disabled={actionBusy}
+            aria-label="End session"
+            title="End session"
+          >
+            <span aria-hidden="true">×</span> End Session
+          </button>
         ) : (
           <button
             className="secondary-button header-resume"
@@ -297,7 +286,14 @@ export function SessionView({
                     {!detail ? (
                       <p className="empty-state">Loading transcript…</p>
                     ) : (
-                      <Transcript items={detail.items} />
+                      <>
+                        <Transcript items={detail.items} />
+                        {summary.status === 'working' && (
+                          <div className="working-logo" role="status" aria-label="Pi is working">
+                            <img src="/icons/icon-192.png" alt="" />
+                          </div>
+                        )}
+                      </>
                     )}
                   </div>
                   {showScrollToLatest && (
@@ -323,6 +319,7 @@ export function SessionView({
               busy={actionBusy}
               onDraftChange={updatePrompt}
               onSubmit={send}
+              onStop={() => run(() => api.stop(summary))}
             />
           )}
         </section>

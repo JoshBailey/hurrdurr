@@ -209,6 +209,15 @@ export function SessionDiffView({
               {[branch, archived ? 'Archived' : undefined].filter(Boolean).join(' · ')}
             </span>
           )}
+          {diff?.patch && stats && (
+            <div className="working-tree-summary">
+              <span>
+                {stats.files} {stats.files === 1 ? 'file' : 'files'} changed
+              </span>
+              <span className="diff-additions">+{stats.additions}</span>
+              <span className="diff-deletions">−{stats.deletions}</span>
+            </div>
+          )}
         </div>
       </div>
       {copyError && (
@@ -255,13 +264,6 @@ export function SessionDiffView({
         <p className="empty-state">Loading session changes…</p>
       ) : diff?.patch && stats ? (
         <>
-          <div className="working-tree-summary">
-            <span>
-              {stats.files} {stats.files === 1 ? 'file' : 'files'} changed
-            </span>
-            <span className="diff-additions">+{stats.additions}</span>
-            <span className="diff-deletions">−{stats.deletions}</span>
-          </div>
           {diff.truncated && (
             <p className="diff-truncated" role="status">
               This diff is too large to display completely. Refresh after reviewing the visible

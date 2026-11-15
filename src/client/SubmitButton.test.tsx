@@ -7,28 +7,39 @@ import { SubmitButton } from './SubmitButton';
 
 afterEach(() => cleanup());
 
+function props() {
+  return { disabled: false, onSubmit: vi.fn(), onStop: vi.fn() };
+}
+
 describe('SubmitButton', () => {
-  it('integrates working status and is not pressable', () => {
-    const onSubmit = vi.fn();
-    render(<SubmitButton status="working" disabled onSubmit={onSubmit} />);
-    const button = screen.getByRole('button', { name: 'Working' });
-    expect((button as HTMLButtonElement).disabled).toBe(true);
+  it('shows a stop icon and stops the current turn while working', () => {
+    const viewProps = props();
+    render(<SubmitButton status="working" {...viewProps} />);
+    const button = screen.getByRole('button', { name: 'Stop current turn' });
+
     expect(button.className).toContain('working');
+    expect(button.textContent).toBe('■');
     fireEvent.click(button);
-    expect(onSubmit).not.toHaveBeenCalled();
+    expect(viewProps.onStop).toHaveBeenCalledOnce();
+    expect(viewProps.onSubmit).not.toHaveBeenCalled();
   });
 
-  it.each(['idle', 'done', 'error'] as const)('offers Send while %s', (status) => {
-    const onSubmit = vi.fn();
-    render(<SubmitButton status={status} disabled={false} onSubmit={onSubmit} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Send prompt' }));
-    expect(onSubmit).toHaveBeenCalledOnce();
+  it.each(['idle', 'done', 'error'] as const)('offers a send icon while %s', (status) => {
+    const viewProps = props();
+    render(<SubmitButton status={status} {...viewProps} />);
+    const button = screen.getByRole('button', { name: 'Send prompt' });
+
+    expect(button.textContent).toBe('↑');
+    fireEvent.click(button);
+    expect(viewProps.onSubmit).toHaveBeenCalledOnce();
+    expect(viewProps.onStop).not.toHaveBeenCalled();
   });
 
-  it('distinguishes blocked input from working', () => {
-    render(<SubmitButton status="blocked" disabled onSubmit={() => undefined} />);
-    expect(
-      (screen.getByRole('button', { name: 'Input needed' }) as HTMLButtonElement).disabled,
-    ).toBe(true);
+  it('distinguishes blocked input from working with an icon', () => {
+    render(<SubmitButton status="blocked" {...props()} disabled />);
+    const button = screen.getByRole('button', { name: 'Input needed' });
+
+    expect((button as HTMLButtonElement).disabled).toBe(true);
+    expect(button.textContent).toBe('!');
   });
 });

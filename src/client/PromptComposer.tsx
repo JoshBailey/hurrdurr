@@ -1,4 +1,11 @@
-import { useRef, useState, type ClipboardEvent, type ChangeEvent, type KeyboardEvent } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ClipboardEvent,
+  type ChangeEvent,
+  type KeyboardEvent,
+} from 'react';
 
 import {
   MAX_ATTACHMENT_BYTES,
@@ -56,6 +63,7 @@ export function PromptComposer({
   busy,
   onDraftChange,
   onSubmit,
+  onStop,
 }: {
   status: AgentStatus;
   draft: string;
@@ -63,14 +71,23 @@ export function PromptComposer({
   busy: boolean;
   onDraftChange: (draft: string) => void;
   onSubmit: (text: string, attachments: PromptAttachment[]) => Promise<boolean>;
+  onStop: () => Promise<boolean>;
 }) {
   const [attachments, setAttachments] = useState<DraftAttachment[]>([]);
   const [attachmentError, setAttachmentError] = useState<string>();
   const [readingFiles, setReadingFiles] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
   const submittingRef = useRef(false);
   const hasContent = Boolean(draft.trim()) || attachments.length > 0;
   const unavailable = busy || readingFiles;
+
+  useEffect(() => {
+    const textarea = textareaRef.current;
+    if (!textarea) return;
+    textarea.style.height = 'auto';
+    textarea.style.height = `${textarea.scrollHeight}px`;
+  }, [draft]);
 
   const addFiles = async (files: File[]) => {
     if (files.length === 0 || unavailable) return;
@@ -164,6 +181,16 @@ export function PromptComposer({
     }
   };
 
+  const stop = async () => {
+    if (status !== 'working' || unavailable || submittingRef.current) return;
+    submittingRef.current = true;
+    try {
+      await onStop();
+    } finally {
+      submittingRef.current = false;
+    }
+  };
+
   const keyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key !== 'Enter' || event.shiftKey) return;
     if (event.nativeEvent.isComposing) return;
@@ -224,36 +251,40 @@ export function PromptComposer({
           aria-hidden="true"
           onChange={selectFiles}
         />
-        <button
-          className="attach-button"
-          type="button"
-          onClick={() => fileInputRef.current?.click()}
-          disabled={unavailable || attachments.length >= MAX_ATTACHMENT_COUNT}
-          aria-label="Attach files"
-          title={`Attach up to ${MAX_ATTACHMENT_COUNT} files, or paste images into the message (${formatFileSize(MAX_ATTACHMENT_BYTES)} each)`}
-        >
-          <span aria-hidden="true">📎</span>
-        </button>
-        <textarea
-          value={draft}
-          onChange={(event) => onDraftChange(event.target.value)}
-          onKeyDown={keyDown}
-          onPaste={paste}
-          placeholder={canPrompt ? 'Message Pi…' : 'Draft next message…'}
-          aria-label="Message Pi"
-          aria-describedby="attachment-input-help"
-          aria-busy={readingFiles}
-          rows={1}
-          disabled={busy}
-        />
+        <div className="composer-input">
+          <button
+            className="attach-button"
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={unavailable || attachments.length >= MAX_ATTACHMENT_COUNT}
+            aria-label="Attach files"
+            title={`Attach up to ${MAX_ATTACHMENT_COUNT} files, or paste images into the message (${formatFileSize(MAX_ATTACHMENT_BYTES)} each)`}
+          >
+            <span aria-hidden="true">📎</span>
+          </button>
+          <textarea
+            ref={textareaRef}
+            value={draft}
+            onChange={(event) => onDraftChange(event.target.value)}
+            onKeyDown={keyDown}
+            onPaste={paste}
+            placeholder={canPrompt ? 'Message Pi…' : 'Draft next message…'}
+            aria-label="Message Pi"
+            aria-describedby="attachment-input-help"
+            aria-busy={readingFiles}
+            rows={1}
+            disabled={busy}
+          />
+        </div>
         <span id="attachment-input-help" className="visually-hidden">
           Attach files with the attachment button, or paste images from the clipboard. Shift plus
           Enter adds a newline.
         </span>
         <SubmitButton
           status={status}
-          disabled={!hasContent || !canPrompt || unavailable}
+          disabled={status === 'working' ? unavailable : !hasContent || !canPrompt || unavailable}
           onSubmit={() => void submit()}
+          onStop={() => void stop()}
         />
       </div>
       {readingFiles && (

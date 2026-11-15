@@ -462,7 +462,8 @@ describe('Transcript tools', () => {
 
     expect(screen.getByLabelText('Arguments').textContent).toContain('"enabled": true');
     expect(screen.getByLabelText('Result').textContent).toBe('raw failure details');
-    expect(screen.getByText('Failed')).toBeDefined();
+    expect(screen.getByRole('img', { name: 'Failed' })).toBeDefined();
+    expect(screen.queryByText('Failed')).toBeNull();
   });
 
   it('labels output already truncated by Pi and preserves a full-output path', () => {
@@ -508,7 +509,8 @@ describe('Transcript tools', () => {
     expect(screen.queryByLabelText('Command output')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Run false: Show details' }));
     expect(screen.getByLabelText('Command output').textContent).toBe('complete failure output');
-    expect(screen.getByText('Exit 1')).toBeDefined();
+    expect(screen.getByRole('img', { name: 'Exit 1' })).toBeDefined();
+    expect(screen.queryByText('Exit 1')).toBeNull();
     expect(screen.getByRole('note').textContent).toContain('Pi truncated this output');
     expect(container.querySelector('details')).toBeNull();
   });

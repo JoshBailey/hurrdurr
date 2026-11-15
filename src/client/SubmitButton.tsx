@@ -2,40 +2,49 @@ import type { AgentStatus } from '../shared/types';
 import { STATUS_DESCRIPTIONS } from './StatusBadge';
 
 const STATUS_LABELS: Record<AgentStatus, string> = {
-  idle: 'Send',
-  working: 'Working',
+  idle: 'Send prompt',
+  working: 'Stop current turn',
   blocked: 'Input needed',
-  done: 'Send',
-  error: 'Send',
+  done: 'Send prompt',
+  error: 'Send prompt',
   unknown: 'Not ready',
+};
+
+const STATUS_ICONS: Record<AgentStatus, string> = {
+  idle: '↑',
+  working: '■',
+  blocked: '!',
+  done: '↑',
+  error: '↑',
+  unknown: '?',
 };
 
 export function SubmitButton({
   status,
   disabled,
   onSubmit,
+  onStop,
 }: {
   status: AgentStatus;
   disabled: boolean;
   onSubmit: () => void;
+  onStop: () => void;
 }) {
-  const canPrompt = status === 'idle' || status === 'done' || status === 'error';
+  const working = status === 'working';
+  const label = STATUS_LABELS[status];
 
   return (
     <button
       className={`send-button ${status}`}
       type="button"
-      onClick={onSubmit}
+      onClick={working ? onStop : onSubmit}
       disabled={disabled}
-      aria-label={canPrompt ? 'Send prompt' : STATUS_LABELS[status]}
-      title={STATUS_DESCRIPTIONS[status]}
+      aria-label={label}
+      title={working ? label : STATUS_DESCRIPTIONS[status]}
     >
-      {canPrompt ? (
-        <span aria-hidden="true">↑</span>
-      ) : (
-        <span className="submit-status-dot" aria-hidden="true" />
-      )}
-      <span>{STATUS_LABELS[status]}</span>
+      <span className="submit-status-icon" aria-hidden="true">
+        {STATUS_ICONS[status]}
+      </span>
     </button>
   );
 }
