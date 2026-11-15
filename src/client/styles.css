@@ -656,7 +656,7 @@ summary:focus-visible,
 .working-logo {
   width: 40px;
   height: 40px;
-  margin: 4px auto;
+  margin: 2px 0 12px 2px;
   animation: working-logo-spin 1.6s linear infinite;
 }
 .working-logo img {
