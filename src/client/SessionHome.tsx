@@ -1,28 +1,31 @@
 import { useMemo, useState } from 'react';
 
-import type { BootstrapData, SessionSummary } from '../shared/types';
+import type { BootstrapData, ProjectInfo, SessionSummary } from '../shared/types';
 import { StatusBadge } from './StatusBadge';
 
-function shortCwd(cwd: string, projectsRoot: string): string {
-  const root = projectsRoot.replace(/\/+$/, '');
-  if (cwd === root) return root.split('/').at(-1) ?? root;
-  if (!cwd.startsWith(`${root}/`)) return cwd;
-  const rootName = root.split('/').at(-1) ?? 'projects';
-  return `${rootName}/${cwd.slice(root.length + 1)}`;
+function repositoryName(session: SessionSummary, projects: ProjectInfo[]): string {
+  if (session.repositoryName) return session.repositoryName;
+  const cwd = session.cwd.replace(/\/+$/, '');
+  const project = projects.find((candidate) => {
+    const path = candidate.path.replace(/\/+$/, '');
+    return cwd === path || cwd.startsWith(`${path}/`);
+  });
+  if (project) return project.name;
+  return cwd.split('/').at(-1) || 'Unknown repository';
 }
 
 function SessionCard({
   session,
   selected,
+  projects,
   onOpen,
   onResume,
-  projectsRoot,
 }: {
   session: SessionSummary;
   selected: boolean;
+  projects: ProjectInfo[];
   onOpen: () => void;
   onResume?: () => void;
-  projectsRoot: string;
 }) {
   return (
     <article className={`session-card${selected ? ' selected' : ''}`}>
@@ -36,9 +39,8 @@ function SessionCard({
           <strong>{session.name}</strong>
           {session.status && <StatusBadge status={session.status} />}
         </span>
-        <span className="session-preview">{session.preview || 'No messages'}</span>
         <span className="session-meta">
-          <span>{shortCwd(session.cwd, projectsRoot) || 'Unknown directory'}</span>
+          <span>{repositoryName(session, projects)}</span>
           <span>{session.messageCount} messages</span>
         </span>
         {session.mapping && session.mapping !== 'mapped' && (
@@ -46,9 +48,19 @@ function SessionCard({
         )}
       </button>
       {onResume && session.path && (
-        <button className="secondary-button resume-button" type="button" onClick={onResume}>
-          Resume in Hurrdurr
-        </button>
+        <div className="session-card-actions">
+          <button
+            className="session-resume-button"
+            type="button"
+            onClick={onResume}
+            aria-label="Resume in Hurrdurr"
+            title="Resume in Hurrdurr"
+          >
+            <svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16" focusable="false">
+              <path d="M5 3.5v9l7-4.5-7-4.5Z" fill="currentColor" />
+            </svg>
+          </button>
+        </div>
       )}
     </article>
   );
@@ -134,9 +146,9 @@ export function SessionHome({
             key={session.id}
             session={session}
             selected={session.id === selectedSessionId}
+            projects={data.projects}
             onOpen={() => onOpen(session)}
             onResume={tab === 'history' && session.path ? () => onResume(session.path!) : undefined}
-            projectsRoot={data.projectsRoot}
           />
         ))}
         {!filtered.length && (

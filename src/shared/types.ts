@@ -14,6 +14,7 @@ export interface SessionSummary {
   workspaceLabel?: string;
   name: string;
   cwd: string;
+  repositoryName?: string;
   preview: string;
   messageCount: number;
   modified: string;
