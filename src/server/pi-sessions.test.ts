@@ -50,7 +50,7 @@ describe('projectTranscript', () => {
     ]);
   });
 
-  it('pairs tool calls with results and totals all usage', () => {
+  it('pairs tool calls with results and derives usage from token components', () => {
     const result = projectTranscript(
       [
         entry({ type: 'session', version: 3, id: 'session', cwd: '/tmp/project' }),
@@ -81,7 +81,7 @@ describe('projectTranscript', () => {
               cacheRead: 2,
               cacheWrite: 1,
               reasoning: 3,
-              totalTokens: 18,
+              totalTokens: 1_800,
               cost: { total: 0.25 },
             },
             stopReason: 'toolUse',
@@ -123,6 +123,7 @@ describe('projectTranscript', () => {
     expect(result.items.some((item) => JSON.stringify(item).includes('not displayed'))).toBe(false);
     expect(result.stats).toMatchObject({
       model: 'openai/gpt-test',
+      // Pi derives totals from components; the standalone legacy record has no components.
       usage: { input: 10, output: 5, totalTokens: 118, cost: 0.3 },
     });
   });

@@ -46,14 +46,13 @@ function ContextMeter({ usage }: { usage: ContextUsage }) {
 function Stats({ detail }: { detail?: SessionDetail }) {
   if (!detail) return null;
   const { model, thinkingLevel, usage, contextUsage } = detail.stats;
+  const usageDescription = `${usage.totalTokens.toLocaleString()} cumulative processed tokens: ${usage.input.toLocaleString()} input + ${usage.output.toLocaleString()} output + ${usage.cacheRead.toLocaleString()} cache reads + ${usage.cacheWrite.toLocaleString()} cache writes. Cached context is counted on each model call.`;
   return (
     <div className="stats-bar">
       <span title={model}>{model ?? 'Default model'}</span>
       {thinkingLevel && <span>{thinkingLevel}</span>}
       {contextUsage && <ContextMeter usage={contextUsage} />}
-      <span title={`${usage.totalTokens.toLocaleString()} total tokens`}>
-        {number.format(usage.totalTokens)} tok
-      </span>
+      <span title={usageDescription}>{number.format(usage.totalTokens)} tok</span>
       <span title={`$${usage.cost.toFixed(6)} total cost`}>${usage.cost.toFixed(3)}</span>
     </div>
   );

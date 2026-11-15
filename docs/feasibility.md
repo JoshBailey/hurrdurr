@@ -49,8 +49,10 @@ Session JSONL provides user/assistant/tool messages, assistant tool calls,
 model changes, token usage, and cost. Pi does not persist partial assistant
 messages, so updates arrive at message/tool boundaries rather than token by
 token. The backend reads the active branch and recomputes usage from assistant,
-tool, standalone usage, compaction, and branch-summary records. Context-window
-consumption uses Pi's projected-context helpers and latest valid assistant usage,
+tool, standalone usage, compaction, and branch-summary records. Cumulative processed
+tokens are derived from usage components like Pi's session stats and include cached
+context on every model call; they are not a count of unique conversation tokens.
+Context-window consumption uses Pi's projected-context helpers and latest valid assistant usage,
 plus estimates for trailing messages. `ModelRuntime` resolves the selected
 model's limit from the built-in catalog and the configured `models.json` without
 network access. Pre-compaction usage is treated as stale until a fresh assistant

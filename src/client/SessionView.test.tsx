@@ -89,7 +89,9 @@ describe('SessionView stats', () => {
     expect(meter.value).toBe(30);
     expect(meter.getAttribute('aria-valuetext')).toBe('60,000 of 200,000 context tokens (30.0%)');
     expect(screen.getByText(/Ctx 30%/)).toBeTruthy();
-    expect(screen.getByText('120 tok')).toBeTruthy();
+    expect(screen.getByText('120 tok').getAttribute('title')).toBe(
+      '120 cumulative processed tokens: 100 input + 20 output + 0 cache reads + 0 cache writes. Cached context is counted on each model call.',
+    );
   });
 
   it('shows pending context usage after compaction without a stale meter', () => {

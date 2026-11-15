@@ -112,12 +112,22 @@ function emptyUsage(): UsageTotals {
 
 function addUsage(target: UsageTotals, usage?: UsageLike): void {
   if (!usage) return;
-  target.input += usage.input ?? 0;
-  target.output += usage.output ?? 0;
-  target.cacheRead += usage.cacheRead ?? 0;
-  target.cacheWrite += usage.cacheWrite ?? 0;
+  const input = usage.input ?? 0;
+  const output = usage.output ?? 0;
+  const cacheRead = usage.cacheRead ?? 0;
+  const cacheWrite = usage.cacheWrite ?? 0;
+  target.input += input;
+  target.output += output;
+  target.cacheRead += cacheRead;
+  target.cacheWrite += cacheWrite;
   target.reasoning += usage.reasoning ?? 0;
-  target.totalTokens += usage.totalTokens ?? 0;
+  const hasTokenComponents = [usage.input, usage.output, usage.cacheRead, usage.cacheWrite].some(
+    (value) => value !== undefined,
+  );
+  // Match Pi's session stats instead of trusting provider-specific native total semantics.
+  target.totalTokens += hasTokenComponents
+    ? input + output + cacheRead + cacheWrite
+    : (usage.totalTokens ?? 0);
   target.cost += usage.cost?.total ?? 0;
 }
 
