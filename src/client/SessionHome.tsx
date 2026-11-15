@@ -92,7 +92,7 @@ export function SessionHome({
     >
       <header className="home-header">
         <div className="brand-lockup">
-          <img className="brand-avatar" src="/icons/derp-ram.webp" alt="" />
+          <img className="brand-avatar" src="/icons/icon-192.png" alt="" />
           <div>
             <span className="eyebrow">PRIVATE TAILNET</span>
             <h1>hurrdurr</h1>
