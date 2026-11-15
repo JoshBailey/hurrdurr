@@ -33,19 +33,19 @@
   --sidebar: var(--rp-overlay);
   --surface: var(--rp-surface);
   --surface-raised: var(--rp-overlay);
-  --border: var(--rp-highlight-med);
+  --border: var(--rp-highlight-high);
   --border-strong: var(--rp-highlight-high);
   --muted: var(--rp-subtle);
   --faint: var(--rp-muted);
   --text: var(--rp-text);
   --accent: var(--rp-pine);
   --accent-hover: color-mix(in srgb, var(--rp-pine) 88%, var(--rp-text));
-  --accent-soft: color-mix(in srgb, var(--rp-rose) 13%, var(--rp-surface));
+  --accent-soft: var(--rp-overlay);
   --accent-ink: var(--rp-surface);
-  --success: color-mix(in srgb, var(--rp-foam) 65%, var(--rp-text));
-  --success-fill: color-mix(in srgb, var(--rp-foam) 65%, var(--rp-text));
-  --success-fill-hover: color-mix(in srgb, var(--rp-foam) 55%, var(--rp-text));
-  --success-soft: color-mix(in srgb, var(--rp-foam) 12%, var(--rp-surface));
+  --success: var(--rp-pine);
+  --success-fill: var(--rp-pine);
+  --success-fill-hover: var(--accent-hover);
+  --success-soft: color-mix(in srgb, var(--rp-pine) 10%, var(--rp-surface));
   --danger: var(--rp-love);
   --danger-fill: color-mix(in srgb, var(--rp-love) 82%, var(--rp-text));
   --danger-fill-hover: color-mix(in srgb, var(--rp-love) 72%, var(--rp-text));
@@ -54,15 +54,15 @@
   --warning-fill: color-mix(in srgb, var(--rp-gold) 82%, var(--rp-surface));
   --warning-fill-hover: color-mix(in srgb, var(--rp-gold) 90%, var(--rp-surface));
   --warning-soft: color-mix(in srgb, var(--rp-gold) 13%, var(--rp-surface));
-  --info: var(--rp-pine);
-  --info-fill: var(--rp-pine);
-  --info-fill-hover: var(--accent-hover);
-  --info-soft: color-mix(in srgb, var(--rp-pine) 10%, var(--rp-surface));
+  --info: color-mix(in srgb, var(--rp-foam) 65%, var(--rp-text));
+  --info-fill: color-mix(in srgb, var(--rp-foam) 65%, var(--rp-text));
+  --info-fill-hover: color-mix(in srgb, var(--rp-foam) 55%, var(--rp-text));
+  --info-soft: color-mix(in srgb, var(--rp-foam) 10%, var(--rp-surface));
   --iris-fill: color-mix(in srgb, var(--rp-iris) 72%, var(--rp-text));
   --neutral-fill: color-mix(in srgb, var(--rp-subtle) 85%, var(--rp-text));
   --filled-ink: var(--rp-surface);
   --iris-soft: color-mix(in srgb, var(--rp-iris) 11%, var(--rp-surface));
-  --code-bg: var(--rp-highlight-low);
+  --code-bg: var(--rp-surface);
   --shadow: color-mix(in srgb, var(--rp-text) 12%, transparent);
 }
 
@@ -164,11 +164,11 @@ summary:focus-visible,
   transform: translateY(2px);
 }
 .secondary-button {
-  background: var(--surface-raised);
+  background: var(--surface);
   border-color: var(--border);
 }
 .secondary-button:hover:not(:disabled) {
-  background: var(--rp-highlight-low);
+  background: var(--surface-raised);
   border-color: var(--border-strong);
 }
 .icon-button {
@@ -267,7 +267,7 @@ summary:focus-visible,
 .segmented {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  background: var(--rp-highlight-low);
+  background: var(--surface);
   border: 1px solid var(--border);
   padding: 4px;
   border-radius: 16px;
@@ -281,7 +281,7 @@ summary:focus-visible,
   font-weight: 650;
 }
 .segmented button.active {
-  background: var(--rp-highlight-med);
+  background: var(--surface-raised);
   color: var(--text);
   box-shadow: 0 2px 0 var(--border-strong);
 }
@@ -341,7 +341,7 @@ summary:focus-visible,
   background: transparent;
 }
 .session-open:hover {
-  background: color-mix(in srgb, var(--rp-iris) 4%, transparent);
+  background: var(--surface-raised);
 }
 .session-card-top {
   display: flex;
@@ -387,7 +387,7 @@ summary:focus-visible,
   border: 0;
   border-radius: 12px;
   background: transparent;
-  color: var(--info);
+  color: var(--accent);
   transition:
     background-color 120ms ease,
     color 120ms ease,
@@ -403,8 +403,8 @@ summary:focus-visible,
   height: 18px;
 }
 .session-resume-button:hover {
-  background: var(--info-soft);
-  color: var(--info-fill-hover);
+  background: var(--success-soft);
+  color: var(--accent-hover);
 }
 .session-resume-button:active {
   transform: translateY(1px);
@@ -441,12 +441,12 @@ summary:focus-visible,
 .status-badge.idle,
 .status-badge.done {
   background: var(--success-fill);
-  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-foam) 45%, var(--rp-text));
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-pine) 65%, var(--rp-text));
   color: var(--filled-ink);
 }
 .status-badge.working {
   background: var(--info-fill);
-  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-pine) 65%, var(--rp-text));
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-foam) 45%, var(--rp-text));
   color: var(--filled-ink);
 }
 .status-badge.working .status-dot {
@@ -463,7 +463,7 @@ summary:focus-visible,
   color: var(--filled-ink);
 }
 .session-card:has(.status-badge.working) {
-  border-color: color-mix(in srgb, var(--rp-pine) 55%, var(--border));
+  border-color: color-mix(in srgb, var(--rp-foam) 55%, var(--border));
 }
 .session-card:has(.status-badge.blocked) {
   border-color: color-mix(in srgb, var(--rp-gold) 55%, var(--border));
@@ -578,7 +578,7 @@ summary:focus-visible,
   padding: 3px 7px;
   border-radius: 6px;
   background: var(--info-fill);
-  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-pine) 65%, var(--rp-text));
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-foam) 45%, var(--rp-text));
   color: var(--filled-ink);
   white-space: nowrap;
 }
@@ -716,20 +716,20 @@ summary:focus-visible,
   margin-left: 12vw;
 }
 .message.user .user-content {
-  background: var(--iris-fill);
-  border: 1px solid transparent;
+  background: var(--surface-raised);
+  border: 1px solid var(--border-strong);
   border-radius: 18px 18px 5px 18px;
-  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-iris) 50%, var(--rp-text));
-  color: var(--filled-ink);
+  box-shadow: 0 2px 0 var(--border-strong);
+  color: var(--text);
   padding: 10px 13px;
 }
 .message.user .markdown a {
-  color: var(--filled-ink);
+  color: var(--accent);
 }
 .message.user .markdown :not(pre) > code {
-  border-color: color-mix(in srgb, var(--rp-surface) 30%, transparent);
-  background: color-mix(in srgb, var(--rp-surface) 16%, transparent);
-  color: var(--filled-ink);
+  border-color: var(--border);
+  background: var(--code-bg);
+  color: var(--text);
 }
 .message-attachments {
   display: flex;
@@ -746,7 +746,7 @@ summary:focus-visible,
   max-width: 100%;
   min-width: 0;
   padding: 4px 8px;
-  border: 1px solid color-mix(in srgb, var(--rp-rose) 38%, var(--border));
+  border: 1px solid var(--border-strong);
   border-radius: 999px;
   background: var(--accent-soft);
   color: var(--text);
@@ -843,7 +843,7 @@ summary:focus-visible,
 .markdown blockquote {
   margin: 12px 0;
   padding: 2px 0 2px 13px;
-  border-left: 3px solid var(--rp-iris);
+  border-left: 3px solid var(--border-strong);
   color: var(--muted);
 }
 .markdown a {
@@ -879,47 +879,53 @@ summary:focus-visible,
   font-style: italic;
 }
 .hljs-keyword,
-.hljs-selector-tag,
 .hljs-doctag,
 .hljs-template-tag,
 .hljs-meta {
-  color: var(--rp-iris);
-}
-.hljs-title,
-.hljs-title.class_,
-.hljs-title.function_,
-.hljs-section,
-.hljs-name,
-.hljs-built_in {
   color: var(--rp-pine);
 }
+.hljs-selector-tag,
+.hljs-name,
+.hljs-tag,
+.hljs-title.class_,
+.hljs-type {
+  color: var(--info);
+}
+.hljs-title,
+.hljs-title.function_,
+.hljs-section,
+.hljs-built_in {
+  color: color-mix(in srgb, var(--rp-rose) 55%, var(--rp-text));
+}
 .hljs-string,
-.hljs-regexp,
-.hljs-addition,
-.hljs-attribute {
-  color: var(--rp-foam);
+.hljs-regexp {
+  color: var(--warning);
+}
+.hljs-addition {
+  color: var(--success);
+}
+.hljs-attribute,
+.hljs-selector-id,
+.hljs-selector-class {
+  color: var(--iris-fill);
 }
 .hljs-number,
 .hljs-literal,
 .hljs-symbol,
 .hljs-bullet,
 .hljs-link {
-  color: var(--rp-gold);
+  color: var(--warning);
 }
 .hljs-variable,
-.hljs-template-variable,
-.hljs-type,
-.hljs-selector-id,
-.hljs-selector-class {
-  color: var(--rp-love);
+.hljs-template-variable {
+  color: var(--text);
 }
-.hljs-tag,
 .hljs-operator,
 .hljs-punctuation {
-  color: var(--rp-rose);
+  color: var(--muted);
 }
 .hljs-deletion {
-  color: var(--rp-love);
+  color: var(--danger);
 }
 .hljs-emphasis {
   font-style: italic;
@@ -1017,7 +1023,7 @@ summary:focus-visible,
   flex: none;
   margin-left: auto;
   padding-top: 0;
-  color: var(--info);
+  color: var(--accent);
   font-size: 10px;
   font-weight: 700;
 }
@@ -1060,7 +1066,7 @@ summary:focus-visible,
 }
 .tool-call.running .tool-status {
   background: var(--info-fill);
-  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-pine) 65%, var(--rp-text));
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-foam) 45%, var(--rp-text));
   color: var(--filled-ink);
 }
 .tool-call.error .tool-status {
@@ -1123,12 +1129,12 @@ summary:focus-visible,
 .task-panel-item.creating .task-status-icon,
 .task-panel-item.in_progress .task-status-icon {
   background: var(--info-fill);
-  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-pine) 65%, var(--rp-text));
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-foam) 45%, var(--rp-text));
   color: var(--filled-ink);
 }
 .task-panel-item.completed .task-status-icon {
-  background: var(--rp-foam);
-  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-foam) 45%, var(--rp-text));
+  background: var(--success-fill);
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-pine) 65%, var(--rp-text));
   color: var(--filled-ink);
 }
 .task-panel-item.deleted .task-status-icon {
@@ -1157,14 +1163,14 @@ summary:focus-visible,
   overflow-wrap: anywhere;
 }
 .task-call.task-in_progress {
-  border-color: color-mix(in srgb, var(--rp-pine) 45%, var(--border));
+  border-color: color-mix(in srgb, var(--rp-foam) 45%, var(--border));
   background: var(--info-soft);
 }
 .task-call.task-in_progress .tool-title strong {
   color: var(--info);
 }
 .task-call.task-completed {
-  border-color: color-mix(in srgb, var(--rp-foam) 45%, var(--border));
+  border-color: color-mix(in srgb, var(--rp-pine) 45%, var(--border));
   background: var(--success-soft);
 }
 .task-call.task-completed .tool-title strong {
@@ -1210,12 +1216,12 @@ summary:focus-visible,
 .task-state.creating,
 .task-state.in_progress {
   background: var(--info-fill);
-  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-pine) 65%, var(--rp-text));
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-foam) 45%, var(--rp-text));
   color: var(--filled-ink);
 }
 .task-state.completed {
   background: var(--success-fill);
-  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-foam) 45%, var(--rp-text));
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-pine) 65%, var(--rp-text));
   color: var(--filled-ink);
 }
 .task-state.completed::before {
@@ -1338,13 +1344,13 @@ summary:focus-visible,
   border: 0;
   border-top: 1px solid var(--border);
   border-radius: 0 0 8px 8px;
-  background: var(--surface-raised);
-  color: var(--info);
+  background: var(--surface);
+  color: var(--accent);
   font-size: 11px;
   font-weight: 650;
 }
 .tool-expand:hover {
-  background: var(--rp-highlight-med);
+  background: var(--surface-raised);
 }
 .tool-image-button {
   display: block;
@@ -1422,13 +1428,13 @@ summary:focus-visible,
   place-items: center;
   border: 1px solid var(--border);
   border-radius: 9px;
-  background: var(--surface-raised);
+  background: var(--surface);
   color: var(--text);
   font-size: 22px;
   line-height: 1;
 }
 .image-viewer-control:hover:not(:disabled) {
-  background: var(--rp-highlight-low);
+  background: var(--surface-raised);
 }
 .image-viewer-reset {
   padding: 0 10px;
@@ -1590,7 +1596,7 @@ summary:focus-visible,
 }
 .working-tree-toolbar .workspace-path-button:hover {
   background: transparent;
-  color: var(--info);
+  color: var(--accent);
   text-decoration: underline;
   text-underline-offset: 3px;
 }
@@ -1650,10 +1656,10 @@ summary:focus-visible,
 .working-tree-summary span:first-child {
   margin-right: auto;
 }
-.diff-additions {
+.working-tree-toolbar .diff-additions {
   color: var(--success);
 }
-.diff-deletions {
+.working-tree-toolbar .diff-deletions {
   color: var(--danger);
 }
 .working-tree-view > .diff-view {
@@ -1857,7 +1863,7 @@ summary:focus-visible,
 }
 .attach-button:hover:not(:disabled) {
   background: transparent;
-  color: var(--info);
+  color: var(--accent);
 }
 .composer-wrap {
   flex: none;
@@ -1931,12 +1937,12 @@ summary:focus-visible,
   opacity: 1;
 }
 .send-button.working {
-  background: var(--warning-fill);
-  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-gold) 60%, var(--rp-text));
-  color: var(--rp-text);
+  background: var(--danger-fill);
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-love) 55%, var(--rp-text));
+  color: var(--filled-ink);
 }
 .send-button.working:hover:not(:disabled) {
-  background: var(--warning-fill-hover);
+  background: var(--danger-fill-hover);
 }
 .send-button.blocked {
   background: var(--warning-fill);
@@ -1947,12 +1953,12 @@ summary:focus-visible,
   background: var(--warning-fill-hover);
 }
 .send-button.error {
-  background: var(--danger-fill);
-  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-love) 55%, var(--rp-text));
-  color: var(--filled-ink);
+  background: var(--accent);
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-pine) 65%, var(--rp-text));
+  color: var(--accent-ink);
 }
 .send-button.error:hover:not(:disabled) {
-  background: var(--danger-fill-hover);
+  background: var(--accent-hover);
 }
 .send-button.unknown {
   background: var(--neutral-fill);
@@ -1982,7 +1988,7 @@ summary:focus-visible,
   padding: 10px 20px max(22px, env(safe-area-inset-bottom));
   border: 1px solid var(--border);
   border-radius: 22px 22px 0 0;
-  background: var(--surface);
+  background: var(--surface-raised);
   box-shadow: 0 -20px 70px var(--shadow);
 }
 .dialog-handle {
@@ -2110,9 +2116,9 @@ summary:focus-visible,
   transform: translateX(-50%);
   padding: 7px 12px;
   border-radius: 999px;
-  background: var(--accent);
-  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-pine) 65%, var(--rp-text));
-  color: var(--accent-ink);
+  background: var(--info-fill);
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-foam) 45%, var(--rp-text));
+  color: var(--filled-ink);
   font-size: 11px;
   font-weight: 700;
 }
@@ -2163,7 +2169,7 @@ summary:focus-visible,
   box-shadow: 0 2px 0 var(--border-strong);
 }
 .copy-button.is-copied {
-  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-foam) 45%, var(--rp-text));
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-pine) 65%, var(--rp-text));
 }
 .attachment-remove:hover:not(:disabled) {
   box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-love) 55%, var(--rp-text));
@@ -2172,7 +2178,7 @@ summary:focus-visible,
   box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-gold) 55%, var(--rp-text));
 }
 .message-attachment {
-  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-rose) 45%, var(--border));
+  box-shadow: 0 2px 0 var(--border-strong);
 }
 .error-toast button {
   background: color-mix(in srgb, var(--rp-surface) 10%, transparent);
@@ -2301,6 +2307,7 @@ summary:focus-visible,
   }
   .session-sidebar .session-card.selected {
     border-color: var(--accent);
+    background: var(--surface-raised);
     box-shadow:
       inset 3px 0 var(--accent),
       0 2px 0 var(--border-strong);
