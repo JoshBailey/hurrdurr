@@ -39,11 +39,11 @@ at 1440×900 and mobile screenshots at 390×844.
 
 ### Mobile
 
-| Session launcher                                                                                                  | Rich conversation                                                                                      |
-| ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| ![Live session list with status badge](docs/screenshots/session-list.png)                                         | ![Collapsed Run and Read cards, task progress, and mobile composer](docs/screenshots/conversation.png) |
-| **Session changes**                                                                                               | **Tool and task details**                                                                              |
-| ![Changes toggle with file totals and highlighted working-tree code diff](docs/screenshots/working-tree-diff.png) | ![Edit tool with highlighted diff and completed task details](docs/screenshots/tool-diff.png)          |
+| Session launcher                                                                                                       | Rich conversation                                                                                             |
+| ---------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| ![Live session list with status badge](docs/screenshots/session-list.png)                                              | ![Collapsed Run and Read cards, pinned task progress, and mobile composer](docs/screenshots/conversation.png) |
+| **Session changes**                                                                                                    | **Tool and task details**                                                                                     |
+| ![Session changes with file totals, branch details, and highlighted code diff](docs/screenshots/working-tree-diff.png) | ![Edit tool with highlighted diff and pinned task status](docs/screenshots/tool-diff.png)                     |
 
 ## Security and limits
 
