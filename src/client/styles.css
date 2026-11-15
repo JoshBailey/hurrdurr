@@ -261,7 +261,7 @@ summary:focus-visible,
   position: sticky;
   top: 0;
   z-index: 3;
-  background: var(--bg);
+  background: var(--surface-raised);
   padding: 4px 0 14px;
 }
 .segmented {
