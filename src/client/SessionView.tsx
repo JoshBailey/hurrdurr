@@ -52,7 +52,9 @@ function Stats({ detail }: { detail?: SessionDetail }) {
       <span title={model}>{model ?? 'Default model'}</span>
       {thinkingLevel && <span>{thinkingLevel}</span>}
       {contextUsage && <ContextMeter usage={contextUsage} />}
-      <span title={usageDescription}>{number.format(usage.totalTokens)} tok</span>
+      <span title={usageDescription}>
+        {number.format(usage.input)}/{number.format(usage.output)} tok
+      </span>
       <span title={`$${usage.cost.toFixed(6)} total cost`}>${usage.cost.toFixed(3)}</span>
     </div>
   );

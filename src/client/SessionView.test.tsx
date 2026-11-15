@@ -69,12 +69,12 @@ describe('SessionView stats', () => {
       stats: {
         model: 'openai/gpt-test',
         usage: {
-          input: 100,
-          output: 20,
+          input: 64_000,
+          output: 3_500,
           cacheRead: 0,
           cacheWrite: 0,
           reasoning: 0,
-          totalTokens: 120,
+          totalTokens: 67_500,
           cost: 0.25,
         },
         contextUsage: { tokens: 60_000, contextWindow: 200_000, percent: 30 },
@@ -89,8 +89,8 @@ describe('SessionView stats', () => {
     expect(meter.value).toBe(30);
     expect(meter.getAttribute('aria-valuetext')).toBe('60,000 of 200,000 context tokens (30.0%)');
     expect(screen.getByText(/Ctx 30%/)).toBeTruthy();
-    expect(screen.getByText('120 tok').getAttribute('title')).toBe(
-      '120 cumulative processed tokens: 100 input + 20 output + 0 cache reads + 0 cache writes. Cached context is counted on each model call.',
+    expect(screen.getByText('64K/3.5K tok').getAttribute('title')).toBe(
+      '67,500 cumulative processed tokens: 64,000 input + 3,500 output + 0 cache reads + 0 cache writes. Cached context is counted on each model call.',
     );
   });
 
