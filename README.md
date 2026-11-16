@@ -9,6 +9,8 @@ rather than mirroring the whole terminal.
 - Discover live Pi terminals and search arbitrary Pi history.
 - Render Markdown/GFM, highlighted code, collapsible tool calls/results, diffs,
   session model/token/cost totals, and current context-window consumption.
+- Track read-only task and subagent lifecycle progress in pinned panels above the
+  composer, including parallel and scripted-workflow child outcomes.
 - Review session-specific Git changes for managed live and historical sessions,
   including commits, staged, unstaged, and untracked files relative to the
   session's original baseline.

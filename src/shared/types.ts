@@ -81,6 +81,7 @@ export interface MessageItem {
   stopReason?: string;
   errorMessage?: string;
   customType?: string;
+  details?: unknown;
 }
 
 export interface ToolItem {

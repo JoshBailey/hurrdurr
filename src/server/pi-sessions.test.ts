@@ -128,6 +128,49 @@ describe('projectTranscript', () => {
     });
   });
 
+  it('retains subagent lifecycle details while filtering other hidden custom messages', () => {
+    const result = projectTranscript(
+      [
+        entry({
+          type: 'custom_message',
+          id: 'completion',
+          parentId: null,
+          timestamp: '2026-01-01T00:00:00.000Z',
+          customType: 'subagent-notify',
+          content: 'Background task completed: **Explore**',
+          display: false,
+          details: { runs: [{ runId: 'run-1', agent: 'Explore', status: 'completed' }] },
+        }),
+        entry({
+          type: 'custom_message',
+          id: 'hidden',
+          parentId: 'completion',
+          timestamp: '2026-01-01T00:00:01.000Z',
+          customType: 'internal-extension-state',
+          content: 'Do not project this',
+          display: false,
+        }),
+        entry({
+          type: 'custom_message',
+          id: 'request',
+          parentId: 'hidden',
+          timestamp: '2026-01-01T00:00:02.000Z',
+          customType: 'subagent_supervisor_request',
+          content: 'A decision is required',
+          display: true,
+        }),
+      ],
+      summary,
+    );
+
+    expect(result.items.map((item) => item.id)).toEqual(['completion', 'request']);
+    expect(result.items[0]).toMatchObject({
+      role: 'custom',
+      customType: 'subagent-notify',
+      details: { runs: [{ runId: 'run-1', agent: 'Explore', status: 'completed' }] },
+    });
+  });
+
   it('uses only the current branch for transcript and usage', () => {
     const result = projectTranscript(
       [

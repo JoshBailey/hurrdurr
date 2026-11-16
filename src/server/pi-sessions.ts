@@ -151,6 +151,14 @@ function displayContent(content: unknown): DisplayContent[] {
   });
 }
 
+function shouldProjectCustomMessage(display: boolean | undefined, customType: string | undefined) {
+  return (
+    display === true ||
+    customType === 'subagent-notify' ||
+    customType === 'subagent-incremental-child-notify'
+  );
+}
+
 function activeBranch(entries: SessionEntry[]): SessionEntry[] {
   const byId = new Map(entries.map((entry) => [entry.id, entry]));
   const branch: SessionEntry[] = [];
@@ -271,6 +279,7 @@ function messageItem(
     ...(message?.stopReason ? { stopReason: message.stopReason } : {}),
     ...(errorMessage ? { errorMessage } : {}),
     ...(message?.customType ? { customType: message.customType } : {}),
+    ...(message?.details !== undefined ? { details: message.details } : {}),
   };
 }
 
@@ -310,10 +319,11 @@ export function projectTranscript(
       continue;
     }
     if (entry.type === 'custom_message') {
-      if (entry.display) {
+      if (shouldProjectCustomMessage(entry.display, entry.customType)) {
         items.push(
           messageItem(entry, 'custom', entry.content, {
             customType: entry.customType,
+            details: entry.details,
             timestamp: Date.parse(entry.timestamp),
           }),
         );
@@ -329,7 +339,9 @@ export function projectTranscript(
       continue;
     }
     if (message.role === 'custom') {
-      if (message.display) items.push(messageItem(entry, 'custom', message.content, message));
+      if (shouldProjectCustomMessage(message.display, message.customType)) {
+        items.push(messageItem(entry, 'custom', message.content, message));
+      }
       continue;
     }
     if (message.role === 'bashExecution') {

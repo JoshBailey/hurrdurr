@@ -10,6 +10,7 @@ import { api } from './api';
 import { ConfirmDialog } from './ConfirmDialog';
 import { PromptComposer } from './PromptComposer';
 import { SessionDiffView } from './SessionDiffView';
+import { SubagentPanel } from './SubagentPanel';
 import { TaskPanel } from './TaskPanel';
 import { Transcript } from './Transcript';
 
@@ -318,6 +319,7 @@ export function SessionView({
                     </button>
                   )}
                 </div>
+                <SubagentPanel items={detail?.items ?? []} />
                 <TaskPanel items={detail?.items ?? []} />
               </>
             )}

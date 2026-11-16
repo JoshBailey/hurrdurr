@@ -251,6 +251,15 @@ describe('SessionView task area', () => {
       summary,
       items: [
         {
+          id: 'tool-subagent',
+          type: 'tool',
+          callId: 'call-subagent',
+          name: 'subagent',
+          arguments: { agent: 'Explore', task: 'Inspect transcript activity' },
+          timestamp: 1,
+          status: 'running',
+        },
+        {
           id: 'tool-create',
           type: 'tool',
           callId: 'call-create',
@@ -276,12 +285,17 @@ describe('SessionView task area', () => {
     const { rerender } = render(<SessionView summary={summary} detail={detail} {...props()} />);
 
     const transcript = screen.getByRole('region', { name: 'Session transcript' });
+    const subagents = screen.getByRole('region', { name: 'Subagent progress' });
     const tasks = screen.getByRole('region', { name: 'Session tasks' });
     const composer = screen.getByRole('textbox', { name: 'Message Pi' });
     expect(
-      transcript.compareDocumentPosition(tasks) & Node.DOCUMENT_POSITION_FOLLOWING,
+      transcript.compareDocumentPosition(subagents) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      subagents.compareDocumentPosition(tasks) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     expect(tasks.compareDocumentPosition(composer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByRole('img', { name: 'Running' })).toBeTruthy();
     expect(screen.getByRole('img', { name: 'Pending' })).toBeTruthy();
 
     detail.items.push({

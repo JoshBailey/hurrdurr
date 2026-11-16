@@ -130,6 +130,7 @@ textarea:focus-visible,
 select:focus-visible,
 summary:focus-visible,
 .conversation-scroll:focus-visible,
+.subagent-panel:focus-visible,
 .task-panel:focus-visible,
 .tool-title:focus-visible,
 .tool-scroll:focus-visible,
@@ -1096,11 +1097,72 @@ summary:focus-visible,
 .tool-call.error .tool-status {
   color: var(--danger);
 }
+.task-panel.subagent-panel {
+  --subagent-heading-height: 34px;
+  max-height: calc(var(--task-row-height) * 4 + var(--subagent-heading-height) + 6px);
+}
+.subagent-panel-heading,
+.task-panel-heading {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: min(100%, 820px);
+  min-height: var(--subagent-heading-height);
+  margin: 0 auto;
+  padding: 5px 14px 3px;
+  background: var(--surface);
+  box-shadow: 0 1px 0 var(--border);
+  color: var(--muted);
+  font-size: 11px;
+}
+.subagent-panel-heading strong,
+.task-panel-heading strong {
+  color: var(--text);
+  font-size: 12px;
+}
+.subagent-panel-heading span {
+  text-align: right;
+}
+.subagent-panel-subject {
+  display: flex;
+  align-items: baseline;
+  flex: 1;
+  gap: 8px;
+  min-width: 0;
+}
+.subagent-panel-type {
+  flex: none;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.4;
+}
+.subagent-panel-item.completed .task-panel-subject,
+.subagent-panel-item.stopped .task-panel-subject {
+  color: var(--muted);
+}
+.subagent-panel-item.running .subagent-status-icon {
+  color: var(--info);
+}
+.subagent-panel-item.running .status-dot {
+  animation: status-pulse 1.4s ease-in-out infinite;
+}
+.subagent-panel-item.completed .subagent-status-icon {
+  color: var(--success);
+}
+.subagent-panel-item.failed .subagent-status-icon,
+.subagent-panel-item.paused .subagent-status-icon,
+.subagent-panel-item.stopped .subagent-status-icon {
+  color: var(--danger);
+}
 .task-panel {
   --task-row-height: 32px;
   flex: 0 1 auto;
   min-height: 0;
-  max-height: calc(var(--task-row-height) * 4 + 6px);
+  max-height: calc(var(--task-row-height) * 4 + var(--subagent-heading-height, 34px) + 6px);
   overflow-y: auto;
   overscroll-behavior: contain;
   border-top: 1px solid var(--border);

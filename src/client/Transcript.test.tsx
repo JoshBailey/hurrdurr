@@ -288,7 +288,7 @@ describe('Transcript tools', () => {
     expect(screen.getByText('complete fetched body')).toBeDefined();
   });
 
-  it('shows a subagent task and result without recursively nesting transcript items', () => {
+  it('projects subagent launches and lifecycle notices out of the chronological stream', () => {
     render(
       <Transcript
         items={[
@@ -297,16 +297,21 @@ describe('Transcript tools', () => {
             { agent: 'Explore', task: 'Inspect the transcript renderer', worktree: false },
             textResult('Renderer findings'),
           ),
+          {
+            id: 'completion',
+            type: 'message',
+            role: 'custom',
+            customType: 'subagent-notify',
+            content: [{ type: 'text', text: 'Background task completed: **Explore**' }],
+            timestamp: 2,
+          },
         ]}
       />,
     );
 
-    expect(screen.getByRole('article', { name: 'Delegate Explore' })).toBeDefined();
-    expect(screen.getByLabelText('Delegated task').textContent).toBe(
-      'Inspect the transcript renderer',
-    );
-    expect(screen.getByLabelText('Result').textContent).toBe('Renderer findings');
-    expect(screen.getByLabelText('Options').textContent).toContain('"worktree": false');
+    expect(screen.queryByRole('article', { name: 'Delegate Explore' })).toBeNull();
+    expect(screen.queryByText('Background task completed: **Explore**')).toBeNull();
+    expect(screen.queryByText('No persisted messages yet. Send a prompt to begin.')).toBeNull();
   });
 
   it('projects task creation into the task panel instead of a tool card', () => {

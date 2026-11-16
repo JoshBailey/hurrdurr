@@ -42,6 +42,8 @@ describe('TaskPanel', () => {
     render(<TaskPanel items={[createdTask()]} />);
 
     const panel = screen.getByRole('region', { name: 'Session tasks' });
+    expect(within(panel).getByText('Tasks')).toBeDefined();
+    expect(panel.firstElementChild?.className).toBe('task-panel-heading');
     expect(within(panel).getByText('Improve task activity')).toBeDefined();
     expect(within(panel).getByRole('img', { name: 'Pending' })).toBeDefined();
     expect(within(panel).queryByText('#42')).toBeNull();

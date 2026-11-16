@@ -1,5 +1,6 @@
 import type { DisplayContent, MessageItem, TranscriptItem } from '../shared/types';
 import { Markdown } from './Markdown';
+import { isDedicatedSubagentItem } from './SubagentPanel';
 import { isDedicatedTaskTool } from './TaskPanel';
 import { BashCard, ToolCard } from './ToolCall';
 import { UserContent } from './UserContent';
@@ -50,7 +51,7 @@ export function Transcript({ items }: { items: TranscriptItem[] }) {
   return (
     <div className="transcript">
       {items
-        .filter((item) => !isDedicatedTaskTool(item))
+        .filter((item) => !isDedicatedTaskTool(item) && !isDedicatedSubagentItem(item))
         .map((item) =>
           item.type === 'message' ? (
             <MessageCard item={item} key={item.id} />

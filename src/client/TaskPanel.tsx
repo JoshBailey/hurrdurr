@@ -202,6 +202,9 @@ export function TaskPanel({ items }: { items: TranscriptItem[] }) {
 
   return (
     <section className="task-panel" aria-label="Session tasks" tabIndex={0} ref={panelRef}>
+      <div className="task-panel-heading">
+        <strong>Tasks</strong>
+      </div>
       <ul className="task-panel-list" aria-label="Task list">
         {tasks.map((task) => (
           <li className={`task-panel-item ${taskStatusClass(task.status)}`} key={task.key}>

@@ -63,6 +63,15 @@ iterates the per-cwd directories beneath Pi's session root. Real-data validation
 projected a live transcript with messages, tools, model, thinking level, and
 usage/cost.
 
+The UI projects task calls and Pi-subagent launch/lifecycle records into pinned,
+read-only progress panels rather than duplicating them in the chronological tool
+stream. Subagent launch acknowledgements remain active while detached work runs;
+`subagent-notify` and `subagent-incremental-child-notify` records reconcile terminal
+and per-child states even when Pi marks those context notices `display: false`.
+Their structured details are retained by the API projection. Other hidden custom
+messages remain omitted, and Hurrdurr does not read async run-state files, subscribe
+to child activity, or expose subagent mutation controls.
+
 ## Session workspaces and diff attribution
 
 Managed sessions run in per-session Git worktrees rather than the source
