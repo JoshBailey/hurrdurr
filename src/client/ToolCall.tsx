@@ -5,6 +5,7 @@ import type { ReactNode } from 'react';
 import type { BashItem, DisplayContent, ToolItem } from '../shared/types';
 import { DiffPatch } from './DiffPatch';
 import { ImageViewer } from './ImageViewer';
+import { isSubagentActionTool, SubagentActionCard } from './SubagentActionCard';
 import {
   parseTaskGetResult,
   parseTaskListResult,
@@ -523,6 +524,11 @@ function CollapsibleToolHeader({
 }
 
 export function ToolCard({ tool }: { tool: ToolItem }) {
+  if (isSubagentActionTool(tool)) return <SubagentActionCard tool={tool} />;
+  return <StandardToolCard tool={tool} />;
+}
+
+function StandardToolCard({ tool }: { tool: ToolItem }) {
   const presentation = presentTool(tool);
   const { kind, action, target } = presentation;
   const hasImageContent =

@@ -1051,6 +1051,90 @@ summary:focus-visible,
   font-size: 10px;
   font-weight: 700;
 }
+.subagent-action .tool-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.subagent-action-outcome {
+  flex: none;
+  max-width: 45%;
+  overflow: hidden;
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.subagent-action.running .subagent-action-outcome {
+  color: var(--info);
+}
+.subagent-action.error .subagent-action-outcome {
+  color: var(--danger);
+}
+.subagent-action.running .subagent-status-icon {
+  color: var(--info);
+}
+.subagent-action.running .status-dot {
+  animation: status-pulse 1.4s ease-in-out infinite;
+}
+.subagent-action.completed .subagent-status-icon {
+  color: var(--success);
+}
+.subagent-action.error .subagent-status-icon {
+  color: var(--danger);
+}
+.subagent-action-body {
+  font-size: 12px;
+}
+.subagent-action-error {
+  margin: 0;
+  color: var(--danger);
+  white-space: pre-wrap;
+}
+.subagent-action-validation h4 {
+  margin: 8px 0 4px;
+  color: var(--text);
+  font-size: 12px;
+}
+.subagent-action-validation p,
+.subagent-action-validation ul,
+.subagent-action-commands {
+  margin: 0;
+}
+.subagent-action-validation ul {
+  padding-left: 20px;
+}
+.subagent-action-commands {
+  padding: 0;
+  list-style: none;
+}
+.subagent-action-commands > li + li {
+  margin-top: 10px;
+}
+.subagent-action-commands > li > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 4px;
+}
+.subagent-action-commands code {
+  overflow-wrap: anywhere;
+}
+.subagent-action-technical {
+  margin-top: 10px;
+  border-top: 1px solid var(--border);
+}
+.subagent-action-technical summary {
+  min-height: 44px;
+  padding: 12px 0 4px;
+  color: var(--accent);
+  cursor: pointer;
+  font-size: 11px;
+  font-weight: 650;
+}
+.subagent-action-technical .tool-section-label {
+  margin-top: 8px;
+}
 .tool-title {
   flex: 1;
   min-width: 0;
