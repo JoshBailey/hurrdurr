@@ -224,8 +224,10 @@ summary:focus-visible,
 
 .home-shell {
   width: min(100%, 880px);
+  min-height: 100dvh;
   margin: 0 auto;
   padding: max(22px, env(safe-area-inset-top)) 16px 50px;
+  background: var(--sidebar);
 }
 .home-header {
   display: flex;
@@ -263,7 +265,7 @@ summary:focus-visible,
   position: sticky;
   top: 0;
   z-index: 3;
-  background: var(--surface-raised);
+  background: var(--sidebar);
   padding: 4px 0 14px;
 }
 .segmented {
@@ -308,6 +310,10 @@ summary:focus-visible,
 }
 .search-input::placeholder {
   color: var(--muted);
+}
+.new-session-button {
+  width: 100%;
+  margin-top: 12px;
 }
 .session-list {
   display: grid;
@@ -655,10 +661,22 @@ summary:focus-visible,
   overflow-y: auto;
   overscroll-behavior: contain;
 }
+.working-indicator {
+  width: min(100%, 820px);
+  margin: 0 auto;
+  padding: 0 16px 20px;
+}
+.working-label {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 650;
+}
 .working-logo {
   width: 40px;
   height: 40px;
-  margin: 2px 0 12px 2px;
+  margin-left: 10px;
   animation: working-logo-spin 1.6s linear infinite;
 }
 .working-logo img {
@@ -702,6 +720,9 @@ summary:focus-visible,
   width: min(100%, 820px);
   margin: 0 auto;
   padding: 18px 12px 30px;
+}
+.transcript:has(+ .working-indicator) {
+  padding-bottom: 0;
 }
 .message {
   margin-bottom: 18px;
@@ -2302,9 +2323,6 @@ summary:focus-visible,
   .session-sidebar .home-header h1 {
     font-size: 30px;
   }
-  .session-sidebar .home-header .primary-button {
-    padding: 0 14px;
-  }
   .session-sidebar .home-controls {
     position: static;
     flex: none;
@@ -2324,13 +2342,15 @@ summary:focus-visible,
   }
   .session-sidebar .session-card.selected {
     border-color: var(--accent);
-    background: var(--surface-raised);
     box-shadow:
       inset 3px 0 var(--accent),
       0 2px 0 var(--border-strong);
   }
   .session-sidebar .session-open {
     padding: 14px;
+  }
+  .session-sidebar .session-card.selected .session-open {
+    background: transparent;
   }
   .desktop-session-view {
     width: 100%;

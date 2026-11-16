@@ -105,14 +105,8 @@ export function SessionHome({
       <header className="home-header">
         <div className="brand-lockup">
           <img className="brand-avatar" src="/icons/icon-192.png" alt="" />
-          <div>
-            <span className="eyebrow">PRIVATE TAILNET</span>
-            <h1>hurrdurr</h1>
-          </div>
+          <h1>hurrdurr</h1>
         </div>
-        <button className="primary-button" type="button" onClick={onNew} disabled={busy}>
-          + New
-        </button>
       </header>
       <div className="home-controls">
         <div className="segmented" aria-label="Session type">
@@ -139,6 +133,14 @@ export function SessionHome({
           placeholder="Search sessions"
           aria-label="Search sessions"
         />
+        <button
+          className="primary-button new-session-button"
+          type="button"
+          onClick={onNew}
+          disabled={busy}
+        >
+          New Session
+        </button>
       </div>
       <section className="session-list" aria-live="polite">
         {filtered.map((session) => (

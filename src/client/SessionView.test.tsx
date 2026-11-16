@@ -224,10 +224,13 @@ describe('SessionView working indicator', () => {
     const { rerender } = render(<SessionView summary={summary} detail={detail} {...props()} />);
 
     const indicator = screen.getByRole('status', { name: 'Pi is working' });
-    expect(indicator.className).toBe('working-logo');
+    expect(indicator.className).toBe('working-indicator');
     expect(indicator.previousElementSibling?.className).toBe('transcript');
     expect(indicator.parentElement?.className).toBe('conversation-scroll');
-    expect(indicator.querySelector('img')?.getAttribute('src')).toBe('/icons/icon-192.png');
+    expect(within(indicator).getByText('Working…')).toBeTruthy();
+    expect(indicator.querySelector('.working-logo img')?.getAttribute('src')).toBe(
+      '/icons/icon-192.png',
+    );
 
     const doneSummary = liveSession('done');
     rerender(

@@ -293,8 +293,15 @@ export function SessionView({
                       <>
                         <Transcript items={detail.items} />
                         {summary.status === 'working' && (
-                          <div className="working-logo" role="status" aria-label="Pi is working">
-                            <img src="/icons/icon-192.png" alt="" />
+                          <div
+                            className="working-indicator"
+                            role="status"
+                            aria-label="Pi is working"
+                          >
+                            <span className="working-label">Working…</span>
+                            <div className="working-logo">
+                              <img src="/icons/icon-192.png" alt="" />
+                            </div>
                           </div>
                         )}
                       </>
