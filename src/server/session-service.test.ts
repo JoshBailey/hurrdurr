@@ -139,10 +139,10 @@ describe('bootstrap repository labels', () => {
     tempDirs.push(root);
     await mkdir(join(root, 'demo'), { recursive: true });
     const historical: SessionSummary = {
-      id: 'history:a',
+      id: 'history:old',
       kind: 'history',
-      sessionId: 'session-a',
-      path: '/sessions/a.jsonl',
+      sessionId: 'session-old',
+      path: '/sessions/old.jsonl',
       name: 'Session A',
       cwd: '/opaque/worktree-id',
       preview: '',
@@ -150,7 +150,15 @@ describe('bootstrap repository labels', () => {
       modified: '2026-01-01T00:00:00.000Z',
     };
     const store = {
-      listHistory: vi.fn().mockResolvedValue([historical]),
+      listHistory: vi.fn().mockResolvedValue([
+        {
+          ...historical,
+          id: 'history:a',
+          sessionId: 'session-a',
+          path: '/sessions/a.jsonl',
+        },
+        historical,
+      ]),
     } as unknown as PiSessionStore;
     const workspaces = {
       get: vi.fn().mockResolvedValue({ repositoryRoot: join(root, 'demo') }),
@@ -169,6 +177,55 @@ describe('bootstrap repository labels', () => {
     expect(bootstrap.liveSessions[0]?.repositoryName).toBe('demo');
     expect(bootstrap.historicalSessions[0]?.repositoryName).toBe('demo');
     expect(workspaces.get).toHaveBeenCalledWith('session-a');
+    expect(workspaces.get).toHaveBeenCalledWith('session-old');
+  });
+
+  it('excludes live sessions from history by path and stable session ID', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'hurrdurr-live-history-'));
+    tempDirs.push(root);
+    await mkdir(join(root, 'demo'), { recursive: true });
+    const historical = ['a', 'b', 'archived'].map((sessionId): SessionSummary => ({
+      id: `history:${sessionId}`,
+      kind: 'history',
+      sessionId: `session-${sessionId}`,
+      path: `/sessions/${sessionId}.jsonl`,
+      name: `Session ${sessionId}`,
+      cwd: '/projects/demo',
+      preview: '',
+      messageCount: 0,
+      modified: '2026-01-01T00:00:00.000Z',
+    }));
+    const store = {
+      listHistory: vi.fn().mockResolvedValue(historical),
+    } as unknown as PiSessionStore;
+    const idOnlyAgent = {
+      ...agent('done'),
+      pane_id: 'w1:p2',
+      agent_session: {
+        agent: 'pi',
+        source: 'herdr-core:pi',
+        kind: 'id' as const,
+        value: 'session-b',
+      },
+    };
+    const snapshot: HerdrSnapshot = {
+      version: '0.9.5',
+      protocol: 22,
+      agents: [agent('idle'), idOnlyAgent],
+      workspaces: [],
+    };
+    const herdr = { snapshot: vi.fn().mockResolvedValue(snapshot) } as unknown as HerdrClient;
+    const workspaces = {
+      get: vi.fn().mockResolvedValue(undefined),
+    } as unknown as SessionWorkspaceStore;
+    const service = new SessionService(root, herdr, store, workspaces);
+
+    const bootstrap = await service.bootstrap();
+
+    expect(bootstrap.liveSessions.map((session) => session.paneId)).toEqual(['w1:p1', 'w1:p2']);
+    expect(bootstrap.historicalSessions.map((session) => session.path)).toEqual([
+      '/sessions/archived.jsonl',
+    ]);
   });
 });
 

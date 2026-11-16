@@ -123,9 +123,22 @@ export class SessionService {
       this.liveSessions(),
       this.store.listHistory(),
     ]);
+    const livePaths = new Set(
+      live.map((session) => session.path).filter((path): path is string => Boolean(path)),
+    );
+    const liveSessionIds = new Set(
+      live
+        .map((session) => session.sessionId)
+        .filter((sessionId): sessionId is string => Boolean(sessionId)),
+    );
+    const nonLiveHistory = historical.filter(
+      (session) =>
+        !(session.path && livePaths.has(session.path)) &&
+        !(session.sessionId && liveSessionIds.has(session.sessionId)),
+    );
     const [liveSessions, historicalSessions] = await Promise.all([
       Promise.all(live.map((session) => this.withRepositoryName(session))),
-      Promise.all(historical.map((session) => this.withRepositoryName(session))),
+      Promise.all(nonLiveHistory.map((session) => this.withRepositoryName(session))),
     ]);
     return {
       projectsRoot: this.projectsRoot,
