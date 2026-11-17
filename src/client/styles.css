@@ -1682,8 +1682,13 @@ summary:focus-visible,
   line-height: 1.5;
   white-space: pre;
 }
+/* Size the line stack to the widest line so added/removed backgrounds
+   span the full horizontal scroll width, not just the visible viewport. */
+.diff-lines {
+  width: max-content;
+  min-width: 100%;
+}
 .diff-line {
-  min-width: max-content;
   padding: 0 10px;
 }
 .diff-line.added {

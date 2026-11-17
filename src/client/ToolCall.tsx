@@ -367,20 +367,22 @@ function ChangedText({ oldText, newText, label }: EditPair & { label: string }) 
   return (
     <ExpandableToolRegion lineCount={lineCount} label={label}>
       <pre className="diff-view" aria-label={label} tabIndex={0}>
-        {parts.flatMap((part, partIndex) =>
-          part.value
-            .replace(/\n$/, '')
-            .split('\n')
-            .map((line, lineIndex) => (
-              <div
-                className={`diff-line ${part.added ? 'added' : part.removed ? 'removed' : ''}`}
-                key={`${partIndex}-${lineIndex}`}
-              >
-                {part.added ? '+ ' : part.removed ? '- ' : '  '}
-                {line}
-              </div>
-            )),
-        )}
+        <div className="diff-lines">
+          {parts.flatMap((part, partIndex) =>
+            part.value
+              .replace(/\n$/, '')
+              .split('\n')
+              .map((line, lineIndex) => (
+                <div
+                  className={`diff-line ${part.added ? 'added' : part.removed ? 'removed' : ''}`}
+                  key={`${partIndex}-${lineIndex}`}
+                >
+                  {part.added ? '+ ' : part.removed ? '- ' : '  '}
+                  {line}
+                </div>
+              )),
+          )}
+        </div>
       </pre>
     </ExpandableToolRegion>
   );
