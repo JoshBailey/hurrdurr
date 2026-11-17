@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   BootstrapData,
   CreateSessionInput,
+  ModelInfo,
   SessionDetail,
   SessionSummary,
 } from '../shared/types';
@@ -41,6 +42,7 @@ export default function App() {
   const [initializing, setInitializing] = useState(true);
   const [busy, setBusy] = useState(false);
   const [newOpen, setNewOpen] = useState(false);
+  const [models, setModels] = useState<ModelInfo[]>([]);
   const [error, setError] = useState<string | undefined>(undefined);
   const selectedRef = useRef<SessionSummary | undefined>(undefined);
   const draftsRef = useRef(new Map<string, string>());
@@ -148,6 +150,21 @@ export default function App() {
       ),
     [refreshAll, refreshBootstrap, refreshDetail],
   );
+
+  useEffect(() => {
+    if (!newOpen) return;
+    let cancelled = false;
+    void api
+      .models()
+      .then((result) => {
+        if (!cancelled) setModels(result.models);
+      })
+      // Model suggestions are a convenience; the field still accepts free text.
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [newOpen]);
 
   const back = () => {
     updateLocationSession(undefined, true);
@@ -264,6 +281,7 @@ export default function App() {
       {newOpen && data && (
         <NewSessionDialog
           projects={data.projects}
+          models={models}
           busy={busy}
           onCancel={() => setNewOpen(false)}
           onCreate={create}

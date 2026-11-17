@@ -1,20 +1,23 @@
 import { useEffect, useState, type FormEvent } from 'react';
 
-import type { ProjectInfo } from '../shared/types';
+import type { ModelInfo, ProjectInfo } from '../shared/types';
 
 export function NewSessionDialog({
   projects,
+  models = [],
   busy,
   onCancel,
   onCreate,
 }: {
   projects: ProjectInfo[];
+  models?: ModelInfo[];
   busy: boolean;
   onCancel: () => void;
-  onCreate: (input: { cwd: string; name?: string; initialPrompt?: string }) => void;
+  onCreate: (input: { cwd: string; name?: string; model?: string; initialPrompt?: string }) => void;
 }) {
   const [cwd, setCwd] = useState('');
   const [name, setName] = useState('');
+  const [model, setModel] = useState('');
   const [initialPrompt, setInitialPrompt] = useState('');
 
   useEffect(() => {
@@ -30,6 +33,7 @@ export function NewSessionDialog({
     onCreate({
       cwd,
       ...(name.trim() ? { name: name.trim() } : {}),
+      ...(model.trim() ? { model: model.trim() } : {}),
       ...(initialPrompt.trim() ? { initialPrompt: initialPrompt.trim() } : {}),
     });
   };
@@ -71,6 +75,28 @@ export function NewSessionDialog({
             />
           </label>
           <label>
+            Model <span className="optional">optional</span>
+            <input
+              value={model}
+              onChange={(event) => setModel(event.target.value)}
+              list="pi-model-suggestions"
+              maxLength={200}
+              placeholder="Pi default"
+              autoComplete="off"
+              spellCheck={false}
+            />
+          </label>
+          {models.length > 0 && (
+            <datalist id="pi-model-suggestions">
+              {models.map((option) => (
+                <option
+                  value={`${option.provider}/${option.id}`}
+                  key={`${option.provider}/${option.id}`}
+                />
+              ))}
+            </datalist>
+          )}
+          <label>
             Initial prompt <span className="optional">optional</span>
             <textarea
               value={initialPrompt}
@@ -79,7 +105,10 @@ export function NewSessionDialog({
               placeholder="Start work immediately"
             />
           </label>
-          <p className="form-note">Model, thinking, tools, and permissions use your Pi defaults.</p>
+          <p className="form-note">
+            Type a model name or pick a suggestion from the Pi catalog on this machine. Thinking,
+            tools, and permissions use your Pi defaults.
+          </p>
           <div className="dialog-actions">
             <button className="secondary-button" type="button" onClick={onCancel} disabled={busy}>
               Cancel

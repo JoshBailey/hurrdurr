@@ -106,8 +106,15 @@ and deletion guards.
 - New: validate an immediate child of the configured project root and a clean
   Git checkout; generate a session ID and managed worktree; run interactive Pi
   from that worktree with `--session-id`, a matching `pi.session.id` label,
-  `--bg --outlive-parent --no-notify`, then wait for startup readiness. Failed
-  startup rolls back only an untouched newly created workspace.
+  `--bg --outlive-parent --no-notify`, then wait for startup readiness. Optional
+  `--name` and `--model` arguments carry the chosen display name and model
+  pattern; the model is validated as a Pi pattern or ID so it cannot become
+  another CLI flag. Failed startup rolls back only an untouched newly created
+  workspace.
+- Model suggestions: `GET /api/models` runs `pi --list-models --offline` against
+  the configured Pi binary, parses the provider/model table, and caches it for a
+  minute. An unavailable catalog returns an empty list; the dialog still accepts
+  any typed model pattern.
 - Resume: validate a JSONL file beneath Pi's session root, ensure it is not
   already live, then activate its managed worktree or create one from clean
   legacy source state. Run Pi from the worktree with `--session <path>` and an

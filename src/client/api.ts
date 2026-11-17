@@ -1,6 +1,7 @@
 import type {
   BootstrapData,
   CreateSessionInput,
+  ModelInfo,
   MutationResult,
   PromptAttachment,
   ServerEvent,
@@ -76,6 +77,7 @@ async function sessionDiffRequest(path: string): Promise<SessionDiff> {
 
 export const api = {
   bootstrap: () => request<BootstrapData>('/api/bootstrap'),
+  models: () => request<{ models: ModelInfo[] }>('/api/models'),
   liveDetail: (session: SessionSummary) => {
     if (!session.paneId) throw new ApiError('Live session has no pane ID.', 'invalid_session', 400);
     const query = session.path ? `?expectedPath=${encodeURIComponent(session.path)}` : '';

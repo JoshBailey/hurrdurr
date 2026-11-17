@@ -139,7 +139,17 @@ export interface SessionDiff {
 export interface CreateSessionInput {
   cwd: string;
   name?: string;
+  model?: string;
   initialPrompt?: string;
+}
+
+/**
+ * One selectable Pi model. `provider` and `id` mirror the identifiers accepted by
+ * Pi's `--model provider/id` flag.
+ */
+export interface ModelInfo {
+  provider: string;
+  id: string;
 }
 
 export interface ResumeSessionInput {

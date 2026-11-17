@@ -323,7 +323,10 @@ export class SessionService {
     const workspace = await this.workspaces.create(sessionId, projectPath);
     const cwd = this.workspaces.cwd(workspace);
     const agentName = `mobile-${randomBytes(4).toString('hex')}`;
-    const piArgs = input.name?.trim() ? ['--name', input.name.trim()] : undefined;
+    const piArgs = [
+      ...(input.name?.trim() ? ['--name', input.name.trim()] : []),
+      ...(input.model?.trim() ? ['--model', input.model.trim()] : []),
+    ];
     let started: { paneId: string };
     try {
       started = await this.herdr.startSession({
@@ -331,7 +334,7 @@ export class SessionService {
         label: input.name?.trim() || basename(projectPath),
         agentName,
         sessionId,
-        piArgs,
+        piArgs: piArgs.length > 0 ? piArgs : undefined,
       });
     } catch (error) {
       try {

@@ -8,6 +8,7 @@ import App from './App';
 
 const mocks = vi.hoisted(() => ({
   bootstrap: vi.fn(),
+  models: vi.fn(),
   liveDetail: vi.fn(),
   historyDetail: vi.fn(),
   workingTreeDiff: vi.fn(),
@@ -17,6 +18,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('./api', () => ({
   api: {
     bootstrap: mocks.bootstrap,
+    models: mocks.models,
     liveDetail: mocks.liveDetail,
     historyDetail: mocks.historyDetail,
     sessionDiff: mocks.workingTreeDiff,
@@ -80,6 +82,7 @@ beforeEach(() => {
   window.history.replaceState({}, '', '/');
   setDesktop(false);
   mocks.bootstrap.mockResolvedValue(bootstrapData);
+  mocks.models.mockResolvedValue({ models: [] });
   mocks.liveDetail.mockResolvedValue(sessionDetail);
   mocks.historyDetail.mockResolvedValue(sessionDetail);
   mocks.workingTreeDiff.mockResolvedValue({

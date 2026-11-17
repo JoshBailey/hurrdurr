@@ -17,15 +17,24 @@ import type { AppConfig } from './config';
 import { ServiceError } from './errors';
 import { SessionFileWatcher } from './file-watcher';
 import { HerdrCommandError, HerdrClient } from './herdr';
+import { PiModelCatalog } from './pi-models';
 import { PiSessionStore } from './pi-sessions';
 import { PromptAttachmentStore } from './prompt-attachments';
 import { SessionService } from './session-service';
 import { SessionWorkspaceStore } from './session-workspaces';
 
 const targetSchema = z.object({ expectedPath: z.string().max(4096).optional() });
+// Pi resolves fuzzy patterns such as `sonnet` or `provider/id`. Reject values that
+// look like another CLI flag so a model can never introduce Pi arguments.
+const modelPattern = z
+  .string()
+  .trim()
+  .max(200)
+  .regex(/^[A-Za-z0-9~*._/@:+][A-Za-z0-9._/@:*+~-]*$/, 'Model must be a Pi model pattern or ID.');
 const createSchema = z.object({
   cwd: z.string().min(1).max(4096),
   name: z.string().trim().max(100).optional(),
+  model: modelPattern.optional(),
   initialPrompt: z.string().trim().max(100_000).optional(),
 });
 const resumeSchema = z.object({ path: z.string().min(1).max(4096) });
@@ -105,6 +114,7 @@ export async function buildApp(config: AppConfig) {
     new PromptAttachmentStore(resolve(config.stateDir, 'attachments')),
   );
   const watcher = new SessionFileWatcher();
+  const models = new PiModelCatalog(resolve(config.piAgentDir, 'bin', 'pi'));
 
   app.addHook('onRequest', async (request, reply) => {
     if (request.url.startsWith('/api/')) reply.header('Cache-Control', 'no-store');
@@ -125,6 +135,16 @@ export async function buildApp(config: AppConfig) {
 
   app.get('/api/health', async () => ({ ok: true }));
   app.get('/api/bootstrap', async () => service.bootstrap());
+  app.get('/api/models', async () => {
+    try {
+      return { models: await models.list() };
+    } catch (error) {
+      // The model field accepts free text, so an unavailable catalog only removes
+      // suggestions. Report the cause without failing session creation.
+      app.log.warn({ err: error }, 'Pi model catalog unavailable');
+      return { models: [] };
+    }
+  });
   app.get('/api/sessions/live/:paneId', async (request) => {
     const { paneId } = paneParamsSchema.parse(request.params);
     const { expectedPath } = expectedPathQuerySchema.parse(request.query);

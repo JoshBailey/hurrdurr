@@ -301,6 +301,53 @@ describe('API integration with isolated Herdr Core', () => {
     expect(rejected.json().error.code).toBe('invalid_project');
   });
 
+  it('lists Pi model suggestions and passes a selected model to new sessions', async () => {
+    const unavailable = await app.inject({ method: 'GET', url: '/api/models' });
+    expect(unavailable.statusCode).toBe(200);
+    expect(unavailable.json()).toEqual({ models: [] });
+
+    const binDir = join(root, 'bin');
+    await mkdir(binDir, { recursive: true });
+    await writeFile(
+      join(binDir, 'pi'),
+      '#!/bin/sh\nprintf "provider  model  context\\nopenrouter  anthropic/claude-sonnet-5  1M\\nopenrouter  z-ai/glm-latest  1M\\n"\n',
+      { mode: 0o755 },
+    );
+    const catalog = await app.inject({ method: 'GET', url: '/api/models' });
+    expect(catalog.statusCode).toBe(200);
+    expect(catalog.json()).toEqual({
+      models: [
+        { provider: 'openrouter', id: 'anthropic/claude-sonnet-5' },
+        { provider: 'openrouter', id: 'z-ai/glm-latest' },
+      ],
+    });
+
+    const invalid = await app.inject({
+      method: 'POST',
+      url: '/api/sessions',
+      payload: { cwd: projectPath, model: '--include-tools' },
+    });
+    expect(invalid.statusCode).toBe(400);
+    expect(invalid.json().error.code).toBe('invalid_request');
+
+    const argvLog = join(root, 'herdr-argv.jsonl');
+    process.env.FAKE_HERDR_ARGV_LOG = argvLog;
+    const created = await app.inject({
+      method: 'POST',
+      url: '/api/sessions',
+      payload: { cwd: projectPath, model: 'openrouter/anthropic/claude-sonnet-5' },
+    });
+    expect(created.statusCode).toBe(201);
+    const commands = (await readFile(argvLog, 'utf8'))
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line) as string[]);
+    const run = commands.find((args) => args[0] === 'run')!;
+    const modelIndex = run.indexOf('--model');
+    expect(modelIndex).toBeGreaterThanOrEqual(0);
+    expect(run[modelIndex + 1]).toBe('openrouter/anthropic/claude-sonnet-5');
+  });
+
   it('tracks, archives, and permanently deletes a managed historical workspace', async () => {
     delete process.env.FAKE_PI_SESSION;
     delete process.env.FAKE_PI_SESSION_ID;
