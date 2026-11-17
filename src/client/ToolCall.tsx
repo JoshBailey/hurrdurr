@@ -5,6 +5,7 @@ import type { ReactNode } from 'react';
 import type { BashItem, DisplayContent, ToolItem } from '../shared/types';
 import { DiffPatch } from './DiffPatch';
 import { ImageViewer } from './ImageViewer';
+import { JsonBlock } from './JsonBlock';
 import { isSubagentActionTool, SubagentActionCard } from './SubagentActionCard';
 import {
   parseTaskGetResult,
@@ -47,6 +48,15 @@ const SEARCH_TOOLS = new Set([
   'source_check',
 ]);
 const FETCH_TOOLS = new Set(['fetch', 'fetch_content']);
+
+/** Kinds whose card body collapses behind a header toggle; all others render inline. */
+const COLLAPSIBLE_KINDS: ReadonlySet<ToolKind> = new Set<ToolKind>([
+  'bash',
+  'read',
+  'search',
+  'fetch',
+  'generic',
+]);
 
 function genericPresentation(tool: ToolItem): Presentation {
   return { kind: 'generic', action: tool.name, target: '', consumed: new Set() };
@@ -282,7 +292,7 @@ function ToolText({ text, label }: { text: string; label: string }) {
 function JsonSection({ value, label }: { value: unknown; label: string }) {
   return (
     <ToolSection label={label}>
-      <ToolText text={JSON.stringify(value, null, 2)} label={label} />
+      <JsonBlock value={value} label={label} />
     </ToolSection>
   );
 }
@@ -556,7 +566,7 @@ function StandardToolCard({ tool }: { tool: ToolItem }) {
             : tool.name.toLowerCase() === 'taskcreate'
               ? 'pending'
               : 'updated';
-  const collapsible = kind === 'bash' || kind === 'read' || kind === 'search';
+  const collapsible = COLLAPSIBLE_KINDS.has(kind);
   const status = tool.status === 'completed' ? '' : tool.status === 'error' ? 'Failed' : 'Running';
   return (
     <article

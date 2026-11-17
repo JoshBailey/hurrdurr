@@ -1522,6 +1522,71 @@ summary:focus-visible,
 .tool-expand:hover {
   background: var(--surface-raised);
 }
+/* Structured JSON blobs render as a typed, foldable tree instead of a raw dump. */
+.tool-json {
+  position: relative;
+  min-width: 0;
+}
+.json-tree {
+  padding-right: 44px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.json-rows {
+  display: flex;
+  flex-direction: column;
+}
+.json-row {
+  min-width: 0;
+  color: var(--text);
+}
+.json-node > summary {
+  cursor: pointer;
+  list-style-position: inside;
+}
+.json-node > summary::marker {
+  color: var(--muted);
+}
+.json-key {
+  color: var(--iris-fill);
+}
+.json-value.json-string,
+.json-value.json-number {
+  color: var(--warning);
+}
+.json-value.json-boolean {
+  color: var(--rp-pine);
+}
+.json-value.json-null {
+  color: var(--muted);
+  font-style: italic;
+}
+.json-punct,
+.json-bracket,
+.json-inline,
+.json-empty,
+.json-count {
+  color: var(--muted);
+}
+.json-count {
+  margin-left: 6px;
+  font-size: 10px;
+}
+.json-more {
+  width: 100%;
+  min-height: 44px;
+  margin-top: 6px;
+  border: 1px dashed var(--border-strong);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.json-more:hover {
+  background: var(--surface);
+}
 .tool-image-button {
   display: block;
   width: fit-content;

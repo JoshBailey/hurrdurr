@@ -284,8 +284,16 @@ describe('Transcript tools', () => {
       'first search result\nlast search result',
     );
     expect(within(search).getByLabelText('Options').textContent).toContain('"numResults": 2');
-    expect(screen.getByRole('article', { name: 'Fetch https://example.com/docs' })).toBeDefined();
-    expect(screen.getByText('complete fetched body')).toBeDefined();
+    const fetch = screen.getByRole('article', { name: 'Fetch https://example.com/docs' });
+    expect(within(fetch).queryByText('complete fetched body')).toBeNull();
+    const fetchToggle = within(fetch).getByRole('button', {
+      name: 'Fetch https://example.com/docs: Show details',
+    });
+    expect(fetchToggle.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(fetchToggle);
+    expect(fetchToggle.getAttribute('aria-expanded')).toBe('true');
+    expect(within(fetch).getByLabelText('Content').textContent).toBe('complete fetched body');
+    expect(within(fetch).getByLabelText('Options').textContent).toContain('"mode": "raw"');
   });
 
   it('projects subagent launches and lifecycle notices out of the chronological stream', () => {
@@ -452,6 +460,8 @@ describe('Transcript tools', () => {
 
     const article = screen.getByRole('article', { name: 'TaskList' });
     expect(article.classList.contains('task-call')).toBe(false);
+    expect(within(article).queryByLabelText('Result')).toBeNull();
+    fireEvent.click(within(article).getByRole('button', { name: 'TaskList: Show details' }));
     expect(within(article).getByLabelText('Result').textContent).toBe('Unexpected task payload');
   });
 
@@ -468,9 +478,12 @@ describe('Transcript tools', () => {
       />,
     );
 
-    expect(screen.getByLabelText('Arguments').textContent).toContain('"enabled": true');
-    expect(screen.getByLabelText('Result').textContent).toBe('raw failure details');
-    expect(screen.getByRole('img', { name: 'Failed' })).toBeDefined();
+    const article = screen.getByRole('article', { name: 'mystery_tool' });
+    expect(within(article).queryByLabelText('Arguments')).toBeNull();
+    fireEvent.click(within(article).getByRole('button', { name: 'mystery_tool: Show details' }));
+    expect(within(article).getByLabelText('Arguments').textContent).toContain('"enabled": true');
+    expect(within(article).getByLabelText('Result').textContent).toBe('raw failure details');
+    expect(within(article).getByRole('img', { name: 'Failed' })).toBeDefined();
     expect(screen.queryByText('Failed')).toBeNull();
   });
 

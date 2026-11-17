@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from 'react';
 
 import type { ToolItem } from '../shared/types';
+import { JsonBlock } from './JsonBlock';
 import { SubagentStatusIcon, type SubagentStatus } from './SubagentStatusIcon';
 
 type RecordValue = Record<string, unknown>;
@@ -351,23 +352,17 @@ export function SubagentActionCard({ tool }: { tool: ToolItem }) {
           <details className="subagent-action-technical">
             <summary>Technical details</summary>
             <div className="tool-section-label">Arguments</div>
-            <pre className="tool-scroll" tabIndex={0} aria-label="Arguments">
-              {JSON.stringify(tool.arguments, null, 2)}
-            </pre>
+            <JsonBlock value={tool.arguments} label="Arguments" />
             {(action === 'validate' || action.startsWith('command.')) && result && (
               <>
                 <div className="tool-section-label">Raw result</div>
-                <pre className="tool-scroll" tabIndex={0} aria-label="Raw result">
-                  {JSON.stringify(payload ?? result, null, 2)}
-                </pre>
+                <JsonBlock value={payload ?? result} label="Raw result" />
               </>
             )}
             {tool.details !== undefined && (
               <>
                 <div className="tool-section-label">Structured metadata</div>
-                <pre className="tool-scroll" tabIndex={0} aria-label="Structured metadata">
-                  {JSON.stringify(tool.details, null, 2)}
-                </pre>
+                <JsonBlock value={tool.details} label="Structured metadata" />
               </>
             )}
           </details>
