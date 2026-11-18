@@ -750,7 +750,43 @@ summary:focus-visible,
 .message.user .markdown a {
   color: var(--accent);
 }
-.message.user .markdown :not(pre) > code {
+.message.user .markdown-image-button {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  cursor: zoom-in;
+}
+.file-path-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 2px 6px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-raised);
+  font-size: 0.88em;
+  vertical-align: baseline;
+}
+.file-path-name {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  overflow-wrap: anywhere;
+}
+.file-path-hint {
+  color: var(--muted);
+  font-size: 0.88em;
+}
+.file-path-chip .copy-button {
+  position: static;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+}
+.markdown :not(pre) > code {
   border-color: var(--border);
   background: var(--code-bg);
   color: var(--text);
@@ -874,6 +910,42 @@ summary:focus-visible,
   color: var(--rp-pine);
   text-decoration-thickness: 1px;
   text-underline-offset: 3px;
+}
+.markdown-image-button {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  cursor: zoom-in;
+}
+.file-path-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 2px 6px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-raised);
+  font-size: 0.88em;
+  vertical-align: baseline;
+}
+.file-path-name {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  overflow-wrap: anywhere;
+}
+.file-path-hint {
+  color: var(--muted);
+  font-size: 0.88em;
+}
+.file-path-chip .copy-button {
+  position: static;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
 }
 .markdown :not(pre) > code {
   background: var(--surface-raised);

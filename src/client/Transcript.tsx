@@ -5,7 +5,7 @@ import { isDedicatedTaskTool } from './TaskPanel';
 import { BashCard, ToolCard } from './ToolCall';
 import { UserContent } from './UserContent';
 
-function Content({ content }: { content: DisplayContent[] }) {
+function Content({ content, cwd }: { content: DisplayContent[]; cwd?: string }) {
   return content.map((block, index) =>
     block.type === 'image' ? (
       <img
@@ -15,12 +15,12 @@ function Content({ content }: { content: DisplayContent[] }) {
         alt="Session attachment"
       />
     ) : (
-      <Markdown key={index} text={block.text} />
+      <Markdown key={index} text={block.text} cwd={cwd} />
     ),
   );
 }
 
-function MessageCard({ item }: { item: MessageItem }) {
+function MessageCard({ item, cwd }: { item: MessageItem; cwd?: string }) {
   const label =
     item.role === 'user'
       ? 'You'
@@ -35,16 +35,16 @@ function MessageCard({ item }: { item: MessageItem }) {
     <article className={`message ${item.role}`}>
       <div className="message-label">{label}</div>
       {item.role === 'user' ? (
-        <UserContent content={item.content} />
+        <UserContent content={item.content} cwd={cwd} />
       ) : (
-        <Content content={item.content} />
+        <Content content={item.content} cwd={cwd} />
       )}
       {item.errorMessage && <p className="error-text">{item.errorMessage}</p>}
     </article>
   );
 }
 
-export function Transcript({ items }: { items: TranscriptItem[] }) {
+export function Transcript({ items, cwd }: { items: TranscriptItem[]; cwd?: string }) {
   if (!items.length) {
     return <p className="empty-state">No persisted messages yet. Send a prompt to begin.</p>;
   }
@@ -54,9 +54,9 @@ export function Transcript({ items }: { items: TranscriptItem[] }) {
         .filter((item) => !isDedicatedTaskTool(item) && !isDedicatedSubagentItem(item))
         .map((item) =>
           item.type === 'message' ? (
-            <MessageCard item={item} key={item.id} />
+            <MessageCard item={item} cwd={cwd} key={item.id} />
           ) : item.type === 'tool' ? (
-            <ToolCard tool={item} key={item.id} />
+            <ToolCard tool={item} cwd={cwd} key={item.id} />
           ) : (
             <BashCard item={item} key={item.id} />
           ),

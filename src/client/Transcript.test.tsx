@@ -598,3 +598,55 @@ describe('Transcript tools', () => {
     expect(container.querySelector('details')).toBeNull();
   });
 });
+
+describe('Transcript file links', () => {
+  const project = '/home/user/project';
+
+  it('resolves relative file links against the session working directory', () => {
+    const { container } = render(
+      <Transcript
+        cwd={project}
+        items={[
+          {
+            id: 'assistant',
+            type: 'message',
+            role: 'assistant',
+            content: [
+              {
+                type: 'text',
+                text: 'Rendered [the list](docs/screenshots/list.png) and ![the shot](shot.png).',
+              },
+            ],
+            timestamp: 1,
+          },
+        ]}
+      />,
+    );
+
+    expect(container.querySelector('a')?.getAttribute('href')).toBe(
+      `/api/files?path=docs%2Fscreenshots%2Flist.png&cwd=${encodeURIComponent(project)}`,
+    );
+    expect(container.querySelector('img')?.getAttribute('src')).toBe(
+      `/api/files?path=shot.png&cwd=${encodeURIComponent(project)}`,
+    );
+  });
+
+  it('degrades relative file links to chips when no working directory is known', () => {
+    const { container } = render(
+      <Transcript
+        items={[
+          {
+            id: 'assistant',
+            type: 'message',
+            role: 'assistant',
+            content: [{ type: 'text', text: 'Rendered [the list](docs/list.png).' }],
+            timestamp: 1,
+          },
+        ]}
+      />,
+    );
+
+    expect(container.querySelector('a')).toBeNull();
+    expect(container.querySelector('.file-path-chip')).toBeTruthy();
+  });
+});

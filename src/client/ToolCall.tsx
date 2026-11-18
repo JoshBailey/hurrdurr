@@ -2,6 +2,7 @@ import { diffLines } from 'diff';
 import { useEffect, useId, useState } from 'react';
 import type { ReactNode } from 'react';
 
+import { resolveFileLink } from '../shared/file-links';
 import type { BashItem, DisplayContent, ToolItem } from '../shared/types';
 import { DiffPatch } from './DiffPatch';
 import { ImageViewer } from './ImageViewer';
@@ -483,7 +484,23 @@ function ToolResult({ content, label = 'Result' }: { content: DisplayContent[]; 
   );
 }
 
-function SourceTruncation({ details }: { details: unknown }) {
+function CompleteOutputLink({ path, cwd }: { path: string; cwd?: string }) {
+  const link = resolveFileLink(path, cwd);
+  if (link.kind !== 'local') return <code>{path}</code>;
+  return (
+    <a
+      className="file-link"
+      href={link.href}
+      target="_blank"
+      rel="noopener noreferrer"
+      title={path}
+    >
+      {path}
+    </a>
+  );
+}
+
+function SourceTruncation({ details, cwd }: { details: unknown; cwd?: string }) {
   if (!details || typeof details !== 'object') return null;
   const value = details as {
     truncation?: { truncated?: unknown };
@@ -496,7 +513,7 @@ function SourceTruncation({ details }: { details: unknown }) {
       {typeof value.fullOutputPath === 'string' && (
         <>
           {' '}
-          Complete output: <code>{value.fullOutputPath}</code>
+          Complete output: <CompleteOutputLink path={value.fullOutputPath} cwd={cwd} />
         </>
       )}
     </p>
@@ -556,12 +573,12 @@ function CollapsibleToolHeader({
   );
 }
 
-export function ToolCard({ tool }: { tool: ToolItem }) {
+export function ToolCard({ tool, cwd }: { tool: ToolItem; cwd?: string }) {
   if (isSubagentActionTool(tool)) return <SubagentActionCard tool={tool} />;
-  return <StandardToolCard tool={tool} />;
+  return <StandardToolCard tool={tool} cwd={cwd} />;
 }
 
-function StandardToolCard({ tool }: { tool: ToolItem }) {
+function StandardToolCard({ tool, cwd }: { tool: ToolItem; cwd?: string }) {
   const presentation = presentTool(tool);
   const { kind, action, target } = presentation;
   // Any tool can return image blocks, not just `read`: codemode's `image()`, MCP screenshot
@@ -630,7 +647,7 @@ function StandardToolCard({ tool }: { tool: ToolItem }) {
           {kind === 'taskList' && <TaskListView tool={tool} />}
           {(kind === 'task' || kind === 'taskGet') && <TaskDetails tool={tool} />}
           {kind === 'generic' && <JsonSection value={tool.arguments} label="Arguments" />}
-          <SourceTruncation details={tool.details} />
+          <SourceTruncation details={tool.details} cwd={cwd} />
           {!isTask && tool.result?.length ? (
             <ToolResult
               content={tool.result}

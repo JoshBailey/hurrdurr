@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { createContext, useContext, useRef, useState, type ReactNode } from 'react';
 import ReactMarkdown from 'react-markdown';
 import rehypeHighlight from 'rehype-highlight';
 import remarkGfm from 'remark-gfm';
@@ -16,21 +16,32 @@ import typescript from 'highlight.js/lib/languages/typescript';
 import xml from 'highlight.js/lib/languages/xml';
 import yaml from 'highlight.js/lib/languages/yaml';
 
-export function CopyButton({ getText }: { getText: () => string }) {
+import { resolveFileLink } from '../shared/file-links';
+import { ImageViewer } from './ImageViewer';
+
+export function CopyButton({
+  getText,
+  label = 'Copy code',
+  copiedLabel = 'Code copied',
+}: {
+  getText: () => string;
+  label?: string;
+  copiedLabel?: string;
+}) {
   const [copied, setCopied] = useState(false);
   const copy = async () => {
     await navigator.clipboard.writeText(getText());
     setCopied(true);
     setTimeout(() => setCopied(false), 1200);
   };
-  const label = copied ? 'Code copied' : 'Copy code';
+  const currentLabel = copied ? copiedLabel : label;
   return (
     <button
       className={`copy-button${copied ? ' is-copied' : ''}`}
       type="button"
       onClick={copy}
-      aria-label={label}
-      title={label}
+      aria-label={currentLabel}
+      title={currentLabel}
     >
       <svg
         viewBox="0 0 16 16"
@@ -64,7 +75,133 @@ function CodeBlock({ children }: { children?: ReactNode }) {
   );
 }
 
-export function Markdown({ text }: { text: string }) {
+/**
+ * Rendered when a link target cannot be served: a directory, a deleted file, an
+ * unsupported scheme, or a relative path without a working directory. Showing the
+ * path with a copy action beats a broken image or an anchor that cannot navigate.
+ */
+export function FilePathChip({
+  path,
+  label,
+  hint,
+}: {
+  path: string;
+  label: string;
+  hint?: string;
+}) {
+  return (
+    <span className="file-path-chip" title={path}>
+      <span aria-hidden="true">📎</span>
+      <span className="file-path-name">{label}</span>
+      {hint && <span className="file-path-hint">{hint}</span>}
+      {path && (
+        <CopyButton getText={() => path} label={`Copy path: ${path}`} copiedLabel="Path copied" />
+      )}
+    </span>
+  );
+}
+
+/**
+ * Marks images rendered inside a link so they are not wrapped in another
+ * interactive element (`[![shot](/tmp/a.png)](/tmp/a.png)`).
+ */
+const InsideLink = createContext(false);
+
+function MarkdownAnchor({
+  href,
+  title,
+  children,
+  cwd,
+}: {
+  href?: string;
+  title?: string;
+  children?: ReactNode;
+  cwd?: string;
+}) {
+  const link = resolveFileLink(href ?? '', cwd);
+  if (link.kind === 'unresolvable') {
+    return <FilePathChip path={link.path} label={link.label} hint="unavailable" />;
+  }
+  return (
+    <InsideLink.Provider value>
+      <a
+        href={link.href}
+        target={link.href.startsWith('#') ? undefined : '_blank'}
+        rel="noopener noreferrer"
+        title={title ?? (link.kind === 'local' ? link.path : undefined)}
+      >
+        {children}
+      </a>
+    </InsideLink.Provider>
+  );
+}
+
+function MarkdownImage({
+  src,
+  alt,
+  title,
+  cwd,
+}: {
+  src?: string;
+  alt?: string;
+  title?: string;
+  cwd?: string;
+}) {
+  const insideLink = useContext(InsideLink);
+  const [failed, setFailed] = useState(false);
+  const [viewing, setViewing] = useState(false);
+  const link = resolveFileLink(src ?? '', cwd);
+
+  if (link.kind === 'unresolvable') {
+    return <FilePathChip path={link.path} label={link.label} hint="unavailable" />;
+  }
+  if (failed) {
+    return (
+      <FilePathChip
+        path={link.kind === 'local' ? link.path : (src ?? '')}
+        label={link.kind === 'local' ? link.label : (alt ?? 'image')}
+        hint="unavailable"
+      />
+    );
+  }
+
+  const image = (
+    <img
+      className="message-image"
+      src={link.href}
+      alt={alt ?? ''}
+      title={title}
+      loading="lazy"
+      decoding="async"
+      onError={() => setFailed(true)}
+    />
+  );
+  // A remote image is just an image, and a nested image inherits the parent link.
+  if (insideLink || link.kind === 'external') return image;
+  return (
+    <>
+      <button
+        className="markdown-image-button"
+        type="button"
+        aria-label={alt ? `Open image: ${alt}` : 'Open image full screen'}
+        aria-haspopup="dialog"
+        onClick={() => setViewing(true)}
+      >
+        {image}
+      </button>
+      {viewing && (
+        <ImageViewer src={link.href} alt={alt ?? 'Image'} onClose={() => setViewing(false)} />
+      )}
+    </>
+  );
+}
+
+/**
+ * `cwd` is the session working directory used to resolve relative links such as
+ * `docs/screenshots/list.png`. Remote URLs are untouched; host paths go through
+ * `/api/files`, and anything unservable becomes a path chip.
+ */
+export function Markdown({ text, cwd }: { text: string; cwd?: string }) {
   return (
     <div className="markdown">
       <ReactMarkdown
@@ -93,12 +230,19 @@ export function Markdown({ text }: { text: string }) {
             },
           ],
         ]}
+        // URL decisions happen in the `a` and `img` overrides below, which need the
+        // raw target to build a chip. Every override produces either a whitelisted
+        // external URL, a `/api/files` URL, or no attribute at all.
+        urlTransform={(url) => url}
         components={{
           pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
-          a: ({ children, href }) => (
-            <a href={href} target="_blank" rel="noopener noreferrer">
+          a: ({ children, href, title }) => (
+            <MarkdownAnchor href={href} title={title} cwd={cwd}>
               {children}
-            </a>
+            </MarkdownAnchor>
+          ),
+          img: ({ src, alt, title }) => (
+            <MarkdownImage src={src} alt={alt} title={title} cwd={cwd} />
           ),
         }}
       >

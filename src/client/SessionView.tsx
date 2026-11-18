@@ -292,7 +292,7 @@ export function SessionView({
                       <p className="empty-state">Loading transcript…</p>
                     ) : (
                       <>
-                        <Transcript items={detail.items} />
+                        <Transcript items={detail.items} cwd={detail.summary.cwd || undefined} />
                         {summary.status === 'working' && (
                           <div
                             className="working-indicator"

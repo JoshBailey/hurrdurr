@@ -33,19 +33,19 @@ function AttachmentSummary({ block }: { block: string }) {
   );
 }
 
-function TextWithAttachments({ text }: { text: string }) {
+function TextWithAttachments({ text, cwd }: { text: string; cwd?: string }) {
   return text
     .split(ATTACHED_FILES)
     .map((part, index) =>
       attachmentPaths(part).length > 0 ? (
         <AttachmentSummary block={part} key={index} />
       ) : (
-        <TextWithSkills text={part} key={index} />
+        <TextWithSkills text={part} cwd={cwd} key={index} />
       ),
     );
 }
 
-function TextWithSkills({ text }: { text: string }) {
+function TextWithSkills({ text, cwd }: { text: string; cwd?: string }) {
   return text.split(SKILL_COMPONENT).map((part, index) => {
     if (index % 2 === 1) {
       return (
@@ -56,11 +56,11 @@ function TextWithSkills({ text }: { text: string }) {
         </span>
       );
     }
-    return part.trim() ? <Markdown key={index} text={part} /> : null;
+    return part.trim() ? <Markdown key={index} text={part} cwd={cwd} /> : null;
   });
 }
 
-export function UserContent({ content }: { content: DisplayContent[] }) {
+export function UserContent({ content, cwd }: { content: DisplayContent[]; cwd?: string }) {
   return (
     <div className="user-content">
       {content.map((block, blockIndex) =>
@@ -77,9 +77,9 @@ export function UserContent({ content }: { content: DisplayContent[] }) {
               .split(FENCED_CODE)
               .map((segment, segmentIndex) =>
                 segmentIndex % 2 === 1 ? (
-                  <Markdown key={segmentIndex} text={segment} />
+                  <Markdown key={segmentIndex} text={segment} cwd={cwd} />
                 ) : (
-                  <TextWithAttachments key={segmentIndex} text={segment} />
+                  <TextWithAttachments key={segmentIndex} text={segment} cwd={cwd} />
                 ),
               )}
           </div>
