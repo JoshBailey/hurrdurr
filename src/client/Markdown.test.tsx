@@ -133,3 +133,43 @@ describe('Markdown file links', () => {
     expect(anchor?.querySelector('img')).toBeTruthy();
   });
 });
+
+describe('Markdown state stability', () => {
+  it('keeps a viewer open when the transcript re-renders', () => {
+    const { rerender } = render(<Markdown text={'![shot](/tmp/shot.png)'} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Open image: shot' }));
+    expect(document.querySelector('.image-viewer')).toBeTruthy();
+
+    rerender(<Markdown text={'![shot](/tmp/shot.png)\n\nNew text from the next message.'} />);
+
+    expect(document.querySelector('.image-viewer')).toBeTruthy();
+  });
+
+  it('keeps an errored image as a chip when the transcript re-renders', () => {
+    const { container, rerender } = render(<Markdown text={'![missing](/tmp/missing.png)'} />);
+    fireEvent.error(container.querySelector('img')!);
+    expect(container.querySelector('img')).toBeNull();
+
+    rerender(<Markdown text={'![missing](/tmp/missing.png)\n\nMore output.'} />);
+
+    expect(container.querySelector('img')).toBeNull();
+    expect(container.querySelector('.file-path-chip')).toBeTruthy();
+  });
+
+  it('portals the image viewer out of the markdown paragraph', () => {
+    const { container } = render(<Markdown text={'![shot](/tmp/shot.png)'} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Open image: shot' }));
+
+    const dialog = document.querySelector('dialog.image-viewer');
+    expect(dialog?.parentElement).toBe(document.body);
+    expect(container.querySelector('p dialog')).toBeNull();
+  });
+
+  it('renders empty link targets as plain text', () => {
+    const { container } = render(<Markdown text={'An [empty]() link and an ![]() image.'} />);
+
+    expect(container.querySelector('a')).toBeNull();
+    expect(container.querySelector('.file-path-chip')).toBeNull();
+    expect(container.textContent).toContain('empty');
+  });
+});

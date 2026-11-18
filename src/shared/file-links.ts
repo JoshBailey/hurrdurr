@@ -100,7 +100,8 @@ function fileUrlPath(raw: string): string | undefined {
  *
  * `cwd` is the session working directory used to resolve relative paths; when it
  * is missing or empty, relative targets become unresolvable chips instead of
- * links that would resolve against the browser route.
+ * links that would resolve against the browser route. An empty target is a
+ * caller concern (plain text, no image), so it reports `unresolvable` too.
  */
 export function resolveFileLink(rawHref: string, cwd?: string): FileLink {
   const raw = rawHref.trim();

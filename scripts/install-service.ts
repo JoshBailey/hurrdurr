@@ -38,9 +38,10 @@ const replacements: Record<string, string> = {
   PUBLIC_ORIGIN_LINE: publicOrigin
     ? `Environment="PUBLIC_ORIGIN=${systemdValue(publicOrigin)}"`
     : '# Optional: Environment="PUBLIC_ORIGIN=https://your-machine.your-tailnet.ts.net"',
-  FILE_ROOTS_LINE: process.env.HURRDURR_FILE_ROOTS
-    ? `Environment="HURRDURR_FILE_ROOTS=${systemdValue(process.env.HURRDURR_FILE_ROOTS)}"`
-    : '# Optional: Environment="HURRDURR_FILE_ROOTS=/srv/artifacts:/srv/screenshots"',
+  FILE_ROOTS_LINE:
+    process.env.HURRDURR_FILE_ROOTS !== undefined
+      ? `Environment="HURRDURR_FILE_ROOTS=${systemdValue(process.env.HURRDURR_FILE_ROOTS)}"`
+      : '# Optional: Environment="HURRDURR_FILE_ROOTS=/srv/artifacts:/srv/screenshots"',
   PATH: process.env.PATH ?? '/usr/local/bin:/usr/bin:/bin',
   NODE_BINARY: process.execPath,
 };

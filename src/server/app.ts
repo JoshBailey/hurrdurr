@@ -81,20 +81,17 @@ const deleteWorkspaceSchema = resumeSchema.extend({
 const paneParamsSchema = z.object({ paneId: z.string().min(1).max(100) });
 const expectedPathQuerySchema = z.object({ expectedPath: z.string().max(4096).optional() });
 const historyQuerySchema = z.object({ path: z.string().min(1).max(4096) });
-const fileQuerySchema = z.object({
-  path: z
-    .string()
-    .min(1)
-    .max(MAX_FILE_PATH_LENGTH)
-    .refine((value) => !/[\u0000-\u001f\u007f]/.test(value), 'Path contains control characters.'),
-  cwd: z
+const absolutePathString = (label: string) =>
+  z
     .string()
     .max(MAX_FILE_PATH_LENGTH)
     .refine(
       (value) => !/[\u0000-\u001f\u007f]/.test(value),
-      'Working directory contains control characters.',
-    )
-    .optional(),
+      `${label} contains control characters.`,
+    );
+const fileQuerySchema = z.object({
+  path: absolutePathString('Path').min(1),
+  cwd: absolutePathString('Working directory').optional(),
 });
 
 const APP_CONTENT_SECURITY_POLICY =

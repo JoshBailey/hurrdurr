@@ -1,8 +1,12 @@
+import { execFile } from 'node:child_process';
 import { mkdir, mkdtemp, rm, symlink, truncate, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { promisify } from 'node:util';
 
 import { afterEach, describe, expect, it } from 'vitest';
+
+const execFileAsync = promisify(execFile);
 
 import { MAX_SERVED_FILE_BYTES, LocalFileService } from './local-files';
 
@@ -107,6 +111,39 @@ describe('LocalFileService', () => {
     });
     await expect(service.read(join(worktree, '.git'))).rejects.toMatchObject({
       code: 'path_denied',
+    });
+  });
+
+  it('rejects a FIFO without blocking the request', { timeout: 15_000 }, async (context) => {
+    const { project } = await workspace();
+    const fifo = join(project, 'pipe');
+    try {
+      await execFileAsync('mkfifo', [fifo]);
+    } catch {
+      context.skip();
+      return;
+    }
+    const service = new LocalFileService([project]);
+
+    const timeout = new Promise<never>((_resolve, reject) => {
+      setTimeout(() => reject(new Error('read blocked on a non-regular file')), 5000).unref?.();
+    });
+
+    await expect(Promise.race([service.read(fifo), timeout])).rejects.toMatchObject({
+      code: 'file_not_found',
+    });
+  });
+
+  it('denies a symlink that resolves into repository metadata', async () => {
+    const { project } = await workspace();
+    await mkdir(join(project, '.git', 'objects'), { recursive: true });
+    await writeFile(join(project, '.git', 'objects', 'abc'), 'blob');
+    await symlink(join(project, '.git', 'objects', 'abc'), join(project, 'sneaky.txt'));
+    const service = new LocalFileService([project]);
+
+    await expect(service.read(join(project, 'sneaky.txt'))).rejects.toMatchObject({
+      code: 'path_denied',
+      statusCode: 403,
     });
   });
 

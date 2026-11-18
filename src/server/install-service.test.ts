@@ -63,4 +63,18 @@ describe('systemd service installer', () => {
     expect(unit).toContain('# Optional: Environment="HURRDURR_FILE_ROOTS=');
     expect(unit).not.toMatch(/@[A-Z_]+@/);
   });
+
+  it('passes through an explicitly empty file-root override', async () => {
+    const outputDirectory = await mkdtemp(join(tmpdir(), 'hurrdurr-systemd-'));
+    temporaryDirectories.push(outputDirectory);
+
+    await execute(process.execPath, ['--import', 'tsx', resolve('scripts/install-service.ts')], {
+      cwd: process.cwd(),
+      env: { ...process.env, HURRDURR_FILE_ROOTS: '', SYSTEMD_USER_DIR: outputDirectory },
+    });
+
+    const unit = await readFile(join(outputDirectory, 'hurrdurr.service'), 'utf8');
+    expect(unit).toContain('Environment="HURRDURR_FILE_ROOTS="');
+    expect(unit).not.toContain('# Optional: Environment="HURRDURR_FILE_ROOTS=');
+  });
 });

@@ -1,5 +1,6 @@
 import { createContext, useContext, useRef, useState, type ReactNode } from 'react';
-import ReactMarkdown from 'react-markdown';
+import { createPortal } from 'react-dom';
+import ReactMarkdown, { type Components } from 'react-markdown';
 import rehypeHighlight from 'rehype-highlight';
 import remarkGfm from 'remark-gfm';
 import bash from 'highlight.js/lib/languages/bash';
@@ -107,18 +108,26 @@ export function FilePathChip({
  */
 const InsideLink = createContext(false);
 
+/** Session working directory used to resolve relative links in the transcript. */
+const MarkdownCwd = createContext<string | undefined>(undefined);
+
+function MarkdownPre({ children }: { children?: ReactNode }) {
+  return <CodeBlock>{children}</CodeBlock>;
+}
+
 function MarkdownAnchor({
   href,
   title,
   children,
-  cwd,
 }: {
   href?: string;
   title?: string;
   children?: ReactNode;
-  cwd?: string;
 }) {
-  const link = resolveFileLink(href ?? '', cwd);
+  const cwd = useContext(MarkdownCwd);
+  // An empty target (`[]()`) is not a file reference; keep its text, skip the chip.
+  if (!href?.trim()) return <>{children}</>;
+  const link = resolveFileLink(href, cwd);
   if (link.kind === 'unresolvable') {
     return <FilePathChip path={link.path} label={link.label} hint="unavailable" />;
   }
@@ -136,21 +145,14 @@ function MarkdownAnchor({
   );
 }
 
-function MarkdownImage({
-  src,
-  alt,
-  title,
-  cwd,
-}: {
-  src?: string;
-  alt?: string;
-  title?: string;
-  cwd?: string;
-}) {
+function MarkdownImage({ src, alt, title }: { src?: string; alt?: string; title?: string }) {
+  const cwd = useContext(MarkdownCwd);
   const insideLink = useContext(InsideLink);
   const [failed, setFailed] = useState(false);
   const [viewing, setViewing] = useState(false);
-  const link = resolveFileLink(src ?? '', cwd);
+  // An image without a source can never render; skip it instead of showing a chip.
+  if (!src?.trim()) return null;
+  const link = resolveFileLink(src, cwd);
 
   if (link.kind === 'unresolvable') {
     return <FilePathChip path={link.path} label={link.label} hint="unavailable" />;
@@ -189,12 +191,22 @@ function MarkdownImage({
       >
         {image}
       </button>
-      {viewing && (
-        <ImageViewer src={link.href} alt={alt ?? 'Image'} onClose={() => setViewing(false)} />
-      )}
+      {viewing &&
+        createPortal(
+          <ImageViewer src={link.href} alt={alt ?? 'Image'} onClose={() => setViewing(false)} />,
+          document.body,
+        )}
     </>
   );
 }
+
+// Module-level so React keeps these component types stable across renders; inline
+// overrides would remount every image and discard open viewers and error state.
+const MARKDOWN_COMPONENTS: Components = {
+  pre: MarkdownPre,
+  a: MarkdownAnchor,
+  img: MarkdownImage,
+};
 
 /**
  * `cwd` is the session working directory used to resolve relative links such as
@@ -203,51 +215,43 @@ function MarkdownImage({
  */
 export function Markdown({ text, cwd }: { text: string; cwd?: string }) {
   return (
-    <div className="markdown">
-      <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
-        rehypePlugins={[
-          [
-            rehypeHighlight,
-            {
-              detect: true,
-              ignoreMissing: true,
-              languages: {
-                bash,
-                css,
-                diff,
-                go,
-                javascript,
-                json,
-                markdown,
-                python,
-                rust,
-                sql,
-                typescript,
-                xml,
-                yaml,
+    <MarkdownCwd.Provider value={cwd}>
+      <div className="markdown">
+        <ReactMarkdown
+          remarkPlugins={[remarkGfm]}
+          rehypePlugins={[
+            [
+              rehypeHighlight,
+              {
+                detect: true,
+                ignoreMissing: true,
+                languages: {
+                  bash,
+                  css,
+                  diff,
+                  go,
+                  javascript,
+                  json,
+                  markdown,
+                  python,
+                  rust,
+                  sql,
+                  typescript,
+                  xml,
+                  yaml,
+                },
               },
-            },
-          ],
-        ]}
-        // URL decisions happen in the `a` and `img` overrides below, which need the
-        // raw target to build a chip. Every override produces either a whitelisted
-        // external URL, a `/api/files` URL, or no attribute at all.
-        urlTransform={(url) => url}
-        components={{
-          pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
-          a: ({ children, href, title }) => (
-            <MarkdownAnchor href={href} title={title} cwd={cwd}>
-              {children}
-            </MarkdownAnchor>
-          ),
-          img: ({ src, alt, title }) => (
-            <MarkdownImage src={src} alt={alt} title={title} cwd={cwd} />
-          ),
-        }}
-      >
-        {text}
-      </ReactMarkdown>
-    </div>
+            ],
+          ]}
+          // URL decisions happen in the `a` and `img` overrides below, which need the
+          // raw target to build a chip. Every override produces either a whitelisted
+          // external URL, a `/api/files` URL, or no attribute at all.
+          urlTransform={(url) => url}
+          components={MARKDOWN_COMPONENTS}
+        >
+          {text}
+        </ReactMarkdown>
+      </div>
+    </MarkdownCwd.Provider>
   );
 }

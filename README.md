@@ -235,6 +235,8 @@ backend, run `tailscale serve reset` (with `sudo` if required).
 - `src/server/local-files.ts`: read-only, allowlisted host file access for links in
   model output.
 - `src/server/app.ts`: same-origin REST/SSE API and production static hosting.
+- `src/shared/file-links.ts`: link classification shared by the file endpoint and
+  the transcript renderer.
 - `src/client/`: Responsive React UI and rich transcript rendering.
 - `scripts/install-service.ts`: portable systemd unit generator.
 - `docs/feasibility.md`: verified Herdr Core/Pi contracts and control mapping.

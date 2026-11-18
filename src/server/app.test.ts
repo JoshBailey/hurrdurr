@@ -521,6 +521,16 @@ describe('local file endpoint', () => {
     expect(forbidden.statusCode).toBe(403);
     expect(forbidden.json().error.code).toBe('path_outside_roots');
 
+    const encodedTraversal = encodeURIComponent(
+      join(projectPath, '..', '..', 'secret.txt'),
+    ).replaceAll('..', '%2e%2e');
+    const traversal = await app.inject({
+      method: 'GET',
+      url: `/api/files?path=${encodedTraversal}`,
+    });
+    expect(traversal.statusCode).toBe(403);
+    expect(traversal.json().error.code).toBe('path_outside_roots');
+
     const duplicate = await app.inject({ method: 'GET', url: '/api/files?path=a&path=b' });
     expect(duplicate.statusCode).toBe(400);
     expect(duplicate.json().error.code).toBe('invalid_request');

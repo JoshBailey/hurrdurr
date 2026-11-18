@@ -1,4 +1,4 @@
-import { open, realpath } from 'node:fs/promises';
+import { open, realpath, stat } from 'node:fs/promises';
 import { extname, isAbsolute, relative, resolve, sep } from 'node:path';
 
 import { MAX_FILE_PATH_LENGTH } from '../shared/file-links';
@@ -138,23 +138,17 @@ export class LocalFileService {
   }
 
   async read(path: string, cwd?: string): Promise<ServedFile> {
-    assertCondition(
-      path.length <= MAX_FILE_PATH_LENGTH && path.length > 0,
-      400,
-      'invalid_path',
-      'Path is empty or too long.',
-    );
+    if (!path || path.length > MAX_FILE_PATH_LENGTH) {
+      throw invalidPath('Path is empty or too long.');
+    }
 
     let target = path;
     if (!isAbsolute(path)) {
       const base = cwd?.trim();
-      assertCondition(base, 400, 'invalid_path', 'A relative path needs a working directory.');
-      assertCondition(
-        isAbsolute(base) && base.length <= MAX_FILE_PATH_LENGTH,
-        400,
-        'invalid_path',
-        'The working directory must be an absolute path.',
-      );
+      if (!base) throw invalidPath('A relative path needs a working directory.');
+      if (!isAbsolute(base) || base.length > MAX_FILE_PATH_LENGTH) {
+        throw invalidPath('The working directory must be an absolute path.');
+      }
       const canonicalBase = await realpath(base).catch(() => {
         throw fileNotFound('Working directory not found.');
       });
@@ -174,6 +168,20 @@ export class LocalFileService {
       403,
       'path_denied',
       'Repository metadata is not served.',
+    );
+
+    // `open` on a FIFO blocks until a writer appears, so the type check must come
+    // first; `/tmp` is an allowed root by default. The handle is still re-checked
+    // below so a swap between the two calls cannot turn a file into something else.
+    const entry = await stat(canonical).catch(() => {
+      throw fileNotFound();
+    });
+    assertCondition(entry.isFile(), 404, 'file_not_found', 'Not a regular file.');
+    assertCondition(
+      entry.size <= MAX_SERVED_FILE_BYTES,
+      413,
+      'file_too_large',
+      'File is too large to open.',
     );
 
     const handle = await open(canonical, 'r').catch(() => {
