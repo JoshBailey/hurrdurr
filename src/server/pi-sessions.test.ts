@@ -171,6 +171,71 @@ describe('projectTranscript', () => {
     });
   });
 
+  it('projects image blocks from tool results and displayable custom messages', () => {
+    const result = projectTranscript(
+      [
+        entry({ type: 'session', version: 3, id: 'session', cwd: '/tmp/project' }),
+        entry({
+          type: 'message',
+          id: 'assistant',
+          parentId: null,
+          timestamp: '2026-01-01T00:00:00.000Z',
+          message: {
+            role: 'assistant',
+            content: [
+              { type: 'text', text: 'Generating an image.' },
+              { type: 'toolCall', id: 'call-1', name: 'codemode', arguments: { script: 'x' } },
+            ],
+            provider: 'openrouter',
+            model: 'google/gemini-2.5-flash-image',
+            stopReason: 'toolUse',
+            timestamp: 1,
+          },
+        }),
+        // codemode's `image()` and image-model tools attach image blocks to their tool result.
+        entry({
+          type: 'message',
+          id: 'result',
+          parentId: 'assistant',
+          timestamp: '2026-01-01T00:00:01.000Z',
+          message: {
+            role: 'toolResult',
+            toolCallId: 'call-1',
+            toolName: 'codemode',
+            content: [
+              { type: 'text', text: 'Script completed\n[Image saved to /tmp/one.png]' },
+              { type: 'image', data: 'AAA', mimeType: 'image/png' },
+            ],
+            isError: false,
+            timestamp: 2,
+          },
+        }),
+        entry({
+          type: 'custom_message',
+          id: 'custom-image',
+          parentId: 'result',
+          timestamp: '2026-01-01T00:00:02.000Z',
+          customType: 'screenshot-notify',
+          content: [{ type: 'image', data: 'BBB', mimeType: 'image/jpeg' }],
+          display: true,
+        }),
+      ],
+      summary,
+    );
+
+    expect(result.items.find((item) => item.type === 'tool')).toMatchObject({
+      name: 'codemode',
+      result: [
+        { type: 'text', text: 'Script completed\n[Image saved to /tmp/one.png]' },
+        { type: 'image', data: 'AAA', mimeType: 'image/png' },
+      ],
+    });
+    expect(result.items.find((item) => item.id === 'custom-image')).toMatchObject({
+      role: 'custom',
+      content: [{ type: 'image', data: 'BBB', mimeType: 'image/jpeg' }],
+    });
+  });
+
   it('uses only the current branch for transcript and usage', () => {
     const result = projectTranscript(
       [

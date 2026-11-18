@@ -219,6 +219,44 @@ describe('Transcript tools', () => {
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
   });
 
+  it('expands tool cards that return image blocks from tools other than read', () => {
+    render(
+      <Transcript
+        items={[
+          makeTool(
+            'codemode',
+            { script: 'await image(await generate())' },
+            {
+              result: [
+                {
+                  type: 'text',
+                  text: '[Image saved to /tmp/pi-codemode/one.png (image/png, 12 KB)]',
+                },
+                { type: 'image', mimeType: 'image/png', data: 'generated-image' },
+              ],
+            },
+          ),
+          makeTool(
+            'fetch_content',
+            { url: 'https://example.com/chart.png' },
+            { result: [{ type: 'image', mimeType: 'image/png', data: 'fetched-image' }] },
+          ),
+        ]}
+      />,
+    );
+
+    expect(
+      screen.getByRole('button', { name: 'codemode: Hide details' }).getAttribute('aria-expanded'),
+    ).toBe('true');
+    expect(screen.getByText(/Image saved to \/tmp\/pi-codemode\/one.png/)).toBeDefined();
+    expect(
+      screen
+        .getByRole('button', { name: 'Fetch https://example.com/chart.png: Hide details' })
+        .getAttribute('aria-expanded'),
+    ).toBe('true');
+    expect(screen.getAllByRole('button', { name: 'Open image full screen' })).toHaveLength(2);
+  });
+
   it('expands a read card when its image result arrives', async () => {
     const runningRead = makeTool('read', { path: 'diagram.png' }, { status: 'running' });
     const { rerender } = render(<Transcript items={[runningRead]} />);

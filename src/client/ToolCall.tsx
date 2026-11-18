@@ -543,8 +543,10 @@ export function ToolCard({ tool }: { tool: ToolItem }) {
 function StandardToolCard({ tool }: { tool: ToolItem }) {
   const presentation = presentTool(tool);
   const { kind, action, target } = presentation;
-  const hasImageContent =
-    kind === 'read' && (tool.result?.some((block) => block.type === 'image') ?? false);
+  // Any tool can return image blocks, not just `read`: codemode's `image()`, MCP screenshot
+  // tools, and extensions attach them to their tool result. An image is the payload, so the
+  // card opens instead of hiding it behind the collapsed header.
+  const hasImageContent = tool.result?.some((block) => block.type === 'image') ?? false;
   const [expanded, setExpanded] = useState(hasImageContent);
   const bodyId = useId();
 
