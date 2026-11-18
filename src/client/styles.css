@@ -2242,6 +2242,12 @@ summary:focus-visible,
   padding: 12px 14px;
   text-indent: 28px;
   line-height: 1.4;
+  /* The draft still scrolls once it outgrows the field, but a scrollbar inside the
+     rounded input cuts into the text padding and reads as clutter: hide the bar. */
+  scrollbar-width: none;
+}
+.composer textarea::-webkit-scrollbar {
+  display: none;
 }
 .composer textarea::placeholder {
   color: var(--muted);
