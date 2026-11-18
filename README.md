@@ -76,6 +76,16 @@ at 1440×900 and mobile screenshots at 390×844.
   during the turn; failed submissions remove their newly staged files.
 - The service worker caches only application-shell assets. `/api/` responses and
   transcripts are never added to Cache Storage.
+- Model output often links to host paths such as `/tmp` screenshots or files in
+  the session worktree. `GET /api/files` serves those read-only, but only from
+  `PROJECTS_ROOT`, `HURRDURR_STATE_DIR`, and `HURRDURR_FILE_ROOTS` (the system
+  temporary directory by default). **Every allowlisted root becomes readable by
+  any tailnet device**, including files such as `.env` inside a project, so
+  narrow or empty `HURRDURR_FILE_ROOTS` if that matters. Responses are capped at
+  25 MiB, `.git` metadata is refused, markup is served as plain text, and any
+  response carries a sandboxed policy so it cannot run script in the
+  application origin. Links that cannot be served render as a path chip instead
+  of a broken image or dead link.
 
 ## Requirements
 
@@ -222,6 +232,8 @@ backend, run `tailscale serve reset` (with `sudo` if required).
 - `src/server/git.ts`: bounded, shell-free Git command execution.
 - `src/server/git-diff.ts`: baseline-based session diffs for active and archived
   workspaces.
+- `src/server/local-files.ts`: read-only, allowlisted host file access for links in
+  model output.
 - `src/server/app.ts`: same-origin REST/SSE API and production static hosting.
 - `src/client/`: Responsive React UI and rich transcript rendering.
 - `scripts/install-service.ts`: portable systemd unit generator.

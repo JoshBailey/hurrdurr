@@ -143,3 +143,45 @@ Real acceptance checks created a test Pi, submitted a local `/name` command,
 closed it, and resumed/closed an inactive historical session. No existing user
 session was mutated. Fake-Core API tests cover approval keys, origin rejection,
 invalid paths, working-state prompt rejection, and close confirmation.
+
+## Local file links
+
+Pi transcripts are text. When a model writes Markdown such as
+`![shot](/tmp/shot.png)`, `[report](file:///tmp/report.md)`, or
+`[list](docs/screenshots/list.png)`, the link target is a host path, not a URL
+the browser can reach. Verified failure modes before this work:
+
+- An `<img>` request for `/tmp/shot.png` reached the backend and returned
+  `404 application/json`, so the image rendered as broken.
+- Navigating to the same path returned the SPA fallback (`200 text/html` for
+  `Accept: text/html`), so a link click appeared to reload the application in a
+  new tab.
+- `react-markdown` `defaultUrlTransform` allows only
+  `http(s)|irc(s)|mailto|xmpp`, so `file://` targets became `href=""` and were
+  dead on click.
+- Relative targets resolved against the browser route, not the session working
+  directory, and `~/…` targets were never expandable.
+
+Hurrdurr now classifies each target in `src/shared/file-links.ts` and routes host
+paths through `GET /api/files?path=…&cwd=…`:
+
+- Remote URLs, in-page anchors, protocol-relative URLs, inline `data:image`
+  payloads, and `file:` URLs keep working; host paths are served read-only.
+- `cwd` is the session working directory (the summary `cwd`, which can be empty
+  for unresolved history entries). It is canonicalized and must itself be inside
+  an allowed root; relative targets without it degrade to a path chip.
+- The endpoint canonicalizes with `realpath`, requires the target to be inside
+  `PROJECTS_ROOT`, `HURRDURR_STATE_DIR`, or `HURRDURR_FILE_ROOTS`, refuses `.git`
+  path segments and non-regular files, and opens the file once so the size check
+  and read share a handle. Responses are capped at 25 MiB.
+- Response headers are `nosniff`, `CORP: same-origin`, a
+  `default-src 'none'; sandbox` CSP, and a short private cache. Markup and SVG
+  are never served with an executable content type: markup is `text/plain`, and
+  SVG relies on the sandbox policy if the URL is opened directly.
+- Any target that cannot be served renders as a path chip with a copy action, so
+  deleted screenshots and unsupported schemes never look like broken output.
+
+Real acceptance checks covered a `/tmp` screenshot, a repo-relative image, a
+`file:` link, a deleted file, and an unresolvable relative path; the browser
+loaded served images through `/api/files` while no `/api/` URL entered Cache
+Storage.
