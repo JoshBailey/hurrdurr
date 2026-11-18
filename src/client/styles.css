@@ -1215,8 +1215,13 @@ summary:focus-visible,
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 12px;
   line-height: 1.5;
-  scrollbar-width: thin;
+  /* Long titles stay horizontally scrollable, but the scrollbar itself is hidden:
+     an always-visible track is taller than the single-line text and reads as noise. */
+  scrollbar-width: none;
   white-space: nowrap;
+}
+.tool-title::-webkit-scrollbar {
+  display: none;
 }
 .tool-title strong {
   margin-right: 7px;
