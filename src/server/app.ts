@@ -12,11 +12,13 @@ import {
   MAX_TOTAL_ATTACHMENT_BYTES,
   PROMPT_BODY_LIMIT_BYTES,
 } from '../shared/attachments';
+import { MAX_FILE_PATH_LENGTH } from '../shared/file-links';
 import type { ServerEvent } from '../shared/types';
 import type { AppConfig } from './config';
 import { ServiceError } from './errors';
 import { SessionFileWatcher } from './file-watcher';
 import { HerdrCommandError, HerdrClient } from './herdr';
+import { FILE_CONTENT_SECURITY_POLICY, LocalFileService } from './local-files';
 import { PiModelCatalog } from './pi-models';
 import { PiSessionStore } from './pi-sessions';
 import { PromptAttachmentStore } from './prompt-attachments';
@@ -79,6 +81,24 @@ const deleteWorkspaceSchema = resumeSchema.extend({
 const paneParamsSchema = z.object({ paneId: z.string().min(1).max(100) });
 const expectedPathQuerySchema = z.object({ expectedPath: z.string().max(4096).optional() });
 const historyQuerySchema = z.object({ path: z.string().min(1).max(4096) });
+const fileQuerySchema = z.object({
+  path: z
+    .string()
+    .min(1)
+    .max(MAX_FILE_PATH_LENGTH)
+    .refine((value) => !/[\u0000-\u001f\u007f]/.test(value), 'Path contains control characters.'),
+  cwd: z
+    .string()
+    .max(MAX_FILE_PATH_LENGTH)
+    .refine(
+      (value) => !/[\u0000-\u001f\u007f]/.test(value),
+      'Working directory contains control characters.',
+    )
+    .optional(),
+});
+
+const APP_CONTENT_SECURITY_POLICY =
+  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
 
 function writeEvent(reply: FastifyReply, event: ServerEvent): void {
   reply.raw.write(`data: ${JSON.stringify(event)}\n\n`);
@@ -113,6 +133,7 @@ export async function buildApp(config: AppConfig) {
     new SessionWorkspaceStore(config.stateDir),
     new PromptAttachmentStore(resolve(config.stateDir, 'attachments')),
   );
+  const files = new LocalFileService(config.fileRoots);
   const watcher = new SessionFileWatcher();
   const models = new PiModelCatalog(resolve(config.piAgentDir, 'bin', 'pi'));
 
@@ -126,15 +147,29 @@ export async function buildApp(config: AppConfig) {
     reply
       .header('X-Content-Type-Options', 'nosniff')
       .header('Referrer-Policy', 'no-referrer')
-      .header('Permissions-Policy', 'camera=(), microphone=(), geolocation=()')
-      .header(
-        'Content-Security-Policy',
-        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
-      );
+      .header('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    // Handlers may need a stricter policy for their own body (the file endpoint
+    // serves sandboxed downloads), so only provide the application default here.
+    if (!reply.hasHeader('content-security-policy')) {
+      reply.header('Content-Security-Policy', APP_CONTENT_SECURITY_POLICY);
+    }
   });
 
   app.get('/api/health', async () => ({ ok: true }));
   app.get('/api/bootstrap', async () => service.bootstrap());
+  app.get('/api/files', async (request, reply) => {
+    const { path, cwd } = fileQuerySchema.parse(request.query);
+    const file = await files.read(path, cwd);
+    reply
+      .header('Content-Type', file.contentType)
+      .header('Content-Length', file.data.byteLength)
+      .header('Content-Disposition', file.disposition)
+      .header('Cross-Origin-Resource-Policy', 'same-origin')
+      .header('Content-Security-Policy', FILE_CONTENT_SECURITY_POLICY)
+      // Overrides the API-wide `no-store` for repeat views of the same screenshot.
+      .header('Cache-Control', 'private, max-age=60');
+    return reply.send(file.data);
+  });
   app.get('/api/models', async () => {
     try {
       return { models: await models.list() };

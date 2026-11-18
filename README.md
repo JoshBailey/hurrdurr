@@ -107,15 +107,16 @@ Environment variables are documented in `.env.example`. The backend does not
 load `.env` automatically; export variables or supply them through the generated
 systemd unit.
 
-| Variable             | Default                                      | Purpose                                       |
-| -------------------- | -------------------------------------------- | --------------------------------------------- |
-| `HERDR_BIN`          | `herdr-core`                                 | Herdr Core executable                         |
-| `HOST`               | `127.0.0.1`                                  | Backend listen address; keep loopback-only    |
-| `PORT`               | `8787`                                       | Backend port                                  |
-| `PROJECTS_ROOT`      | `~/projects`                                 | Only immediate children can host new sessions |
-| `PI_AGENT_DIR`       | `~/.pi/agent`                                | Pi configuration and session storage          |
-| `HURRDURR_STATE_DIR` | `${XDG_STATE_HOME:-~/.local/state}/hurrdurr` | Workspace metadata and worktrees              |
-| `PUBLIC_ORIGIN`      | unset                                        | Optional HTTPS origin allowed for mutations   |
+| Variable              | Default                                      | Purpose                                                 |
+| --------------------- | -------------------------------------------- | ------------------------------------------------------- |
+| `HERDR_BIN`           | `herdr-core`                                 | Herdr Core executable                                   |
+| `HOST`                | `127.0.0.1`                                  | Backend listen address; keep loopback-only              |
+| `PORT`                | `8787`                                       | Backend port                                            |
+| `PROJECTS_ROOT`       | `~/projects`                                 | Only immediate children can host new sessions           |
+| `HURRDURR_FILE_ROOTS` | the system temporary directory               | Extra directories the read-only file endpoint may serve |
+| `PI_AGENT_DIR`        | `~/.pi/agent`                                | Pi configuration and session storage                    |
+| `HURRDURR_STATE_DIR`  | `${XDG_STATE_HOME:-~/.local/state}/hurrdurr` | Workspace metadata and worktrees                        |
+| `PUBLIC_ORIGIN`       | unset                                        | Optional HTTPS origin allowed for mutations             |
 
 ### Session workspaces
 
@@ -163,8 +164,8 @@ systemctl --user enable --now hurrdurr.service
 ```
 
 `PUBLIC_ORIGIN` is optional but recommended. `PROJECTS_ROOT`, `PI_AGENT_DIR`,
-`HURRDURR_STATE_DIR`, `HERDR_BIN`, `HOST`, and `PORT` can be overridden in the
-same command.
+`HURRDURR_STATE_DIR`, `HURRDURR_FILE_ROOTS`, `HERDR_BIN`, `HOST`, and `PORT` can
+be overridden in the same command.
 `SYSTEMD_USER_DIR` changes where the unit is written, which is also useful for
 installer testing.
 

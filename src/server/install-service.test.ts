@@ -31,6 +31,7 @@ describe('systemd service installer', () => {
         PI_AGENT_DIR: '/srv/example-pi',
         HURRDURR_STATE_DIR: '/srv/example-hurrdurr-state',
         PUBLIC_ORIGIN: 'https://agent.example.ts.net',
+        HURRDURR_FILE_ROOTS: '/srv/artifacts:/srv/screenshots',
       },
     });
 
@@ -42,7 +43,24 @@ describe('systemd service installer', () => {
     expect(unit).toContain('PI_AGENT_DIR=/srv/example-pi');
     expect(unit).toContain('HURRDURR_STATE_DIR=/srv/example-hurrdurr-state');
     expect(unit).toContain('PUBLIC_ORIGIN=https://agent.example.ts.net');
+    expect(unit).toContain('HURRDURR_FILE_ROOTS=/srv/artifacts:/srv/screenshots');
     expect(unit).toContain(`ExecStart=${process.execPath}`);
+    expect(unit).not.toMatch(/@[A-Z_]+@/);
+  });
+
+  it('documents an optional file-root override when none is configured', async () => {
+    const outputDirectory = await mkdtemp(join(tmpdir(), 'hurrdurr-systemd-'));
+    temporaryDirectories.push(outputDirectory);
+    const environment = { ...process.env };
+    delete environment.HURRDURR_FILE_ROOTS;
+
+    await execute(process.execPath, ['--import', 'tsx', resolve('scripts/install-service.ts')], {
+      cwd: process.cwd(),
+      env: { ...environment, SYSTEMD_USER_DIR: outputDirectory },
+    });
+
+    const unit = await readFile(join(outputDirectory, 'hurrdurr.service'), 'utf8');
+    expect(unit).toContain('# Optional: Environment="HURRDURR_FILE_ROOTS=');
     expect(unit).not.toMatch(/@[A-Z_]+@/);
   });
 });

@@ -38,13 +38,16 @@ const replacements: Record<string, string> = {
   PUBLIC_ORIGIN_LINE: publicOrigin
     ? `Environment="PUBLIC_ORIGIN=${systemdValue(publicOrigin)}"`
     : '# Optional: Environment="PUBLIC_ORIGIN=https://your-machine.your-tailnet.ts.net"',
+  FILE_ROOTS_LINE: process.env.HURRDURR_FILE_ROOTS
+    ? `Environment="HURRDURR_FILE_ROOTS=${systemdValue(process.env.HURRDURR_FILE_ROOTS)}"`
+    : '# Optional: Environment="HURRDURR_FILE_ROOTS=/srv/artifacts:/srv/screenshots"',
   PATH: process.env.PATH ?? '/usr/local/bin:/usr/bin:/bin',
   NODE_BINARY: process.execPath,
 };
 
 let unit = await readFile(templatePath, 'utf8');
 for (const [key, rawValue] of Object.entries(replacements)) {
-  const value = key === 'PUBLIC_ORIGIN_LINE' ? rawValue : systemdValue(rawValue);
+  const value = key.endsWith('_LINE') ? rawValue : systemdValue(rawValue);
   unit = unit.replaceAll(`@${key}@`, value);
 }
 if (/@[A-Z_]+@/.test(unit)) {

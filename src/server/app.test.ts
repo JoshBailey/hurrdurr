@@ -45,6 +45,7 @@ beforeEach(async () => {
       PROJECTS_ROOT: join(root, 'projects'),
       PI_AGENT_DIR: join(root),
       HURRDURR_STATE_DIR: join(root, 'state'),
+      HURRDURR_FILE_ROOTS: join(root, 'file-roots'),
       PORT: '8787',
     }),
   );
@@ -459,5 +460,76 @@ describe('API integration with isolated Herdr Core', () => {
     const jsonIndex = run!.indexOf('--json');
     expect(run![jsonIndex + 1]).toBe(join(root, 'bin', 'pi'));
     expect(run!.slice(-2)).toEqual(['--session', sessionPath]);
+  });
+});
+
+describe('local file endpoint', () => {
+  it('serves allowlisted files with a sandboxed policy', async () => {
+    const file = join(projectPath, 'shot.png');
+    await writeFile(file, Buffer.from([137, 80, 78, 71]));
+
+    const response = await app.inject({
+      method: 'GET',
+      url: `/api/files?path=${encodeURIComponent(file)}`,
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.headers['content-type']).toBe('image/png');
+    expect(response.headers['content-disposition']).toBe('inline');
+    expect(response.headers['content-security-policy']).toBe("default-src 'none'; sandbox");
+    expect(response.headers['cache-control']).toBe('private, max-age=60');
+    expect(response.headers['cross-origin-resource-policy']).toBe('same-origin');
+    expect(response.headers['x-content-type-options']).toBe('nosniff');
+    expect(response.headers['content-length']).toBe('4');
+    expect(response.rawPayload).toEqual(Buffer.from([137, 80, 78, 71]));
+
+    // The application policy still applies everywhere else.
+    const bootstrap = await app.inject({ method: 'GET', url: '/api/bootstrap' });
+    expect(bootstrap.headers['content-security-policy']).toContain("default-src 'self'");
+  });
+
+  it('resolves relative paths against the session working directory', async () => {
+    await mkdir(join(projectPath, 'docs'), { recursive: true });
+    await writeFile(join(projectPath, 'docs', 'notes.md'), '# Notes\n');
+
+    const response = await app.inject({
+      method: 'GET',
+      url: `/api/files?path=docs/notes.md&cwd=${encodeURIComponent(projectPath)}`,
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.headers['content-type']).toBe('text/plain; charset=utf-8');
+    expect(response.body).toBe('# Notes\n');
+
+    const head = await app.inject({
+      method: 'HEAD',
+      url: `/api/files?path=docs/notes.md&cwd=${encodeURIComponent(projectPath)}`,
+    });
+    expect(head.statusCode).toBe(200);
+    expect(head.body).toBe('');
+    expect(head.headers['content-length']).toBe('8');
+  });
+
+  it('rejects paths outside the roots and malformed queries', async () => {
+    const outside = join(root, 'secret.txt');
+    await writeFile(outside, 'secret');
+
+    const forbidden = await app.inject({
+      method: 'GET',
+      url: `/api/files?path=${encodeURIComponent(outside)}`,
+    });
+    expect(forbidden.statusCode).toBe(403);
+    expect(forbidden.json().error.code).toBe('path_outside_roots');
+
+    const duplicate = await app.inject({ method: 'GET', url: '/api/files?path=a&path=b' });
+    expect(duplicate.statusCode).toBe(400);
+    expect(duplicate.json().error.code).toBe('invalid_request');
+
+    const missing = await app.inject({
+      method: 'GET',
+      url: `/api/files?path=${encodeURIComponent(join(projectPath, 'missing.png'))}`,
+    });
+    expect(missing.statusCode).toBe(404);
+    expect(missing.json().error.code).toBe('file_not_found');
   });
 });
