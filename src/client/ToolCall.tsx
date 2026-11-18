@@ -398,6 +398,27 @@ function ChangedText({ oldText, newText, label }: EditPair & { label: string }) 
   );
 }
 
+/**
+ * A write creates a whole file, so every line is an addition. Render it with the same line
+ * format as the change panel and edit cards instead of a plain text block.
+ */
+function WrittenContent({ content, label }: { content: string; label: string }) {
+  const lines = content.replace(/\n$/, '').split('\n');
+  return (
+    <ExpandableToolRegion lineCount={lines.length} label={label}>
+      <pre className="diff-view" aria-label={label} tabIndex={0}>
+        <div className="diff-lines">
+          {lines.map((line, index) => (
+            <div className="diff-line added" key={index}>
+              + {line}
+            </div>
+          ))}
+        </div>
+      </pre>
+    </ExpandableToolRegion>
+  );
+}
+
 function ToolDiff({ tool }: { tool: ToolItem }) {
   const details = tool.details as { diff?: unknown; diffText?: unknown } | undefined;
   const diff = typeof details?.diff === 'string' ? details.diff : details?.diffText;
@@ -598,7 +619,7 @@ function StandardToolCard({ tool }: { tool: ToolItem }) {
           {kind === 'edit' && <ToolDiff tool={tool} />}
           {kind === 'write' && (
             <ToolSection label="Written content">
-              <ToolText text={tool.arguments.content as string} label="Written content" />
+              <WrittenContent content={tool.arguments.content as string} label="Written content" />
             </ToolSection>
           )}
           {kind === 'subagent' && (

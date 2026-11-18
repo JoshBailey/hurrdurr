@@ -149,7 +149,31 @@ describe('Transcript tools', () => {
     );
 
     expect(screen.getByRole('article', { name: 'Write notes.txt' })).toBeDefined();
-    expect(screen.getByLabelText('Written content').textContent).toBe(content);
+    const written = screen.getByLabelText('Written content');
+    expect(written.classList.contains('diff-view')).toBe(true);
+    expect(written.textContent).toBe('+ first line+ second line+ final line');
+    const lines = Array.from(written.querySelectorAll('.diff-line'));
+    expect(lines.map((line) => line.textContent)).toEqual([
+      '+ first line',
+      '+ second line',
+      '+ final line',
+    ]);
+    expect(lines.every((line) => line.classList.contains('added'))).toBe(true);
+  });
+
+  it('does not render a blank added line for trailing newlines in written content', () => {
+    render(
+      <Transcript
+        items={[
+          makeTool('write', { path: 'notes.txt', content: 'alpha\nbeta\n' }, textResult('Written')),
+        ]}
+      />,
+    );
+
+    const lines = Array.from(
+      screen.getByLabelText('Written content').querySelectorAll('.diff-line'),
+    );
+    expect(lines.map((line) => line.textContent)).toEqual(['+ alpha', '+ beta']);
   });
 
   it('shows only the first command line until a bash card is expanded', () => {
