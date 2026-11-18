@@ -1,3 +1,4 @@
+import { constants } from 'node:fs';
 import { open, realpath, stat } from 'node:fs/promises';
 import { extname, isAbsolute, relative, resolve, sep } from 'node:path';
 
@@ -184,7 +185,9 @@ export class LocalFileService {
       'File is too large to open.',
     );
 
-    const handle = await open(canonical, 'r').catch(() => {
+    // O_NONBLOCK is a no-op for regular files but keeps `open` from blocking if a
+    // local process swaps a FIFO in after the check above; `fstat` then rejects it.
+    const handle = await open(canonical, constants.O_RDONLY | constants.O_NONBLOCK).catch(() => {
       throw fileNotFound();
     });
     try {
