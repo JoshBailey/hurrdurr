@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import type { MessageItem, ToolItem } from '../shared/types';
+import type { MessageItem, ToolItem, TranscriptItem } from '../shared/types';
 import { SubagentPanel } from './SubagentPanel';
 
 function makeTool(args: Record<string, unknown>, overrides: Partial<ToolItem> = {}): ToolItem {
@@ -48,6 +48,17 @@ function completion(
   };
 }
 
+function togglePanel(): void {
+  fireEvent.click(screen.getByRole('button', { name: /^Subagents/ }));
+}
+
+/** The panel is collapsed by default, so detail assertions expand it first. */
+function renderExpanded(items: TranscriptItem[]) {
+  const view = render(<SubagentPanel items={items} />);
+  togglePanel();
+  return view;
+}
+
 afterEach(() => cleanup());
 
 describe('SubagentPanel', () => {
@@ -67,8 +78,28 @@ describe('SubagentPanel', () => {
     expect(screen.queryByRole('region', { name: 'Subagent progress' })).toBeNull();
   });
 
-  it('keeps a detached subagent running after the launch tool call completes', () => {
+  it('collapses to just the header until the header is pressed', () => {
     render(<SubagentPanel items={[asyncLaunch()]} />);
+
+    const toggle = screen.getByRole('button', { name: /^Subagents/ });
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(within(toggle).getByText('1 running')).toBeDefined();
+    expect(screen.queryByRole('list', { name: 'Subagent list' })).toBeNull();
+    expect(screen.queryByRole('img', { name: 'Running' })).toBeNull();
+
+    togglePanel();
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByRole('list', { name: 'Subagent list' })).toBeDefined();
+    expect(screen.getByText('Explore', { selector: '.subagent-panel-type' })).toBeDefined();
+    expect(screen.getByRole('img', { name: 'Running' })).toBeDefined();
+
+    togglePanel();
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByRole('list', { name: 'Subagent list' })).toBeNull();
+  });
+
+  it('keeps a detached subagent running after the launch tool call completes', () => {
+    renderExpanded([asyncLaunch()]);
 
     const panel = screen.getByRole('region', { name: 'Subagent progress' });
     expect(within(panel).getByText('Explore', { selector: '.subagent-panel-type' })).toBeDefined();
@@ -77,27 +108,23 @@ describe('SubagentPanel', () => {
   });
 
   it('marks a synchronous completed tool call as completed', () => {
-    render(
-      <SubagentPanel
-        items={[
-          makeTool(
-            { agent: 'Explore', task: 'Inspect the UI' },
-            {
-              status: 'completed',
-              result: [{ type: 'text', text: 'Renderer findings' }],
-              details: { mode: 'single', runId: 'run-1', results: [] },
-            },
-          ),
-        ]}
-      />,
-    );
+    renderExpanded([
+      makeTool(
+        { agent: 'Explore', task: 'Inspect the UI' },
+        {
+          status: 'completed',
+          result: [{ type: 'text', text: 'Renderer findings' }],
+          details: { mode: 'single', runId: 'run-1', results: [] },
+        },
+      ),
+    ]);
 
     expect(screen.getByRole('img', { name: 'Completed' })).toBeDefined();
     expect(screen.getByText('1 completed')).toBeDefined();
   });
 
   it('reconciles a hidden async completion notice with its launch', () => {
-    const { rerender } = render(<SubagentPanel items={[asyncLaunch()]} />);
+    const { rerender } = renderExpanded([asyncLaunch()]);
     rerender(<SubagentPanel items={[asyncLaunch(), completion('run-1')]} />);
 
     expect(screen.getAllByRole('listitem')).toHaveLength(1);
@@ -126,7 +153,7 @@ describe('SubagentPanel', () => {
       ],
     });
 
-    render(<SubagentPanel items={[launch, notice]} />);
+    renderExpanded([launch, notice]);
 
     expect(screen.getAllByRole('listitem')).toHaveLength(2);
     expect(screen.getByText('Map auth flow')).toBeDefined();
@@ -171,7 +198,7 @@ describe('SubagentPanel', () => {
       details: { childKey: 'scan', outcome: 'completed' },
     };
 
-    render(<SubagentPanel items={[launch, childNotice]} />);
+    renderExpanded([launch, childNotice]);
 
     expect(screen.getByRole('img', { name: 'Completed' })).toBeDefined();
     expect(screen.getByRole('img', { name: 'Running' })).toBeDefined();
@@ -179,7 +206,7 @@ describe('SubagentPanel', () => {
   });
 
   it('recovers terminal runs from notices when their launch is outside the active branch', () => {
-    render(<SubagentPanel items={[completion('run-old', 'paused')]} />);
+    renderExpanded([completion('run-old', 'paused')]);
 
     expect(screen.getByText('Explore')).toBeDefined();
     expect(screen.getByRole('img', { name: 'Paused' })).toBeDefined();

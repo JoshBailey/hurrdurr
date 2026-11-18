@@ -287,6 +287,9 @@ describe('SessionView task area', () => {
     const transcript = screen.getByRole('region', { name: 'Session transcript' });
     const subagents = screen.getByRole('region', { name: 'Subagent progress' });
     const tasks = screen.getByRole('region', { name: 'Session tasks' });
+    const subagentToggle = within(subagents).getByRole('button', { name: /^Subagents/ });
+    expect(subagentToggle.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(subagentToggle);
     const composer = screen.getByRole('textbox', { name: 'Message Pi' });
     expect(
       transcript.compareDocumentPosition(subagents) & Node.DOCUMENT_POSITION_FOLLOWING,
@@ -295,8 +298,8 @@ describe('SessionView task area', () => {
       subagents.compareDocumentPosition(tasks) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     expect(tasks.compareDocumentPosition(composer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(screen.getByRole('img', { name: 'Running' })).toBeTruthy();
-    expect(screen.getByRole('img', { name: 'Pending' })).toBeTruthy();
+    expect(within(subagents).getByRole('img', { name: 'Running' })).toBeTruthy();
+    expect(within(tasks).getByRole('img', { name: 'Pending' })).toBeTruthy();
 
     detail.items.push({
       id: 'tool-update',

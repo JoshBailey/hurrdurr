@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 
 import type { MessageItem, ToolItem, TranscriptItem } from '../shared/types';
 import { SubagentStatusIcon, type SubagentStatus } from './SubagentStatusIcon';
@@ -273,7 +273,10 @@ function projectSubagents(items: TranscriptItem[]): SessionSubagent[] {
 
 export function SubagentPanel({ items }: { items: TranscriptItem[] }) {
   const subagents = projectSubagents(items);
+  // The panel starts collapsed so the header never steals transcript height until asked.
+  const [expanded, setExpanded] = useState(false);
   const panelRef = useRef<HTMLElement>(null);
+  const listId = useId();
   const stateRevision = subagents
     .map((subagent) => `${subagent.key}:${subagent.status}`)
     .join('\n');
@@ -300,14 +303,30 @@ export function SubagentPanel({ items }: { items: TranscriptItem[] }) {
     <section
       className="task-panel subagent-panel"
       aria-label="Subagent progress"
-      tabIndex={0}
+      tabIndex={expanded ? 0 : -1}
       ref={panelRef}
     >
-      <div className="subagent-panel-heading">
-        <strong>Subagents</strong>
+      <button
+        className="subagent-panel-heading"
+        type="button"
+        aria-expanded={expanded}
+        aria-controls={listId}
+        onClick={() => setExpanded((value) => !value)}
+      >
+        <span className="subagent-panel-title">
+          <span className="subagent-panel-chevron" aria-hidden="true">
+            ▸
+          </span>
+          <strong>Subagents</strong>
+        </span>
         <span aria-live="polite">{summary}</span>
-      </div>
-      <ul className="task-panel-list subagent-panel-list" aria-label="Subagent list">
+      </button>
+      <ul
+        className="task-panel-list subagent-panel-list"
+        id={listId}
+        aria-label="Subagent list"
+        hidden={!expanded}
+      >
         {subagents.map((subagent) => (
           <li
             className={`task-panel-item subagent-panel-item ${subagent.status}`}
