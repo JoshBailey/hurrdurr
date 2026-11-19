@@ -68,9 +68,13 @@ read-only progress panels rather than duplicating them in the chronological tool
 stream. Subagent launch acknowledgements remain active while detached work runs;
 `subagent-notify` and `subagent-incremental-child-notify` records reconcile terminal
 and per-child states even when Pi marks those context notices `display: false`.
-Their structured details are retained by the API projection. Other hidden custom
-messages remain omitted, and Hurrdurr does not read async run-state files, subscribe
-to child activity, or expose subagent mutation controls.
+Their structured details are retained by the API projection, and the panel splits
+their plain-text body into the delegated result and the per-child output previews
+that Pi-subagents only inline in that notice, dropping the correlation footer the
+parent agent needs. Rows also show a delegated-task snippet and the fleet span from
+launch and settlement timestamps. Other hidden custom messages remain omitted, and
+Hurrdurr does not read async run-state files, subscribe to child activity, or expose
+subagent mutation controls.
 
 ## Session workspaces and diff attribution
 

@@ -319,7 +319,7 @@ export function SessionView({
                     </button>
                   )}
                 </div>
-                <SubagentPanel items={detail?.items ?? []} />
+                <SubagentPanel items={detail?.items ?? []} cwd={detail?.summary.cwd || undefined} />
                 <TaskPanel items={detail?.items ?? []} />
               </>
             )}

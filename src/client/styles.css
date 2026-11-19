@@ -1262,6 +1262,204 @@ summary:focus-visible,
   --subagent-heading-height: 34px;
   max-height: calc(var(--task-row-height) * 4 + var(--subagent-heading-height) + 6px);
 }
+.task-panel.subagent-panel.is-expanded {
+  max-height: min(70vh, 640px);
+}
+.subagent-panel-summary {
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 0;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.subagent-panel-summary > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.subagent-panel-running,
+.subagent-panel-elapsed {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.task-panel-item.subagent-panel-item {
+  display: block;
+  height: auto;
+  min-height: var(--task-row-height);
+  padding: 0;
+}
+.subagent-panel-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: calc(100% + 12px);
+  min-width: 0;
+  min-height: var(--task-row-height);
+  margin: 0 -6px;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+button.subagent-panel-row {
+  cursor: pointer;
+  transition: background 120ms ease;
+}
+button.subagent-panel-row:hover {
+  background: var(--surface-raised);
+}
+button.subagent-panel-row[aria-expanded='true'] {
+  background: var(--surface-raised);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+.subagent-panel-result-icon {
+  display: grid;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  place-items: center;
+  color: var(--accent);
+}
+.subagent-panel-item.is-expanded .subagent-panel-result-icon {
+  color: var(--accent-hover);
+}
+.subagent-panel-task {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.subagent-panel-task::before {
+  content: ' · ';
+}
+.subagent-report {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 6px;
+  padding: 8px 0 2px;
+  border-top: 1px dashed var(--border);
+}
+.subagent-report-text {
+  max-height: min(45vh, 420px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 2px 4px 2px 0;
+}
+.subagent-report-text .markdown {
+  font-size: 12px;
+  line-height: 1.55;
+}
+.subagent-report-text .markdown h1,
+.subagent-report-text .markdown h2,
+.subagent-report-text .markdown h3,
+.subagent-report-text .markdown h4 {
+  margin: 12px 0 6px;
+}
+.subagent-report-text .markdown h1 {
+  font-size: 15px;
+}
+.subagent-report-text .markdown h2 {
+  font-size: 14px;
+}
+.subagent-report-text .markdown h3 {
+  font-size: 13px;
+}
+.subagent-report-text .markdown h4 {
+  font-size: 12px;
+}
+.subagent-report-text .markdown ul,
+.subagent-report-text .markdown ol {
+  padding-left: 18px;
+  margin: 6px 0 9px;
+}
+.subagent-report-warnings,
+.subagent-report-children {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.subagent-report-warnings li {
+  padding: 5px 8px;
+  border-left: 2px solid var(--danger);
+  border-radius: 0 6px 6px 0;
+  background: var(--danger-soft);
+  color: var(--text);
+  font-size: 11px;
+}
+.subagent-report-children > li {
+  display: grid;
+  gap: 6px;
+  padding: 6px 0 6px 9px;
+  border-left: 2px solid var(--border);
+}
+.subagent-report-child-heading {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+.subagent-report-child-heading strong {
+  font-size: 11px;
+}
+.subagent-report-child-heading span {
+  color: var(--muted);
+  font-size: 10px;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+.subagent-report-error {
+  margin: 0;
+  padding: 5px 8px;
+  border-left: 2px solid var(--danger);
+  background: var(--danger-soft);
+  color: var(--text);
+  font-size: 11px;
+}
+.subagent-report-empty {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11px;
+}
+.subagent-report-path {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 10px;
+}
+.subagent-report-path-label {
+  flex: none;
+  color: var(--muted);
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+.subagent-report-path code {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text);
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.subagent-report-path .copy-button {
+  position: static;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+}
 .subagent-panel-heading,
 .task-panel-heading {
   position: sticky;

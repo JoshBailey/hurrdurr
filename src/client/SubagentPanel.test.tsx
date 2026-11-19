@@ -90,7 +90,7 @@ describe('SubagentPanel', () => {
     togglePanel();
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
     expect(screen.getByRole('list', { name: 'Subagent list' })).toBeDefined();
-    expect(screen.getByText('Explore', { selector: '.subagent-panel-type' })).toBeDefined();
+    expect(screen.getByText('Explore', { selector: '.task-panel-subject' })).toBeDefined();
     expect(screen.getByRole('img', { name: 'Running' })).toBeDefined();
 
     togglePanel();
@@ -102,9 +102,10 @@ describe('SubagentPanel', () => {
     renderExpanded([asyncLaunch()]);
 
     const panel = screen.getByRole('region', { name: 'Subagent progress' });
-    expect(within(panel).getByText('Explore', { selector: '.subagent-panel-type' })).toBeDefined();
+    expect(within(panel).getByText('Explore', { selector: '.task-panel-subject' })).toBeDefined();
     expect(within(panel).getByRole('img', { name: 'Running' })).toBeDefined();
     expect(within(panel).getByText('1 running')).toBeDefined();
+    expect(within(panel).getByText('(Explore)')).toBeDefined();
   });
 
   it('marks a synchronous completed tool call as completed', () => {
@@ -211,5 +212,169 @@ describe('SubagentPanel', () => {
     expect(screen.getByText('Explore')).toBeDefined();
     expect(screen.getByRole('img', { name: 'Paused' })).toBeDefined();
     expect(screen.getByText('1 paused')).toBeDefined();
+  });
+
+  it('shows the delegated task next to the agent', () => {
+    renderExpanded([
+      asyncLaunch({ agent: 'Explore', task: 'Inspect the subagent panel internals' }),
+    ]);
+
+    expect(
+      screen.getByText('Inspect the subagent panel internals', {
+        selector: '.subagent-panel-task',
+      }),
+    ).toBeDefined();
+  });
+
+  it('summarizes the fleet with running agents and elapsed time', () => {
+    const launch = makeTool(
+      { agent: 'reviewer', task: 'Audit the server' },
+      { status: 'completed', details: { mode: 'single', runId: 'run-1' }, timestamp: 0 },
+    );
+    const notice: MessageItem = {
+      ...completion('run-1'),
+      timestamp: 60_000,
+      details: {
+        runs: [{ runId: 'run-1', agent: 'reviewer', status: 'completed', durationMs: 60_000 }],
+      },
+    };
+
+    renderExpanded([launch, notice]);
+
+    expect(screen.getByText('1 completed')).toBeDefined();
+    expect(screen.getByText('· 1m')).toBeDefined();
+  });
+
+  it('keeps keyless parallel tasks aligned with their numbered completion notices', () => {
+    const launch = asyncLaunch(
+      {
+        workflow: 'parallel',
+        async: true,
+        args: {
+          tasks: [
+            { agent: 'reviewer', task: 'Audit the server' },
+            { agent: 'reviewer', task: 'Audit the client' },
+            { agent: 'reviewer', task: 'Audit the tests' },
+          ],
+        },
+      },
+      'workflow-1',
+    );
+    const childNotice: MessageItem = {
+      id: 'child-complete',
+      type: 'message',
+      role: 'custom',
+      customType: 'subagent-incremental-child-notify',
+      content: [
+        {
+          type: 'text',
+          text: 'Workflow child completed: **task-3**\nWorkflow run: workflow-1\nChild run: child-3\nStatus: workflow still running',
+        },
+      ],
+      timestamp: 2,
+      details: { childKey: 'task-3', outcome: 'completed' },
+    };
+
+    renderExpanded([launch, childNotice]);
+
+    expect(screen.getAllByRole('listitem')).toHaveLength(3);
+    expect(screen.getByText('2 running · 1 completed')).toBeDefined();
+    expect(screen.queryByText('task-3', { selector: '.task-panel-subject' })).toBeNull();
+  });
+
+  it('reveals the reported result and hides notice metadata', () => {
+    const notice: MessageItem = {
+      id: 'notice-result',
+      type: 'message',
+      role: 'custom',
+      customType: 'subagent-notify',
+      content: [
+        {
+          type: 'text',
+          text: [
+            'Background task completed: **Explore**',
+            '',
+            'The renderer entry point is src/client/main.tsx.',
+            '',
+            'Session file: /home/pi/sessions/abc.jsonl',
+            '',
+            'Parent action: Resume the parent task.',
+          ].join('\n'),
+        },
+      ],
+      timestamp: 5,
+      details: {
+        runs: [{ runId: 'run-1', agent: 'Explore', status: 'completed', durationMs: 42_000 }],
+      },
+    };
+
+    renderExpanded([asyncLaunch(), notice]);
+
+    expect(screen.queryByText(/renderer entry point/)).toBeNull();
+
+    // The whole row is the disclosure target, not just the marker.
+    fireEvent.click(screen.getByText('Explore', { selector: '.task-panel-subject' }));
+
+    expect(screen.getByText(/renderer entry point is/)).toBeDefined();
+    expect(screen.queryByText(/Parent action/)).toBeNull();
+    expect(screen.queryByText(/Session file/)).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: /^Hide result from Explore/ }));
+    expect(screen.queryByText(/renderer entry point is/)).toBeNull();
+  });
+
+  it('attaches child previews and artifacts from a workflow completion', () => {
+    const launch = asyncLaunch(
+      {
+        workflow: 'parallel',
+        async: true,
+        args: {
+          tasks: [
+            { key: 'task-1', agent: 'reviewer', task: 'Audit the server' },
+            { key: 'task-2', agent: 'scout', task: 'Map the client' },
+          ],
+        },
+      },
+      'workflow-1',
+    );
+    const notice: MessageItem = {
+      id: 'notice-workflow',
+      type: 'message',
+      role: 'custom',
+      customType: 'subagent-notify',
+      content: [
+        {
+          type: 'text',
+          text: [
+            'Background task completed: **workflow**',
+            '',
+            'Workflow completed with 2 child run(s).',
+            '',
+            'Child outputs:',
+            '- key=task-1 run=child-1 status=completed',
+            '  Saved output: unavailable',
+            '  Output artifact (retention-managed): /tmp/artifacts/child-1_reviewer_output.md',
+            '  Preview:',
+            '    | Found a crash in file-watcher.ts',
+            '- key=task-2 run=child-2 status=failed',
+            '  Error: tests failed',
+          ].join('\n'),
+        },
+      ],
+      timestamp: 6,
+      details: { runs: [{ workflowRunId: 'workflow-1', agent: 'workflow', status: 'completed' }] },
+    };
+
+    renderExpanded([launch, notice]);
+
+    const toggles = screen.getAllByRole('button', { name: /Show result from/ });
+    expect(toggles).toHaveLength(2);
+
+    fireEvent.click(toggles[0]!);
+    expect(screen.getByText(/Found a crash in file-watcher\.ts/)).toBeDefined();
+    expect(screen.getByText('/tmp/artifacts/child-1_reviewer_output.md')).toBeDefined();
+
+    fireEvent.click(screen.getAllByRole('button', { name: /Show result from/ })[0]!);
+    expect(screen.getByText('tests failed')).toBeDefined();
   });
 });
