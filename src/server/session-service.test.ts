@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { mkdtemp, mkdir, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -258,6 +258,165 @@ describe('project boundaries', () => {
     await expect(service.create({ cwd: join(root, 'one', 'nested') })).rejects.toMatchObject({
       code: 'invalid_project',
     });
+  });
+});
+
+describe('live mutation guards', () => {
+  function sessionAgent(paneId: string, path: string): HerdrAgent {
+    return {
+      ...agent('idle'),
+      pane_id: paneId,
+      agent_session: { agent: 'pi', source: 'herdr-core:pi', kind: 'path', value: path },
+    };
+  }
+
+  function serviceWithAgents(agents: HerdrAgent[], store: PiSessionStore, workspaces: unknown) {
+    const herdr = {
+      snapshot: vi.fn().mockResolvedValue({
+        version: 'herdr-core',
+        protocol: 1,
+        agents,
+        workspaces: [],
+      } satisfies HerdrSnapshot),
+      prompt: vi.fn().mockResolvedValue(undefined),
+      startSession: vi.fn(),
+    } as unknown as HerdrClient;
+    return {
+      service: new SessionService('/projects', herdr, store, workspaces as SessionWorkspaceStore),
+      herdr,
+    };
+  }
+
+  it('rejects a prompt when the pane now hosts a different session', async () => {
+    const { service, herdr } = serviceWithAgents(
+      [sessionAgent('w1:p1', '/sessions/current.jsonl')],
+      new PiSessionStore('/sessions'),
+      {},
+    );
+
+    await expect(
+      service.prompt('w1:p1', 'hello', [], '/sessions/expected.jsonl'),
+    ).rejects.toMatchObject({ code: 'session_changed' });
+    expect(herdr.prompt).not.toHaveBeenCalled();
+  });
+
+  it('rejects a prompt when two panes report the expected session', async () => {
+    const path = '/sessions/duplicated.jsonl';
+    const { service, herdr } = serviceWithAgents(
+      [sessionAgent('w1:p1', path), sessionAgent('w1:p2', path)],
+      new PiSessionStore('/sessions'),
+      {},
+    );
+
+    await expect(service.prompt('w1:p1', 'hello', [], path)).rejects.toMatchObject({
+      code: 'ambiguous_session',
+    });
+    expect(herdr.prompt).not.toHaveBeenCalled();
+  });
+
+  it('rejects resuming a session that is already live', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'hurrdurr-already-live-'));
+    tempDirs.push(root);
+    const sessions = join(root, 'sessions');
+    const project = join(root, 'project');
+    const group = join(sessions, '--demo--');
+    await mkdir(group, { recursive: true });
+    await mkdir(project, { recursive: true });
+    const sessionPath = join(group, 'live-session.jsonl');
+    await writeFile(
+      sessionPath,
+      `${JSON.stringify({ type: 'session', version: 3, id: 'live-session', timestamp: '2026-01-01T00:00:00.000Z', cwd: project })}\n`,
+    );
+    const { service } = serviceWithAgents(
+      [sessionAgent('w1:p1', sessionPath)],
+      new PiSessionStore(sessions),
+      { activate: vi.fn(), cwd: () => project },
+    );
+
+    await expect(service.resume(sessionPath)).rejects.toMatchObject({ code: 'already_live' });
+  });
+
+  it('serializes concurrent resumes so only one pane starts', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'hurrdurr-resume-race-'));
+    tempDirs.push(root);
+    const sessions = join(root, 'sessions');
+    const project = join(root, 'project');
+    const group = join(sessions, '--demo--');
+    await mkdir(group, { recursive: true });
+    await mkdir(project, { recursive: true });
+    const sessionPath = join(group, 'race.jsonl');
+    await writeFile(
+      sessionPath,
+      `${JSON.stringify({ type: 'session', version: 3, id: 'race', timestamp: '2026-01-01T00:00:00.000Z', cwd: project })}\n`,
+    );
+
+    let live = false;
+    let starts = 0;
+    const herdr = {
+      // Reflects the state the first resume leaves behind, like a real Core snapshot.
+      snapshot: vi.fn(async () => ({
+        version: 'herdr-core',
+        protocol: 1,
+        agents: live ? [sessionAgent('w1:p9', sessionPath)] : [],
+        workspaces: [],
+      })),
+      startSession: vi.fn(async () => {
+        starts += 1;
+        // Without serialization both resumes pass the liveness check during this wait.
+        await new Promise((resolve) => setTimeout(resolve, 25));
+        live = true;
+        return { paneId: 'w1:p9' };
+      }),
+    } as unknown as HerdrClient;
+    const service = new SessionService('/projects', herdr, new PiSessionStore(sessions), {
+      activate: vi.fn(async () => ({})),
+      cwd: () => project,
+    } as unknown as SessionWorkspaceStore);
+
+    const results = await Promise.allSettled([
+      service.resume(sessionPath),
+      service.resume(sessionPath),
+    ]);
+
+    // Which caller acquires the lock first is not deterministic, so assert the outcome
+    // shape rather than result order.
+    expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
+    expect(results.filter((result) => result.status === 'rejected')).toMatchObject([
+      { reason: { code: 'already_live' } },
+    ]);
+    expect(starts).toBe(1);
+  });
+
+  it('does not read a symlinked session file that escapes Pi storage', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'hurrdurr-symlink-'));
+    tempDirs.push(root);
+    const sessions = join(root, 'sessions');
+    const group = join(sessions, '--demo--');
+    await mkdir(group, { recursive: true });
+    const realPath = join(group, 'real.jsonl');
+    const outsidePath = join(root, 'outside.jsonl');
+    const linkPath = join(group, 'escape.jsonl');
+    const record = (id: string, text: string) =>
+      `${JSON.stringify({ type: 'session', version: 3, id, timestamp: '2026-01-01T00:00:00.000Z', cwd: '/projects/demo' })}\n${JSON.stringify({ type: 'message', id: `${id}-m`, parentId: null, timestamp: '2026-01-01T00:00:01.000Z', message: { role: 'user', content: text, timestamp: 1 } })}\n`;
+    await writeFile(realPath, record('real', 'inside content'));
+    await writeFile(outsidePath, record('outside', 'outside secret'));
+    await symlink(outsidePath, linkPath);
+
+    const { service } = serviceWithAgents(
+      [sessionAgent('w1:p1', realPath), sessionAgent('w1:p2', linkPath)],
+      new PiSessionStore(sessions),
+      {},
+    );
+
+    const inside = await service.liveDetail('w1:p1');
+    const escaped = await service.liveDetail('w1:p2');
+
+    expect(inside.items.length).toBeGreaterThan(0);
+    // The transcript body is never read through an escaping symlink. Residual exposure:
+    // history scanning still follows the link, so a planted symlink can leak the first
+    // user message as a summary preview/name. That requires write access inside Pi's own
+    // session storage, which is outside this endpoint's trust boundary.
+    expect(escaped.items).toEqual([]);
   });
 });
 

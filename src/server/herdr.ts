@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 
 import type { AgentStatus } from '../shared/types';
 
@@ -140,9 +141,9 @@ export function isPiAgent(agent: HerdrAgent): boolean {
   );
 }
 
-async function processEnvironment(pid: number): Promise<Record<string, string>> {
+async function processEnvironment(procRoot: string, pid: number): Promise<Record<string, string>> {
   try {
-    const content = await readFile(`/proc/${pid}/environ`);
+    const content = await readFile(join(procRoot, String(pid), 'environ'));
     const result: Record<string, string> = {};
     for (const entry of content.toString().split('\0')) {
       const [key, ...rest] = entry.split('=');
@@ -156,9 +157,12 @@ async function processEnvironment(pid: number): Promise<Record<string, string>> 
   }
 }
 
-async function processChildren(pid: number): Promise<number[]> {
+async function processChildren(procRoot: string, pid: number): Promise<number[]> {
   try {
-    const content = await readFile(`/proc/${pid}/task/${pid}/children`, 'utf8');
+    const content = await readFile(
+      join(procRoot, String(pid), 'task', String(pid), 'children'),
+      'utf8',
+    );
     return content.trim().split(/\s+/).filter(Boolean).map(Number).filter(Number.isInteger);
   } catch {
     return [];
@@ -166,6 +170,7 @@ async function processChildren(pid: number): Promise<number[]> {
 }
 
 async function discoverPiIdentity(
+  procRoot: string,
   rootPid: number,
 ): Promise<{ paths: Set<string>; ids: Set<string> }> {
   const paths = new Set<string>();
@@ -176,10 +181,10 @@ async function discoverPiIdentity(
     const pid = queue.shift()!;
     if (seen.has(pid)) continue;
     seen.add(pid);
-    const environment = await processEnvironment(pid);
+    const environment = await processEnvironment(procRoot, pid);
     if (environment.PI_SESSION_FILE) paths.add(environment.PI_SESSION_FILE);
     if (environment.PI_INTERCOM_SESSION_ID) ids.add(environment.PI_INTERCOM_SESSION_ID);
-    queue.push(...(await processChildren(pid)));
+    queue.push(...(await processChildren(procRoot, pid)));
   }
   return { paths, ids };
 }
@@ -190,6 +195,8 @@ export class HerdrClient {
     private readonly resolveSessionId: (id: string) => Promise<string | undefined> = async () =>
       undefined,
     private readonly piBinary = 'pi',
+    /** Linux process root; injectable so `/proc` discovery is testable without live pids. */
+    private readonly procRoot = '/proc',
   ) {}
 
   async run<T>(args: string[], options: RunOptions = {}): Promise<T> {
@@ -257,7 +264,21 @@ export class HerdrClient {
         } else if (options.textOk) {
           finish(() => resolve(stdout.trim() as T));
         } else {
-          finish(() => resolve({} as T));
+          // Every command here is invoked with `--json`, so a successful exit without a
+          // JSON payload means Core answered in a shape we cannot interpret. Resolving an
+          // empty object instead of rejecting hands callers a fabricated response: the
+          // `ls` path then fails downstream on a missing `terminals` array, and `get` builds
+          // an agent whose identity fields are silently undefined. Reject and let `app.ts`
+          // report a Core protocol failure. Only the command name is included: `args` can
+          // carry user prompt text.
+          finish(() =>
+            reject(
+              new HerdrCommandError(
+                `Herdr Core returned no JSON output for \`${args[0] ?? 'command'}\`.`,
+                'invalid_response',
+              ),
+            ),
+          );
         }
       });
     });
@@ -275,7 +296,7 @@ export class HerdrClient {
         ? { source: 'herdr-core:pi', agent: 'pi', kind: 'path', value: path }
         : { source: 'herdr-core:pi', agent: 'pi', kind: 'id', value: labeledId };
     } else if (terminal.foreground?.pid) {
-      const identity = await discoverPiIdentity(terminal.foreground.pid);
+      const identity = await discoverPiIdentity(this.procRoot, terminal.foreground.pid);
       if (identity.paths.size === 1) {
         session = {
           source: 'herdr-core:pi',

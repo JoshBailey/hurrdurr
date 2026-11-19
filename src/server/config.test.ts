@@ -61,3 +61,15 @@ describe('loadConfig file roots', () => {
     expect(config.fileRoots).not.toContain(homedir());
   });
 });
+
+describe('loadConfig Herdr binary', () => {
+  it('defaults to the supported Herdr Core CLI, not the legacy herdr server', () => {
+    // README, .env.example, the systemd template, and docs/feasibility.md all
+    // name `herdr-core` as the supported backend and exclude legacy `herdr`.
+    expect(loadConfig({}).herdrBin).toBe('herdr-core');
+  });
+
+  it('honors an explicit HERDR_BIN override', () => {
+    expect(loadConfig({ HERDR_BIN: '/opt/bin/herdr-core' }).herdrBin).toBe('/opt/bin/herdr-core');
+  });
+});

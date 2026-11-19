@@ -154,7 +154,14 @@ export function subscribe(
 ): () => void {
   const source = new EventSource('/api/events');
   source.onmessage = (message) => {
-    const event = JSON.parse(message.data as string) as ServerEvent;
+    let event: ServerEvent;
+    try {
+      event = JSON.parse(message.data as string) as ServerEvent;
+    } catch {
+      // A malformed frame must not tear down the live-update stream; ignore it and keep
+      // listening for the next one.
+      return;
+    }
     if (event.type === 'sessions-changed') onSessionsChanged();
     if (event.type === 'transcript-changed') onTranscriptChanged(event.path);
   };

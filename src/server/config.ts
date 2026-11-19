@@ -49,7 +49,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   return {
     host: env.HOST ?? '127.0.0.1',
     port,
-    herdrBin: env.HERDR_BIN ?? 'herdr',
+    herdrBin: env.HERDR_BIN ?? 'herdr-core',
     projectsRoot,
     piAgentDir,
     piSessionsDir: join(piAgentDir, 'sessions'),

@@ -132,6 +132,11 @@ export async function buildApp(config: AppConfig) {
   );
   const files = new LocalFileService(config.fileRoots);
   const watcher = new SessionFileWatcher();
+  // A watcher failure only pauses live transcript updates; the SSE poll still reports
+  // session changes and the next request re-reads JSONL. Log it and keep serving.
+  watcher.on('watch-error', (error: unknown) => {
+    app.log.error({ err: error }, 'Pi session file watcher failed to observe a change');
+  });
   const models = new PiModelCatalog(resolve(config.piAgentDir, 'bin', 'pi'));
 
   app.addHook('onRequest', async (request, reply) => {

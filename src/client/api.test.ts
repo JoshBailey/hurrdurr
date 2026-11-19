@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { SessionSummary } from '../shared/types';
-import { api, ApiError } from './api';
+import { api, ApiError, subscribe } from './api';
 
 const session: SessionSummary = {
   id: 'live:t99',
@@ -24,6 +24,7 @@ function jsonResponse(value: unknown): Response {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  FakeEventSource.instances = [];
 });
 
 describe('api.prompt', () => {
@@ -95,5 +96,49 @@ describe('api.sessionDiff', () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(diff)));
 
     await expect(api.sessionDiff(session)).resolves.toEqual(diff);
+  });
+});
+
+class FakeEventSource {
+  static instances: FakeEventSource[] = [];
+  onmessage: ((message: { data: string }) => void) | null = null;
+  close = vi.fn();
+
+  constructor(readonly url: string) {
+    FakeEventSource.instances.push(this);
+  }
+}
+
+describe('subscribe', () => {
+  it('dispatches session and transcript events from the event stream', () => {
+    vi.stubGlobal('EventSource', FakeEventSource);
+    const onSessionsChanged = vi.fn();
+    const onTranscriptChanged = vi.fn();
+
+    const unsubscribe = subscribe(onSessionsChanged, onTranscriptChanged);
+    const source = FakeEventSource.instances[0]!;
+    expect(source.url).toBe('/api/events');
+
+    source.onmessage!({ data: '{"type":"sessions-changed"}' });
+    source.onmessage!({ data: '{"type":"transcript-changed","path":"/sessions/a.jsonl"}' });
+
+    expect(onSessionsChanged).toHaveBeenCalledTimes(1);
+    expect(onTranscriptChanged).toHaveBeenCalledWith('/sessions/a.jsonl');
+
+    unsubscribe();
+    expect(source.close).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores a malformed frame and keeps delivering later events', () => {
+    vi.stubGlobal('EventSource', FakeEventSource);
+    const onSessionsChanged = vi.fn();
+    subscribe(onSessionsChanged, vi.fn());
+    const source = FakeEventSource.instances[0]!;
+
+    expect(() => source.onmessage!({ data: 'not json at all' })).not.toThrow();
+    expect(onSessionsChanged).not.toHaveBeenCalled();
+
+    source.onmessage!({ data: '{"type":"sessions-changed"}' });
+    expect(onSessionsChanged).toHaveBeenCalledTimes(1);
   });
 });

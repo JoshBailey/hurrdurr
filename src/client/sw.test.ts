@@ -1,0 +1,210 @@
+import { readFile } from 'node:fs/promises';
+import vm from 'node:vm';
+
+import { describe, expect, it, vi } from 'vitest';
+
+/**
+ * `public/sw.js` is shipped verbatim (not bundled), so it is loaded and executed as-is in
+ * a VM context with stubbed worker globals. AGENTS.md requires that no `/api/` URL ever
+ * enters Cache Storage; that rule is only enforced here, so it needs a real test rather
+ * than a by-eye check.
+ */
+const ORIGIN = 'http://localhost:8787';
+
+interface ServiceWorkerHarness {
+  listeners: Record<string, (event: unknown) => void>;
+  cache: {
+    addAll: ReturnType<typeof vi.fn>;
+    put: ReturnType<typeof vi.fn>;
+    match: ReturnType<typeof vi.fn>;
+  };
+  caches: {
+    open: ReturnType<typeof vi.fn>;
+    match: ReturnType<typeof vi.fn>;
+    keys: ReturnType<typeof vi.fn>;
+    delete: ReturnType<typeof vi.fn>;
+  };
+  fetch: ReturnType<typeof vi.fn>;
+  skipWaiting: ReturnType<typeof vi.fn>;
+  claim: ReturnType<typeof vi.fn>;
+}
+
+async function loadServiceWorker(
+  options: { cached?: Response; network?: Response | (() => Promise<Response>) } = {},
+): Promise<ServiceWorkerHarness> {
+  const source = await readFile(new URL('../../public/sw.js', import.meta.url), 'utf8');
+  const listeners: Record<string, (event: unknown) => void> = {};
+  const cache = {
+    addAll: vi.fn().mockResolvedValue(undefined),
+    put: vi.fn().mockResolvedValue(undefined),
+    match: vi.fn().mockResolvedValue(options.cached),
+  };
+  const caches = {
+    open: vi.fn().mockResolvedValue(cache),
+    match: vi.fn().mockResolvedValue(options.cached),
+    keys: vi.fn().mockResolvedValue(['hurrdurr-shell-v4', 'hurrdurr-shell-v3']),
+    delete: vi.fn().mockResolvedValue(true),
+  };
+  const fetch = vi.fn(async () => {
+    if (typeof options.network === 'function') return options.network();
+    return options.network ?? new Response('ok', { status: 200 });
+  });
+  const skipWaiting = vi.fn();
+  const claim = vi.fn().mockResolvedValue(undefined);
+  const self = {
+    location: { origin: ORIGIN },
+    addEventListener: (type: string, handler: (event: unknown) => void) => {
+      listeners[type] = handler;
+    },
+    skipWaiting,
+    clients: { claim },
+  };
+
+  vm.runInNewContext(source, {
+    self,
+    caches,
+    fetch,
+    URL,
+    Response,
+    Promise,
+    console,
+    setTimeout,
+    clearTimeout,
+  });
+  return { listeners, cache, caches, fetch, skipWaiting, claim };
+}
+
+function request(overrides: Partial<Record<'url' | 'method' | 'mode' | 'destination', string>>) {
+  return {
+    url: `${ORIGIN}/index.html`,
+    method: 'GET',
+    mode: 'cors',
+    destination: '',
+    ...overrides,
+  };
+}
+
+function fetchEvent(req: ReturnType<typeof request>) {
+  return { request: req, respondWith: vi.fn(), waitUntil: vi.fn() };
+}
+
+async function flush(): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+describe('service worker cache rules', () => {
+  it('never handles API requests from Cache Storage', async () => {
+    const worker = await loadServiceWorker();
+    const event = fetchEvent(request({ url: `${ORIGIN}/api/bootstrap` }));
+
+    worker.listeners.fetch!(event);
+
+    expect(event.respondWith).not.toHaveBeenCalled();
+    expect(worker.caches.open).not.toHaveBeenCalled();
+  });
+
+  it('ignores non-GET and cross-origin requests', async () => {
+    const worker = await loadServiceWorker();
+
+    const post = fetchEvent(request({ url: `${ORIGIN}/index.html`, method: 'POST' }));
+    worker.listeners.fetch!(post);
+    expect(post.respondWith).not.toHaveBeenCalled();
+
+    const crossOrigin = fetchEvent(
+      request({ url: 'http://example.com/app.js', destination: 'script' }),
+    );
+    worker.listeners.fetch!(crossOrigin);
+    expect(crossOrigin.respondWith).not.toHaveBeenCalled();
+  });
+
+  it('caches a successful static asset but never an HTML response', async () => {
+    const script = await loadServiceWorker({
+      network: new Response('js', {
+        status: 200,
+        headers: { 'Content-Type': 'application/javascript' },
+      }),
+    });
+    const scriptEvent = fetchEvent(
+      request({ url: `${ORIGIN}/assets/index-abc.js`, destination: 'script' }),
+    );
+    script.listeners.fetch!(scriptEvent);
+    await scriptEvent.respondWith.mock.calls[0]?.[0];
+    await flush();
+    expect(script.cache.put).toHaveBeenCalledTimes(1);
+    expect(script.cache.put.mock.calls[0]?.[0]).toMatchObject({
+      url: `${ORIGIN}/assets/index-abc.js`,
+    });
+
+    const html = await loadServiceWorker({
+      network: new Response('<html></html>', {
+        status: 200,
+        headers: { 'Content-Type': 'text/html; charset=utf-8' },
+      }),
+    });
+    const htmlEvent = fetchEvent(
+      request({ url: `${ORIGIN}/assets/fallback.js`, destination: 'script' }),
+    );
+    html.listeners.fetch!(htmlEvent);
+    await htmlEvent.respondWith.mock.calls[0]?.[0];
+    await flush();
+    expect(html.cache.put).not.toHaveBeenCalled();
+  });
+
+  it('serves a cached asset without touching the network', async () => {
+    const cached = new Response('cached', { status: 200 });
+    const worker = await loadServiceWorker({ cached });
+    const event = fetchEvent(request({ url: `${ORIGIN}/assets/app.css`, destination: 'style' }));
+
+    worker.listeners.fetch!(event);
+
+    await expect(event.respondWith.mock.calls[0]?.[0]).resolves.toBe(cached);
+    expect(worker.fetch).not.toHaveBeenCalled();
+  });
+
+  it('refreshes the navigation shell and falls back to it offline', async () => {
+    const shell = new Response('<html>shell</html>', {
+      status: 200,
+      headers: { 'Content-Type': 'text/html' },
+    });
+    const online = await loadServiceWorker({ network: shell });
+    const onlineEvent = fetchEvent(request({ url: `${ORIGIN}/session/1`, mode: 'navigate' }));
+
+    online.listeners.fetch!(onlineEvent);
+    await expect(onlineEvent.respondWith.mock.calls[0]?.[0]).resolves.toBe(shell);
+    await flush();
+    expect(online.cache.put.mock.calls[0]?.[0]).toBe('/index.html');
+
+    const offline = await loadServiceWorker({
+      cached: shell,
+      network: () => Promise.reject(new Error('offline')),
+    });
+    const offlineEvent = fetchEvent(request({ url: `${ORIGIN}/session/1`, mode: 'navigate' }));
+    offline.listeners.fetch!(offlineEvent);
+
+    await expect(offlineEvent.respondWith.mock.calls[0]?.[0]).resolves.toBe(shell);
+  });
+
+  it('precaches only the application shell', async () => {
+    const worker = await loadServiceWorker();
+    const event = { waitUntil: vi.fn() };
+
+    worker.listeners.install!(event);
+    await event.waitUntil.mock.calls[0]?.[0];
+
+    const precached = worker.cache.addAll.mock.calls[0]?.[0] as string[];
+    expect(precached).toContain('/index.html');
+    expect(precached.some((entry) => entry.startsWith('/api/'))).toBe(false);
+    expect(worker.skipWaiting).toHaveBeenCalled();
+  });
+
+  it('drops stale caches on activation and claims clients', async () => {
+    const worker = await loadServiceWorker();
+    const event = { waitUntil: vi.fn() };
+    worker.listeners.activate!(event);
+    await event.waitUntil.mock.calls[0]?.[0];
+
+    expect(worker.claim).toHaveBeenCalled();
+    expect(worker.caches.delete).toHaveBeenCalledWith('hurrdurr-shell-v3');
+    expect(worker.caches.delete).not.toHaveBeenCalledWith('hurrdurr-shell-v4');
+  });
+});

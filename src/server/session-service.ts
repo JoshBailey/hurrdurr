@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { readdir, realpath, stat } from 'node:fs/promises';
-import { basename, dirname, relative, resolve } from 'node:path';
+import { basename, dirname, resolve } from 'node:path';
 
 import type {
   BootstrapData,
@@ -149,9 +149,26 @@ export class SessionService {
     };
   }
 
-  private containsSessionPath(path: string): boolean {
-    const rel = relative(resolve(this.store.sessionsDir), resolve(path));
-    return rel !== '' && !rel.startsWith('..') && resolve(path).endsWith('.jsonl');
+  /**
+   * Mutations that inspect live Core state and then act on it are chained per canonical
+   * session path. Without this, two concurrent resumes both observe "not live" and start
+   * two panes for one session file, and archive can race resume. The second caller runs
+   * after the first and therefore re-observes the state it left behind.
+   */
+  private readonly sessionMutations = new Map<string, Promise<unknown>>();
+
+  private serializeSessionMutation<T>(key: string, task: () => Promise<T>): Promise<T> {
+    const previous = this.sessionMutations.get(key) ?? Promise.resolve();
+    const result = previous.then(task);
+    const settled = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    this.sessionMutations.set(key, settled);
+    void settled.then(() => {
+      if (this.sessionMutations.get(key) === settled) this.sessionMutations.delete(key);
+    });
+    return result;
   }
 
   private async resolveTarget(paneId: string, expectedPath?: string): Promise<HerdrAgent> {
@@ -186,8 +203,10 @@ export class SessionService {
     const summary = summaries.find((item) => item.paneId === agent.pane_id);
     assertCondition(summary, 404, 'agent_not_found', 'The Herdr Pi session no longer exists.');
     const path = piSessionPath(agent);
+    // `isSessionFile` canonicalizes before comparing against Pi's session root, so a
+    // symlink inside that root cannot hand this route a file outside it.
     const detail: SessionDetail =
-      path && this.containsSessionPath(path)
+      path && (await this.store.isSessionFile(path))
         ? await this.store.read(path, summary)
         : { summary, items: [], stats: emptyStats() };
 
@@ -276,29 +295,33 @@ export class SessionService {
 
   async archiveWorkspace(path: string) {
     const canonical = await this.store.validatePath(path);
-    const summary = await this.store.summary(canonical);
-    assertCondition(
-      summary.sessionId,
-      409,
-      'session_diff_unavailable',
-      'No managed workspace exists.',
-    );
-    await this.assertWorkspaceInactive(canonical, summary.sessionId);
-    const workspace = await this.workspaces.archive(summary.sessionId);
-    return { workspace: workspaceInfo(workspace) };
+    return this.serializeSessionMutation(canonical, async () => {
+      const summary = await this.store.summary(canonical);
+      assertCondition(
+        summary.sessionId,
+        409,
+        'session_diff_unavailable',
+        'No managed workspace exists.',
+      );
+      await this.assertWorkspaceInactive(canonical, summary.sessionId);
+      const workspace = await this.workspaces.archive(summary.sessionId);
+      return { workspace: workspaceInfo(workspace) };
+    });
   }
 
   async deleteWorkspace(path: string, discard: boolean): Promise<void> {
     const canonical = await this.store.validatePath(path);
-    const summary = await this.store.summary(canonical);
-    assertCondition(
-      summary.sessionId,
-      409,
-      'session_diff_unavailable',
-      'No managed workspace exists.',
-    );
-    await this.assertWorkspaceInactive(canonical, summary.sessionId);
-    await this.workspaces.remove(summary.sessionId, discard);
+    await this.serializeSessionMutation(canonical, async () => {
+      const summary = await this.store.summary(canonical);
+      assertCondition(
+        summary.sessionId,
+        409,
+        'session_diff_unavailable',
+        'No managed workspace exists.',
+      );
+      await this.assertWorkspaceInactive(canonical, summary.sessionId);
+      await this.workspaces.remove(summary.sessionId, discard);
+    });
   }
 
   private async validateProject(cwd: string): Promise<string> {
@@ -356,34 +379,36 @@ export class SessionService {
 
   async resume(path: string): Promise<{ paneId: string }> {
     const canonical = await this.store.validatePath(path);
-    const summary = await this.store.summary(canonical);
-    assertCondition(summary.cwd, 400, 'missing_cwd', 'This session has no working directory.');
-    assertCondition(summary.sessionId, 400, 'missing_session_id', 'This session has no Pi ID.');
-    const snapshot = await this.herdr.snapshot();
-    assertCondition(
-      !snapshot.agents.some(
-        (agent) => piSessionPath(agent) === canonical || piSessionId(agent) === summary.sessionId,
-      ),
-      409,
-      'already_live',
-      'This session is already open in Herdr Core.',
-    );
-    const workspace = await this.workspaces.activate(summary.sessionId, summary.cwd);
-    const cwd = this.workspaces.cwd(workspace);
-    const cwdInfo = await stat(cwd).catch(() => undefined);
-    assertCondition(
-      cwdInfo?.isDirectory(),
-      409,
-      'missing_cwd',
-      `Working directory does not exist: ${cwd}`,
-    );
-    const started = await this.herdr.startSession({
-      cwd,
-      label: `Resume: ${summary.name}`.slice(0, 80),
-      agentName: `mobile-${randomBytes(4).toString('hex')}`,
-      piArgs: ['--session', canonical],
+    return this.serializeSessionMutation(canonical, async () => {
+      const summary = await this.store.summary(canonical);
+      assertCondition(summary.cwd, 400, 'missing_cwd', 'This session has no working directory.');
+      assertCondition(summary.sessionId, 400, 'missing_session_id', 'This session has no Pi ID.');
+      const snapshot = await this.herdr.snapshot();
+      assertCondition(
+        !snapshot.agents.some(
+          (agent) => piSessionPath(agent) === canonical || piSessionId(agent) === summary.sessionId,
+        ),
+        409,
+        'already_live',
+        'This session is already open in Herdr Core.',
+      );
+      const workspace = await this.workspaces.activate(summary.sessionId, summary.cwd);
+      const cwd = this.workspaces.cwd(workspace);
+      const cwdInfo = await stat(cwd).catch(() => undefined);
+      assertCondition(
+        cwdInfo?.isDirectory(),
+        409,
+        'missing_cwd',
+        `Working directory does not exist: ${cwd}`,
+      );
+      const started = await this.herdr.startSession({
+        cwd,
+        label: `Resume: ${summary.name}`.slice(0, 80),
+        agentName: `mobile-${randomBytes(4).toString('hex')}`,
+        piArgs: ['--session', canonical],
+      });
+      return { paneId: started.paneId };
     });
-    return { paneId: started.paneId };
   }
 
   private assertCanPrompt(agent: HerdrAgent): void {

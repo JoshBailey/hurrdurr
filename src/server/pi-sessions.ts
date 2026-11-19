@@ -499,6 +499,16 @@ export class PiSessionStore {
     return canonical;
   }
 
+  /** Non-throwing `validatePath`: true only for an existing session file under the root. */
+  async isSessionFile(path: string): Promise<boolean> {
+    try {
+      await this.validatePath(path);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   async sessionPathForId(id: string): Promise<string | undefined> {
     return (await this.listHistory()).find((item) => item.sessionId === id)?.path;
   }

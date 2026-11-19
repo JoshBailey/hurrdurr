@@ -24,7 +24,11 @@ export class SessionFileWatcher extends EventEmitter {
         }, 100),
       );
     });
-    this.watcher.on('error', (error) => this.emit('error', error));
+    // `'error'` is a reserved EventEmitter event name: emitting it with no listener
+    // throws. A watcher failure (inotify limit, removed sessions directory) must not
+    // take the whole service down, so report it under a non-reserved name that is safe
+    // when unobserved.
+    this.watcher.on('error', (error) => this.emit('watch-error', error));
   }
 
   async close(): Promise<void> {
