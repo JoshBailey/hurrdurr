@@ -204,6 +204,18 @@ summary:focus-visible,
     box-shadow 120ms ease,
     transform 120ms ease;
 }
+.rename-session-button {
+  width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+}
+.rename-session-button:hover:not(:disabled) {
+  background: var(--surface-raised);
+  color: var(--text);
+}
 .close-session-button {
   background: var(--danger-fill);
   box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-love) 55%, var(--rp-text));

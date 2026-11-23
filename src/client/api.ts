@@ -131,6 +131,11 @@ export const api = {
         expectedPath: session.path,
       }),
     ),
+  rename: (session: SessionSummary, name: string) =>
+    request<MutationResult>(
+      `/api/sessions/live/${encodeURIComponent(session.paneId ?? '')}/name`,
+      post({ name, expectedPath: session.path }),
+    ),
   stop: (session: SessionSummary) =>
     request<MutationResult>(
       `/api/sessions/live/${encodeURIComponent(session.paneId ?? '')}/stop`,

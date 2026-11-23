@@ -14,6 +14,8 @@ rather than mirroring the whole terminal.
 - Review session-specific Git changes for managed live and historical sessions,
   including commits, staged, unstaged, and untracked files relative to the
   session's original baseline.
+- Rename a live session from its header. The name is saved with the Pi session
+  through Pi's `/name` command and mirrored to the Herdr Core terminal label.
 - Send prompts while Pi is idle, done, or recovering from an error; draft the next prompt while Pi is busy.
 - Attach up to five files (10 MiB each, 20 MiB total) to a prompt, including images pasted directly from the clipboard. Review thumbnails, file sizes, and remove attachments before sending. Transcript messages show compact attachment filenames while retaining the local paths Pi needs.
 - Review blocked terminal dialogs and send a small allowlist of approval keys.

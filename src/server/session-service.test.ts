@@ -53,6 +53,7 @@ function serviceWith(status: HerdrAgent['agent_status'], mapped = true, attachme
     snapshot: vi.fn().mockResolvedValue(snapshot),
     prompt: vi.fn().mockResolvedValue(undefined),
     sendKeys: vi.fn().mockResolvedValue(undefined),
+    rename: vi.fn().mockResolvedValue(undefined),
   } as unknown as HerdrClient;
   const store = new PiSessionStore('/sessions');
   return {
@@ -130,6 +131,43 @@ describe('SessionService controls', () => {
     const { service, herdr } = serviceWith('idle', false);
     await service.approvalKeys('w1:p1', ['1', 'enter']);
     expect(herdr.sendKeys).toHaveBeenCalledWith('w1:p1', ['1', 'enter']);
+  });
+});
+
+describe('SessionService rename', () => {
+  it.each(['idle', 'working', 'done', 'error'] as const)(
+    'persists a name through Pi and the Core label while %s',
+    async (status) => {
+      const { service, herdr } = serviceWith(status);
+
+      await service.rename('w1:p1', '  New session name  ');
+
+      expect(herdr.prompt).toHaveBeenCalledWith('w1:p1', '/name New session name');
+      expect(herdr.rename).toHaveBeenCalledWith('w1:p1', 'New session name');
+    },
+  );
+
+  it.each(['blocked', 'unknown'] as const)('rejects renaming while %s', async (status) => {
+    const { service, herdr } = serviceWith(status);
+
+    await expect(service.rename('w1:p1', 'New name')).rejects.toMatchObject({
+      code: 'agent_not_ready',
+    });
+    expect(herdr.prompt).not.toHaveBeenCalled();
+    expect(herdr.rename).not.toHaveBeenCalled();
+  });
+
+  it('rejects empty names and control characters', async () => {
+    const { service, herdr } = serviceWith('idle');
+
+    await expect(service.rename('w1:p1', '   ')).rejects.toMatchObject({
+      code: 'invalid_session_name',
+    });
+    await expect(service.rename('w1:p1', 'line one\nline two')).rejects.toMatchObject({
+      code: 'invalid_session_name',
+    });
+    expect(herdr.prompt).not.toHaveBeenCalled();
+    expect(herdr.rename).not.toHaveBeenCalled();
   });
 });
 

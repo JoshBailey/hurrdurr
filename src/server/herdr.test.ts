@@ -1,4 +1,4 @@
-import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -100,6 +100,28 @@ describe('HerdrClient.run', () => {
  * root is replaced with a directory tree, so the recovery path AGENTS.md relies on
  * ("never guess a live session's JSONL path") executes end to end.
  */
+describe('HerdrClient.rename', () => {
+  it('persists the display name and an explicit rename override as Core labels', async () => {
+    const log = join(binDir, 'rename-args.json');
+    const binary = await fakeBinary(
+      'rename',
+      `require('node:fs').writeFileSync(${JSON.stringify(log)}, JSON.stringify(process.argv.slice(2)));\nprocess.stdout.write(JSON.stringify({ labels: {} }) + '\\n');`,
+    );
+    const client = new HerdrClient(binary);
+
+    await client.rename('t1', 'New name');
+
+    const args = JSON.parse(await readFile(log, 'utf8')) as string[];
+    expect(args).toEqual([
+      'label',
+      't1',
+      'hurrdurr.name=New name',
+      'hurrdurr.rename=New name',
+      '--json',
+    ]);
+  });
+});
+
 describe('HerdrClient /proc identity discovery', () => {
   const FOREGROUND_PID = 4242;
 

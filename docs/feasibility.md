@@ -124,6 +124,15 @@ and deletion guards.
   legacy source state. Run Pi from the worktree with `--session <path>` and an
   explicit `pi.session` label in a new Core terminal. Existing resumed
   workspaces are retained if startup fails.
+- Rename: re-read Core state, reject `blocked` and `unknown` states (a pending
+  approval dialog owns the keyboard), then submit Pi's `/name <name>` command
+  through the same `send` path. Pi appends a `session_info` entry, so the name
+  survives a resume. Hurrdurr also writes `hurrdurr.name` and an explicit
+  `hurrdurr.rename` label; the latter outranks Pi-derived names while the
+  terminal is live so the UI updates immediately, including before Pi persists
+  the file. Names are trimmed, limited to 100 characters, and control
+  characters are rejected. A file-watcher event invalidates the short history
+  cache so the next bootstrap observes Pi's new `session_info` entry.
 - Prompt: re-read Core state and allow the settled `idle`, `done`, or `error`
   states, then use `send` without `--wait` so the HTTP request does not block
   for a model turn. Pi's `error` state is resting and accepts another prompt.

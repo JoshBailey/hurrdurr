@@ -83,7 +83,10 @@ export class SessionService {
           ...(path ? { path } : {}),
           paneId: agent.pane_id,
           workspaceLabel: workspaces.get(agent.workspace_id),
+          // An explicit Hurrdurr rename is authoritative until the terminal ends;
+          // otherwise Pi's persisted session name remains the source of truth.
           name:
+            agent.renameName ||
             historical?.name ||
             agent.name ||
             agent.title ||
@@ -409,6 +412,29 @@ export class SessionService {
       });
       return { paneId: started.paneId };
     });
+  }
+
+  async rename(paneId: string, name: string, expectedPath?: string): Promise<void> {
+    const clean = name.trim();
+    assertCondition(
+      clean.length > 0 && clean.length <= 100 && !/[\u0000-\u001f\u007f]/.test(clean),
+      400,
+      'invalid_session_name',
+      'Session names must be 1–100 characters without control characters.',
+    );
+    const agent = await this.resolveTarget(paneId, expectedPath);
+    // `/name` is typed into Pi's editor. A blocked approval dialog owns the keyboard,
+    // so sending it there could select an unrelated approval option.
+    assertCondition(
+      agent.agent_status !== 'blocked' && agent.agent_status !== 'unknown',
+      409,
+      'agent_not_ready',
+      `Pi is ${agent.agent_status}; resolve the pending dialog before renaming.`,
+    );
+    // Pi's own /name command appends a session_info entry, so the name survives a resume.
+    await this.herdr.prompt(agent.pane_id, `/name ${clean}`);
+    await this.herdr.rename(agent.pane_id, clean);
+    this.store.invalidateHistory();
   }
 
   private assertCanPrompt(agent: HerdrAgent): void {

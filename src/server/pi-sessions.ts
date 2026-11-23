@@ -444,6 +444,11 @@ export class PiSessionStore {
     }
   }
 
+  /** Pi can append metadata such as a session name between bootstrap reads. */
+  invalidateHistory(): void {
+    this.historyCache = undefined;
+  }
+
   async listHistory(): Promise<SessionSummary[]> {
     if (this.historyCache && this.historyCache.expires > Date.now()) {
       return this.historyCache.data;

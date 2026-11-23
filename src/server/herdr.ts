@@ -29,6 +29,8 @@ export interface HerdrAgent {
   agent_status: AgentStatus;
   revision: number;
   name?: string | null;
+  /** Explicit name chosen in Hurrdurr; wins over a Pi-derived display name. */
+  renameName?: string | null;
   agent?: string | null;
   display_agent?: string | null;
   cwd?: string | null;
@@ -321,6 +323,7 @@ export class HerdrClient {
       revision: terminal.turn,
       name:
         terminal.labels?.['hurrdurr.name'] ?? terminal.labels?.['herdr-pwa.name'] ?? terminal.name,
+      renameName: terminal.labels?.['hurrdurr.rename'],
       agent: terminal.agent ?? terminal.foreground?.name ?? terminal.status?.app,
       display_agent: terminal.status?.app ?? terminal.foreground?.name,
       cwd: terminal.cwd,
@@ -368,6 +371,14 @@ export class HerdrClient {
 
   async prompt(paneId: string, text: string): Promise<void> {
     await this.run(['send', paneId, text, '--json'], { timeoutMs: 70_000 });
+  }
+
+  /**
+   * Persist a display name on the Core terminal. `hurrdurr.rename` is an explicit
+   * user override: it outranks names derived from Pi history until the terminal ends.
+   */
+  async rename(paneId: string, name: string): Promise<void> {
+    await this.run(['label', paneId, `hurrdurr.name=${name}`, `hurrdurr.rename=${name}`, '--json']);
   }
 
   async sendKeys(paneId: string, keys: string[]): Promise<void> {

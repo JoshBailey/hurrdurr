@@ -73,6 +73,14 @@ const promptSchema = targetSchema
     }
   });
 const keysSchema = targetSchema.extend({ keys: z.array(z.string().max(20)).min(1).max(4) });
+const renameSchema = targetSchema.extend({
+  name: z
+    .string()
+    .trim()
+    .min(1, 'Enter a session name.')
+    .max(100, 'Session names are limited to 100 characters.')
+    .regex(/^[^\u0000-\u001f\u007f]+$/, 'Session names cannot contain control characters.'),
+});
 const closeSchema = targetSchema.extend({ confirm: z.literal(true) });
 const deleteWorkspaceSchema = resumeSchema.extend({
   confirm: z.literal(true),
@@ -132,6 +140,9 @@ export async function buildApp(config: AppConfig) {
   );
   const files = new LocalFileService(config.fileRoots);
   const watcher = new SessionFileWatcher();
+  // Names are appended as session_info entries, which do not change the live revision.
+  // Drop the short history cache whenever Pi writes so the next bootstrap sees them.
+  watcher.on('changed', () => store.invalidateHistory());
   // A watcher failure only pauses live transcript updates; the SSE poll still reports
   // session changes and the next request re-reads JSONL. Log it and keep serving.
   watcher.on('watch-error', (error: unknown) => {
@@ -229,6 +240,12 @@ export async function buildApp(config: AppConfig) {
       return { ok: true };
     },
   );
+  app.post('/api/sessions/live/:paneId/name', async (request) => {
+    const { paneId } = paneParamsSchema.parse(request.params);
+    const { name, expectedPath } = renameSchema.parse(request.body);
+    await service.rename(paneId, name, expectedPath);
+    return { ok: true };
+  });
   app.post('/api/sessions/live/:paneId/stop', async (request) => {
     const { paneId } = paneParamsSchema.parse(request.params);
     const { expectedPath } = targetSchema.parse(request.body ?? {});

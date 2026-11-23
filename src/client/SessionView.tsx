@@ -9,6 +9,7 @@ import type {
 import { api } from './api';
 import { ConfirmDialog } from './ConfirmDialog';
 import { PromptComposer } from './PromptComposer';
+import { RenameSessionDialog } from './RenameSessionDialog';
 import { SessionDiffView } from './SessionDiffView';
 import { SubagentPanel } from './SubagentPanel';
 import { TaskPanel } from './TaskPanel';
@@ -123,6 +124,7 @@ export function SessionView({
   const [prompt, setPrompt] = useState(initialDraft);
   const [actionBusy, setActionBusy] = useState(false);
   const [showCloseDialog, setShowCloseDialog] = useState(false);
+  const [showRenameDialog, setShowRenameDialog] = useState(false);
   const [view, setView] = useState<'transcript' | 'changes'>('transcript');
   const [showScrollToLatest, setShowScrollToLatest] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -193,6 +195,11 @@ export function SessionView({
       onClosed();
     }
   };
+  const rename = async (name: string) => {
+    const renamed = await run(() => api.rename(summary, name));
+    if (renamed) setShowRenameDialog(false);
+  };
+  const canRename = isLive && summary.status !== 'blocked' && summary.status !== 'unknown';
 
   return (
     <main className={`session-view${desktop ? ' desktop-session-view' : ''}`}>
@@ -214,6 +221,23 @@ export function SessionView({
             {summary.workspaceLabel ? ` · ${summary.workspaceLabel}` : ''}
           </span>
         </button>
+        {isLive && (
+          <button
+            className="session-control-button rename-session-button"
+            type="button"
+            onClick={() => setShowRenameDialog(true)}
+            disabled={actionBusy || !canRename}
+            aria-label="Rename session"
+            title={canRename ? 'Rename session' : 'Resolve the pending dialog before renaming'}
+          >
+            <svg aria-hidden="true" viewBox="0 0 16 16" width="15" height="15" focusable="false">
+              <path
+                d="M11.7 1.9a1.4 1.4 0 0 1 2 2l-.9.9-2-2 .9-.9Zm-2.3 2.3 2 2-6.5 6.5-2.7.7.7-2.7 6.5-6.5Z"
+                fill="currentColor"
+              />
+            </svg>
+          </button>
+        )}
         {isLive ? (
           <button
             className="session-control-button close-session-button"
@@ -346,6 +370,14 @@ export function SessionView({
           />
         )}
       </div>
+      {showRenameDialog && (
+        <RenameSessionDialog
+          currentName={summary.name}
+          busy={actionBusy}
+          onCancel={() => setShowRenameDialog(false)}
+          onRename={(name) => void rename(name)}
+        />
+      )}
       {showCloseDialog && (
         <ConfirmDialog
           title="End session?"

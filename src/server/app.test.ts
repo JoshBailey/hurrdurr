@@ -121,6 +121,56 @@ describe('API integration with isolated Herdr Core', () => {
     expect(working.json().error.code).toBe('agent_not_idle');
   });
 
+  it('renames a live session through Pi and Core labels', async () => {
+    const argvLog = join(root, 'herdr-argv.jsonl');
+    process.env.FAKE_HERDR_ARGV_LOG = argvLog;
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/sessions/live/w1%3Ap1/name',
+      payload: { name: '  Renamed fixture  ', expectedPath: sessionPath },
+    });
+
+    expect(response.statusCode).toBe(200);
+    const commands = (await readFile(argvLog, 'utf8'))
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line) as string[]);
+    expect(commands.find((args) => args[0] === 'send')?.[2]).toBe('/name Renamed fixture');
+    expect(commands.find((args) => args[0] === 'label')).toEqual([
+      'label',
+      'w1:p1',
+      'hurrdurr.name=Renamed fixture',
+      'hurrdurr.rename=Renamed fixture',
+      '--json',
+    ]);
+  });
+
+  it('shows an explicit rename label and rejects unsafe or invalid names', async () => {
+    process.env.FAKE_HERDR_LABELS = JSON.stringify({ 'hurrdurr.rename': 'Renamed elsewhere' });
+    const bootstrap = await app.inject({ method: 'GET', url: '/api/bootstrap' });
+    expect(bootstrap.statusCode).toBe(200);
+    expect(bootstrap.json().liveSessions[0].name).toBe('Renamed elsewhere');
+
+    process.env.FAKE_HERDR_STATUS = 'blocked';
+    const blocked = await app.inject({
+      method: 'POST',
+      url: '/api/sessions/live/w1%3Ap1/name',
+      payload: { name: 'Renamed while blocked', expectedPath: sessionPath },
+    });
+    expect(blocked.statusCode).toBe(409);
+    expect(blocked.json().error.code).toBe('agent_not_ready');
+
+    process.env.FAKE_HERDR_STATUS = 'idle';
+    const empty = await app.inject({
+      method: 'POST',
+      url: '/api/sessions/live/w1%3Ap1/name',
+      payload: { name: '   ', expectedPath: sessionPath },
+    });
+    expect(empty.statusCode).toBe(400);
+    expect(empty.json().error.code).toBe('invalid_request');
+  });
+
   it('stages prompt attachments outside the worktree and sends their paths to Pi', async () => {
     const argvLog = join(root, 'herdr-argv.jsonl');
     process.env.FAKE_HERDR_ARGV_LOG = argvLog;

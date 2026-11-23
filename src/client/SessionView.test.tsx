@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   prompt: vi.fn(),
   stop: vi.fn(),
   close: vi.fn(),
+  rename: vi.fn(),
   workingTreeDiff: vi.fn(),
   archiveWorkspace: vi.fn(),
   deleteWorkspace: vi.fn(),
@@ -26,6 +27,7 @@ vi.mock('./api', async (importOriginal) => {
       deleteWorkspace: mocks.deleteWorkspace,
       stop: mocks.stop,
       close: mocks.close,
+      rename: mocks.rename,
       keys: vi.fn(),
     },
   };
@@ -600,6 +602,43 @@ describe('SessionView session changes', () => {
 
     expect(await screen.findByText('No managed workspace.')).toBeTruthy();
     expect(screen.getByText(/Close and resume this session/)).toBeTruthy();
+  });
+});
+
+describe('SessionView rename', () => {
+  it('renames a live session from the header dialog', async () => {
+    mocks.rename.mockClear();
+    mocks.rename.mockResolvedValue({ ok: true });
+    const summary = liveSession('idle');
+    const viewProps = props();
+    render(<SessionView summary={summary} detail={undefined} {...viewProps} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Rename session' }));
+    const dialog = screen.getByRole('dialog', { name: 'Rename session' });
+    const input = within(dialog).getByLabelText('Session name') as HTMLInputElement;
+    expect(input.value).toBe('Draft test');
+    expect(document.activeElement).toBe(input);
+
+    fireEvent.change(input, { target: { value: '  New name  ' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save name' }));
+
+    await waitFor(() => expect(mocks.rename).toHaveBeenCalledWith(summary, 'New name'));
+    expect(viewProps.onChanged).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('disables renaming while Pi is blocked or unresolved', () => {
+    const { rerender } = render(
+      <SessionView summary={liveSession('blocked')} detail={undefined} {...props()} />,
+    );
+    expect(screen.getByRole('button', { name: 'Rename session' }).hasAttribute('disabled')).toBe(
+      true,
+    );
+
+    rerender(<SessionView summary={liveSession('unknown')} detail={undefined} {...props()} />);
+    expect(screen.getByRole('button', { name: 'Rename session' }).hasAttribute('disabled')).toBe(
+      true,
+    );
   });
 });
 

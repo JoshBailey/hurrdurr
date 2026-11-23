@@ -9,6 +9,7 @@ if (process.env.FAKE_HERDR_ARGV_LOG) {
 const address = process.env.FAKE_HERDR_PANE_ID ?? 't99';
 const sessionPath = process.env.FAKE_PI_SESSION;
 const sessionId = process.env.FAKE_PI_SESSION_ID;
+const extraLabels = process.env.FAKE_HERDR_LABELS ? JSON.parse(process.env.FAKE_HERDR_LABELS) : {};
 const status = process.env.FAKE_HERDR_STATUS ?? 'idle';
 const cwd = process.env.FAKE_HERDR_CWD ?? '/tmp/project';
 const summary = {
@@ -26,6 +27,7 @@ const terminal = {
   labels: {
     ...(sessionPath ? { 'pi.session': sessionPath } : {}),
     ...(sessionId ? { 'pi.session.id': sessionId } : {}),
+    ...extraLabels,
   },
   status: { app: 'pi', state: status },
   title: 'Fake Pi',
@@ -46,7 +48,7 @@ if (args[0] === 'ls') {
   result(summary);
 } else if (args[0] === 'wait') {
   result({ address, reason: status });
-} else if (['send', 'keys', 'interrupt', 'kill'].includes(args[0])) {
+} else if (['send', 'keys', 'interrupt', 'kill', 'label'].includes(args[0])) {
   result(terminal);
 } else {
   process.stderr.write(
