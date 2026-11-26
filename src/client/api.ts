@@ -15,6 +15,11 @@ interface ApiErrorBody {
   error?: { code?: string; message?: string };
 }
 
+/** Error code for a request that never reached the Hurrdurr backend. */
+export const UNREACHABLE_ERROR_CODE = 'server_unreachable';
+/** Error code for a device that reports no network connectivity at all. */
+export const DEVICE_OFFLINE_ERROR_CODE = 'device_offline';
+
 export class ApiError extends Error {
   constructor(
     message: string,
@@ -25,14 +30,52 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * Hurrdurr is only reachable over the tailnet, so a rejected fetch almost always means
+ * the device is not connected to Tailscale. Say that instead of surfacing the opaque
+ * browser failure ("Failed to fetch") that reaches users today.
+ */
+function connectionError(): ApiError {
+  const deviceOnline = typeof navigator === 'undefined' || navigator.onLine !== false;
+  if (!deviceOnline) {
+    return new ApiError(
+      'This device is offline. Join a network and connect to Tailscale, then try again.',
+      DEVICE_OFFLINE_ERROR_CODE,
+      0,
+    );
+  }
+  return new ApiError(
+    'Hurrdurr could not reach its server, which means this device is probably not connected to Tailscale. Connect to your tailnet and try again.',
+    UNREACHABLE_ERROR_CODE,
+    0,
+  );
+}
+
+/** True when a request failed because the server could not be reached at all. */
+export function isConnectionError(error: unknown): boolean {
+  return (
+    error instanceof ApiError &&
+    (error.code === UNREACHABLE_ERROR_CODE || error.code === DEVICE_OFFLINE_ERROR_CODE)
+  );
+}
+
+async function fetchResponse(path: string, init?: RequestInit): Promise<Response> {
+  try {
+    return await fetch(path, {
+      ...init,
+      headers: {
+        ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
+        ...init?.headers,
+      },
+    });
+  } catch (cause) {
+    if (cause instanceof DOMException && cause.name === 'AbortError') throw cause;
+    throw connectionError();
+  }
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(path, {
-    ...init,
-    headers: {
-      ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
-      ...init?.headers,
-    },
-  });
+  const response = await fetchResponse(path, init);
   if (!response.ok) {
     const body = (await response.json().catch(() => ({}))) as ApiErrorBody;
     throw new ApiError(
@@ -156,8 +199,13 @@ export const api = {
 export function subscribe(
   onSessionsChanged: () => void,
   onTranscriptChanged: (path: string) => void,
+  onConnectionChange?: (connected: boolean) => void,
 ): () => void {
   const source = new EventSource('/api/events');
+  source.onopen = () => onConnectionChange?.(true);
+  // Fired both when the tailnet connection drops and while the browser retries it; the
+  // stream reconnects on its own, so this only needs to drive a "not connected" notice.
+  source.onerror = () => onConnectionChange?.(false);
   source.onmessage = (message) => {
     let event: ServerEvent;
     try {

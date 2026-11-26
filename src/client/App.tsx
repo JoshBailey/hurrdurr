@@ -7,7 +7,7 @@ import type {
   SessionDetail,
   SessionSummary,
 } from '../shared/types';
-import { api, subscribe } from './api';
+import { api, isConnectionError, subscribe } from './api';
 import { NewSessionDialog } from './NewSessionDialog';
 import { SessionHome } from './SessionHome';
 import { SessionView } from './SessionView';
@@ -44,29 +44,64 @@ export default function App() {
   const [newOpen, setNewOpen] = useState(false);
   const [models, setModels] = useState<ModelInfo[]>([]);
   const [error, setError] = useState<string | undefined>(undefined);
+  // Set when the device cannot reach the backend at all, which for a tailnet-only service
+  // almost always means Tailscale is disconnected rather than that Hurrdurr is broken.
+  const [unreachable, setUnreachable] = useState(false);
   const selectedRef = useRef<SessionSummary | undefined>(undefined);
   const draftsRef = useRef(new Map<string, string>());
+  const reconnectTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
-  const openSession = useCallback(async (session: SessionSummary, navigate = true) => {
-    if (navigate) updateLocationSession(session.id);
-    selectedRef.current = session;
-    setSelected(session);
-    setDetail(undefined);
-    setError(undefined);
-    try {
-      const next =
-        session.kind === 'live'
-          ? await api.liveDetail(session)
-          : await api.historyDetail(session.path!);
-      if (selectedRef.current?.id === session.id) setDetail(next);
-    } catch (cause) {
-      setError(errorMessage(cause));
+  // The event stream reconnects on its own, so a dropped stream only becomes a visible
+  // "not connected" notice once it stays down; a brief reconnect must not flash a warning.
+  const setStreamConnected = useCallback((connected: boolean) => {
+    if (connected) {
+      clearTimeout(reconnectTimer.current);
+      reconnectTimer.current = undefined;
+      setUnreachable(false);
+      return;
     }
+    if (reconnectTimer.current) return;
+    reconnectTimer.current = setTimeout(() => setUnreachable(true), 5000);
   }, []);
+
+  useEffect(() => () => clearTimeout(reconnectTimer.current), []);
+
+  const reportError = useCallback((cause: unknown) => {
+    // A connection failure already drives the dedicated "not connected" notice, so a
+    // second generic toast would only add noise.
+    if (isConnectionError(cause)) {
+      setError(undefined);
+      setUnreachable(true);
+      return;
+    }
+    setError(errorMessage(cause));
+  }, []);
+
+  const openSession = useCallback(
+    async (session: SessionSummary, navigate = true) => {
+      if (navigate) updateLocationSession(session.id);
+      selectedRef.current = session;
+      setSelected(session);
+      setDetail(undefined);
+      setError(undefined);
+      try {
+        const next =
+          session.kind === 'live'
+            ? await api.liveDetail(session)
+            : await api.historyDetail(session.path!);
+        if (selectedRef.current?.id === session.id) setDetail(next);
+        setUnreachable(false);
+      } catch (cause) {
+        reportError(cause);
+      }
+    },
+    [reportError],
+  );
 
   const refreshBootstrap = useCallback(async () => {
     const next = await api.bootstrap();
     setData(next);
+    setUnreachable(false);
     setSelected((current) => {
       if (!current) return undefined;
       const candidates = current.kind === 'live' ? next.liveSessions : next.historicalSessions;
@@ -110,13 +145,13 @@ export default function App() {
         if (session) await openSession(session, false);
         else updateLocationSession(undefined, true);
       } catch (cause) {
-        setError(errorMessage(cause));
+        reportError(cause);
       } finally {
         setInitializing(false);
       }
     };
     void initialize();
-  }, [openSession, refreshBootstrap]);
+  }, [openSession, refreshBootstrap, reportError]);
 
   useEffect(() => {
     const followHistory = () => {
@@ -138,17 +173,18 @@ export default function App() {
     () =>
       subscribe(
         () => {
-          void refreshAll().catch((cause) => setError(errorMessage(cause)));
+          void refreshAll().catch(reportError);
         },
         (path) => {
           const current = selectedRef.current;
           if (current?.path === path) {
-            void refreshDetail(current).catch((cause) => setError(errorMessage(cause)));
+            void refreshDetail(current).catch(reportError);
           }
           void refreshBootstrap().catch(() => undefined);
         },
+        setStreamConnected,
       ),
-    [refreshAll, refreshBootstrap, refreshDetail],
+    [refreshAll, refreshBootstrap, refreshDetail, reportError, setStreamConnected],
   );
 
   useEffect(() => {
@@ -169,7 +205,11 @@ export default function App() {
   const back = () => {
     updateLocationSession(undefined, true);
     clearSelection();
-    void refreshBootstrap().catch((cause) => setError(errorMessage(cause)));
+    void refreshBootstrap().catch(reportError);
+  };
+
+  const retryConnection = () => {
+    void refreshAll().catch(reportError);
   };
 
   const updateDraft = useCallback((sessionId: string, draft: string) => {
@@ -185,6 +225,7 @@ export default function App() {
       setNewOpen(false);
       const dataNow = await api.bootstrap();
       setData(dataNow);
+      setUnreachable(false);
       const created = dataNow.liveSessions.find((session) => session.paneId === result.paneId);
       if (created) await openSession(created);
     } catch (cause) {
@@ -201,6 +242,7 @@ export default function App() {
       const result = await api.resume(path);
       const dataNow = await api.bootstrap();
       setData(dataNow);
+      setUnreachable(false);
       const resumed = dataNow.liveSessions.find((session) => session.paneId === result.paneId);
       if (resumed) await openSession(resumed);
     } catch (cause) {
@@ -224,7 +266,7 @@ export default function App() {
       onChanged={refreshAll}
       onClosed={back}
       onResume={resume}
-      onError={(cause) => setError(errorMessage(cause))}
+      onError={reportError}
     />
   ) : undefined;
 
@@ -265,7 +307,11 @@ export default function App() {
           <img className="brand-mark" src="/icons/icon-192.png" alt="" />
           <h1>hurrdurr</h1>
           <p>
-            {initializing ? 'Connecting to your private workspace…' : 'Could not load sessions.'}
+            {initializing
+              ? 'Connecting to your private workspace…'
+              : unreachable
+                ? 'Hurrdurr can\u2019t reach its server, which usually means this device is not connected to Tailscale. Hurrdurr only works over your tailnet.'
+                : 'Could not load sessions.'}
           </p>
           {!initializing && (
             <button
@@ -288,6 +334,17 @@ export default function App() {
         />
       )}
       {busy && selected && <div className="busy-banner">Working with Hurrdurr…</div>}
+      {unreachable && data && (
+        <div className="connection-banner" role="alert">
+          <span>
+            Can&apos;t reach Hurrdurr, so live updates are paused. Check that this device is
+            connected to Tailscale, then retry.
+          </span>
+          <button type="button" onClick={retryConnection}>
+            Retry
+          </button>
+        </div>
+      )}
       {error && (
         <div className="error-toast" role="alert">
           <span>{error}</span>

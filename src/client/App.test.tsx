@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { BootstrapData, SessionDetail, SessionSummary } from '../shared/types';
 import App from './App';
+import { ApiError } from './api';
 
 const mocks = vi.hoisted(() => ({
   bootstrap: vi.fn(),
@@ -15,18 +16,22 @@ const mocks = vi.hoisted(() => ({
   subscribe: vi.fn(),
 }));
 
-vi.mock('./api', () => ({
-  api: {
-    bootstrap: mocks.bootstrap,
-    models: mocks.models,
-    liveDetail: mocks.liveDetail,
-    historyDetail: mocks.historyDetail,
-    sessionDiff: mocks.workingTreeDiff,
-    archiveWorkspace: vi.fn(),
-    deleteWorkspace: vi.fn(),
-  },
-  subscribe: mocks.subscribe,
-}));
+vi.mock('./api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./api')>();
+  return {
+    ...actual,
+    api: {
+      bootstrap: mocks.bootstrap,
+      models: mocks.models,
+      liveDetail: mocks.liveDetail,
+      historyDetail: mocks.historyDetail,
+      sessionDiff: mocks.workingTreeDiff,
+      archiveWorkspace: vi.fn(),
+      deleteWorkspace: vi.fn(),
+    },
+    subscribe: mocks.subscribe,
+  };
+});
 
 const liveSession: SessionSummary = {
   id: 'live:t99',
@@ -209,6 +214,61 @@ describe('App session location', () => {
 
     expect(await screen.findByText('Refresh test')).toBeTruthy();
     expect(new URL(window.location.href).searchParams.has('session')).toBe(false);
+  });
+
+  it('names Tailscale when the first load cannot reach the server', async () => {
+    mocks.bootstrap.mockRejectedValue(new ApiError('unused', 'server_unreachable', 0));
+
+    render(<App />);
+
+    expect(await screen.findByText(/not connected to Tailscale/i)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
+    expect(screen.queryByText('Failed to fetch')).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('shows a tailnet notice while live updates are disconnected', async () => {
+    let onConnectionChange: ((connected: boolean) => void) | undefined;
+    mocks.subscribe.mockImplementation(
+      (
+        _sessions: () => void,
+        _transcript: (path: string) => void,
+        connected?: (value: boolean) => void,
+      ) => {
+        onConnectionChange = connected;
+        return vi.fn();
+      },
+    );
+
+    render(<App />);
+    expect(await screen.findByText('Refresh test')).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    vi.useFakeTimers();
+    try {
+      // A brief stream reconnect must not flash the notice.
+      act(() => onConnectionChange!(false));
+      act(() => {
+        vi.advanceTimersByTime(2000);
+      });
+      expect(screen.queryByRole('alert')).toBeNull();
+
+      act(() => {
+        vi.advanceTimersByTime(5000);
+      });
+      const banner = screen.getByRole('alert');
+      expect(banner.textContent).toMatch(/Tailscale/i);
+
+      await act(async () => {
+        fireEvent.click(within(banner).getByRole('button', { name: 'Retry' }));
+      });
+      expect(mocks.bootstrap).toHaveBeenCalledTimes(2);
+
+      act(() => onConnectionChange!(true));
+      expect(screen.queryByRole('alert')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('follows browser history without adding another entry', async () => {

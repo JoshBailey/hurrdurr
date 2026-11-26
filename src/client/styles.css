@@ -2696,6 +2696,44 @@ button.subagent-panel-row[aria-expanded='true'] {
   font-size: 11px;
   font-weight: 700;
 }
+.connection-banner {
+  position: fixed;
+  z-index: 40;
+  top: max(8px, env(safe-area-inset-top));
+  left: 12px;
+  right: 12px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 700px;
+  margin: 0 auto;
+  padding: 10px 10px 10px 14px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: var(--warning-fill);
+  box-shadow:
+    0 2px 0 color-mix(in srgb, var(--rp-gold) 55%, var(--rp-text)),
+    0 10px 40px var(--shadow);
+  color: var(--filled-ink);
+  font-size: 12px;
+}
+.connection-banner span {
+  flex: 1;
+}
+.connection-banner button {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--rp-surface) 18%, transparent);
+  color: inherit;
+  font-size: 12px;
+  font-weight: 700;
+}
+.connection-banner button:hover {
+  background: color-mix(in srgb, var(--rp-surface) 26%, transparent);
+}
 
 /* Shared tactile treatment for neutral controls, indicators, and compact cards. */
 .secondary-button,

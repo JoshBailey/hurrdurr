@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { SessionSummary } from '../shared/types';
-import { api, ApiError, subscribe } from './api';
+import { api, ApiError, isConnectionError, subscribe } from './api';
 
 const session: SessionSummary = {
   id: 'live:t99',
@@ -102,6 +102,8 @@ describe('api.sessionDiff', () => {
 class FakeEventSource {
   static instances: FakeEventSource[] = [];
   onmessage: ((message: { data: string }) => void) | null = null;
+  onopen: (() => void) | null = null;
+  onerror: (() => void) | null = null;
   close = vi.fn();
 
   constructor(readonly url: string) {
@@ -140,5 +142,54 @@ describe('subscribe', () => {
 
     source.onmessage!({ data: '{"type":"sessions-changed"}' });
     expect(onSessionsChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports when the event stream loses and regains its connection', () => {
+    vi.stubGlobal('EventSource', FakeEventSource);
+    const onConnectionChange = vi.fn();
+    subscribe(vi.fn(), vi.fn(), onConnectionChange);
+    const source = FakeEventSource.instances[0]!;
+
+    source.onerror!();
+    expect(onConnectionChange).toHaveBeenLastCalledWith(false);
+
+    source.onopen!();
+    expect(onConnectionChange).toHaveBeenLastCalledWith(true);
+  });
+});
+
+describe('connection failures', () => {
+  it('names Tailscale instead of surfacing the browser fetch failure', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
+
+    const result = api.bootstrap();
+    await expect(result).rejects.toBeInstanceOf(ApiError);
+    await expect(result).rejects.toMatchObject({ code: 'server_unreachable', status: 0 });
+    await expect(result).rejects.toThrow(/not connected to Tailscale/);
+  });
+
+  it('reports a device with no network separately from a tailnet problem', async () => {
+    vi.stubGlobal('navigator', { onLine: false });
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
+
+    const result = api.bootstrap();
+    await expect(result).rejects.toMatchObject({ code: 'device_offline' });
+    await expect(result).rejects.toThrow(/offline/);
+  });
+
+  it('keeps server errors distinct from connection failures', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ error: { code: 'core_unavailable', message: 'No Core.' } }), {
+          status: 503,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      ),
+    );
+
+    const cause = await api.bootstrap().catch((caught: unknown) => caught);
+    expect(cause).toMatchObject({ code: 'core_unavailable', status: 503 });
+    expect(isConnectionError(cause)).toBe(false);
   });
 });

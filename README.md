@@ -219,6 +219,14 @@ Regenerate the unit with `npm run service:install` only when its paths or
 configuration change. To remove private HTTPS access without stopping the
 backend, run `tailscale serve reset` (with `sudo` if required).
 
+### When the app cannot reach the server
+
+The installed PWA keeps its shell cached, so it still opens when Tailscale is
+disconnected. Instead of a generic connection error it then reports that the
+device is probably not connected to Tailscale, and a banner offers a retry when
+live updates drop. Reconnect Tailscale on the device and retry; if the message
+persists, check `systemctl --user status hurrdurr` and the Serve configuration.
+
 ## Architecture
 
 - `src/server/herdr.ts`: shell-free Herdr Core CLI adapter, live terminal types,
