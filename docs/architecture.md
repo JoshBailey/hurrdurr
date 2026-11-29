@@ -1,0 +1,455 @@
+# Architecture map
+
+A dense guide for agents and contributors. It answers "where does this live, what calls
+what, and what must not break" without reading the whole tree. Read this first, then the
+one or two files your task actually touches.
+
+Companions:
+
+- `README.md` — user-facing capabilities, setup, configuration, operating the service.
+- `docs/feasibility.md` — verified Herdr Core / Pi integration contracts and rationale.
+- `AGENTS.md` — mandatory commands, safety rules, and testing expectations.
+
+Line references are approximate; confirm with `grep -n` before editing.
+
+## Fast orientation
+
+- Shared API/transcript contract: `src/shared/types.ts`. Read it before touching any
+  server/client boundary.
+- Single composition root: `buildApp()` in `src/server/app.ts` wires every server module.
+- Authoritative state is external: Pi JSONL for transcripts, `herdr-core` for live
+  terminals, Git for changes. Hurrdurr keeps no transcript database.
+- The UI is a single React component tree with no router and no state library; selection
+  lives in `?session=` and in `App` state.
+- Typical change surface: route + zod schema (`app.ts`) → service method
+  (`session-service.ts`) → adapter (`herdr.ts` / `pi-sessions.ts` / `session-workspaces.ts`)
+  → client call (`client/api.ts`) → screen (`SessionView.tsx` / `Transcript.tsx`).
+
+## System shape
+
+```
+Browser PWA (React, public/sw.js)
+   │  REST /api/*  +  SSE /api/events
+   ▼
+Fastify server, 127.0.0.1:8787  ── Tailscale Serve (tailnet-only HTTPS) in front
+   ├─ spawn herdr-core  (argv arrays, shell:false) ──► Pi terminals in Herdr Core
+   ├─ read Pi JSONL     (~/.pi/agent/sessions/**)   ──► transcripts, usage, context
+   ├─ spawn pi --list-models --offline              ──► model suggestions (60s cache)
+   ├─ spawn git         (argv arrays, shell:false)  ──► worktrees, diffs
+   └─ serve allowlisted host files                  ──► /api/files, dist/client
+```
+
+Authoritative sources of truth:
+
+| Fact                             | Source                                         |
+| -------------------------------- | ---------------------------------------------- |
+| Conversation, tools, usage       | Pi JSONL session files                         |
+| Live terminals, status, pane IDs | `herdr-core` snapshot                          |
+| Session name to persist          | Pi `/name` (mirrored to Core label)            |
+| Worktree, branch, baseline       | `$HURRDURR_STATE_DIR/workspaces/<key>.json`    |
+| Project list                     | immediate child directories of `PROJECTS_ROOT` |
+
+Short-lived caches only: 1s history list (`PiSessionStore.listHistory`) and 60s model
+catalog. Everything else re-reads live state on demand — usually more than once per
+mutation on purpose.
+
+## Runtime and deployment topology
+
+- `src/server/index.ts` — top-level `loadConfig()` → `buildApp()` → `listen()`. Listen
+  failure exits 1; `SIGINT`/`SIGTERM` close the app. No cluster, no workers.
+- Development: `npm run dev` runs `tsx watch` on the backend plus Vite on
+  `127.0.0.1:5173`; Vite proxies `/api` to `127.0.0.1:8787`.
+- Production: `NODE_ENV=production` makes `buildApp` require `dist/client` (throws if
+  missing) and serve it with `@fastify/static` plus an SPA fallback for GET/HEAD requests
+  that accept HTML. Unknown `/api/*` always returns JSON 404.
+- The systemd user unit is generated, never committed: `scripts/install-service.ts`
+  substitutes `systemd/hurrdurr.service.template` and writes
+  `~/.config/systemd/user/hurrdurr.service`. `SYSTEMD_USER_DIR` redirects it for tests.
+- `public/sw.js` is copied verbatim into `dist/client`; the client registers it only in
+  production builds (`main.tsx`).
+
+## Server module map
+
+| File                               | Responsibility                                                                        |
+| ---------------------------------- | ------------------------------------------------------------------------------------- |
+| `src/server/index.ts`              | Process entry: config, listen, signal handling.                                       |
+| `src/server/app.ts`                | Composition root, zod schemas, hooks, all routes, SSE, error mapping, static hosting. |
+| `src/server/config.ts`             | `AppConfig`, env parsing, file-root allowlist defaults.                               |
+| `src/server/herdr.ts`              | Only Herdr Core boundary: CLI adapter, terminal normalization, Pi identity discovery. |
+| `src/server/pi-sessions.ts`        | Pi JSONL discovery, active-branch projection, usage/context math, path authorization. |
+| `src/server/session-service.ts`    | Live-session mapping, mutation guards, orchestration, bootstrap aggregation.          |
+| `src/server/session-workspaces.ts` | Per-session worktrees, branches, metadata, archive/activate/remove.                   |
+| `src/server/git.ts`                | Only `git` spawn surface; bounded output, timeouts, exit-code policy.                 |
+| `src/server/git-diff.ts`           | Baseline-relative session patch including untracked files.                            |
+| `src/server/prompt-attachments.ts` | Decode/stage prompt attachments, format prompt text with paths.                       |
+| `src/server/local-files.ts`        | Read-only allowlisted file reads for `/api/files`.                                    |
+| `src/server/pi-models.ts`          | Parse `pi --list-models --offline` table; TTL cache.                                  |
+| `src/server/file-watcher.ts`       | chokidar watcher over `piSessionsDir`; emits `changed` / `watch-error`.               |
+| `src/server/errors.ts`             | `ServiceError` and `assertCondition` — the service-layer error vocabulary.            |
+| `src/shared/types.ts`              | API and transcript contracts shared by server and client.                             |
+| `src/shared/attachments.ts`        | Attachment and prompt-body limits shared by server schema and composer.               |
+| `src/shared/file-links.ts`         | Path/link classification shared by `/api/files` and Markdown rendering.               |
+
+### `app.ts` — HTTP surface
+
+`buildApp(config)` constructs `PiSessionStore`, `HerdrClient`, `SessionService`,
+`SessionWorkspaceStore`, `PromptAttachmentStore`, `LocalFileService`,
+`SessionFileWatcher`, and `PiModelCatalog`, then:
+
+- `onRequest`: `Cache-Control: no-store` for every `/api/*`; origin check for
+  non-GET/HEAD/OPTIONS against `PUBLIC_ORIGIN`, the two Vite dev origins, and the request's
+  own origin. A missing `Origin` header is allowed.
+- `onSend`: `nosniff`, `Referrer-Policy: no-referrer`, `Permissions-Policy`, and a default
+  app CSP applied only when the handler did not set its own.
+- `setErrorHandler` is the only status-code mapper. `ServiceError` → its code/status;
+  `ZodError` → 400 `invalid_request`; `HerdrCommandError` → 409 for
+  `agent_blocked|agent_not_ready|pane_gone|blocked`, else 502; foreign 4xx → 400
+  `invalid_request`; everything else → 500 `internal_error` (logged, generic message).
+- Every body is zod-validated. Global `bodyLimit` is 256 KiB; the prompt route overrides it
+  to `PROMPT_BODY_LIMIT_BYTES` for attachments.
+- `GET /api/events` hijacks the reply, writes `: connected` and a `ready` frame, polls
+  `service.liveRevision()` every 2s, and forwards watcher hits as
+  `transcript-changed {path}`. It removes its listeners on socket close.
+
+### `herdr.ts` — Herdr Core boundary
+
+- `HerdrClient.run(args)` spawns `herdrBin` with `shell:false`, `--json`, a 15s default
+  timeout, and settles once. Failure precedence: a parsed `error` object rejects even on
+  exit 0; then a non-zero exit rejects with the last stderr line; then `unwrap` (`.result`
+  if present); then optionally plain stdout.
+- `snapshot()` runs `ls --json` and then `get <address> --json` per **live terminal whose
+  agent is exactly `pi`**, normalizing Core wire shapes into `HerdrAgent`
+  (`pane_id = terminal_id = address`, `agent_status = status.state ?? 'unknown'`,
+  `revision = turn`, synthetic workspace id `core`).
+- `toAgent` resolves Pi identity in this order: `pi.session` label → `pi.session.id`
+  label resolved through `PiSessionStore.sessionPathForId` → `/proc` BFS from the
+  foreground pid (`PI_SESSION_FILE`, then `PI_INTERCOM_SESSION_ID`, depth-capped). Two
+  matching paths or ids ⇒ identity left undefined ⇒ `mapping: 'ambiguous'` / `'unmapped'`.
+- Lifecycle argv: `startSession` runs `run --bg --outlive-parent --no-notify --name …`
+  with `--cwd …`, `--label hurrdurr=true`, `--label hurrdurr.name=…`, optional
+  `pi.session=…`/`pi.session.id=…`, `--json`, then the Pi command with optional
+  `--session-id` and Pi args; it then runs `wait <pane> --timeout 60` and `get`. Failures
+  best-effort `kill` the new pane and rethrow. Mutations use `send`, `keys`, `interrupt`,
+  `kill`, `label`.
+
+### `pi-sessions.ts` — transcript projection
+
+- `listHistory()` walks `piSessionsDir` subdirectories, delegates file parsing to Pi's
+  `SessionManager.listAll`, and maps to `SessionSummary` with `id = history:<b64url(path)>`.
+  Cache TTL 1s plus in-flight dedupe; the watcher calls `invalidateHistory()`.
+- `read(path, summary)` reads JSONL line-by-line (a malformed **last** line is tolerated
+  because Pi is mid-append; mid-file corruption throws), then `activeBranch()` walks
+  `parentId` from the last entry, then `projectTranscript()` emits `TranscriptItem[]`:
+  assistant `toolCall` blocks become `ToolItem`s that later `toolResult` messages patch by
+  `callId`; bash components become `BashItem`s; thinking blocks, system messages, and most
+  hidden custom messages are dropped (subagent notifications are kept).
+- Stats: `addUsage` sums components (falling back to legacy `totalTokens`), cost from
+  `cost.total`; `projectContextUsage` estimates tokens and a percentage after the most
+  recent compaction.
+- Path authorization: `validatePath` requires `.jsonl`, containment under the session
+  root before and after `realpath`, and a regular file. `isSessionFile` is the boolean form.
+- `read()` on `ENOENT` returns an empty detail rather than throwing (file rotated).
+
+### `session-service.ts` — orchestration and guards
+
+`SessionService` is the only caller of the Herdr adapter for product operations and the
+only place mutation policy lives.
+
+- `bootstrap()` aggregates projects, live sessions, and history in parallel, drops history
+  rows that match a live path or session id, and decorates rows with `repositoryName` from
+  workspace metadata.
+- `liveSessions()` builds `SessionSummary[]` from the snapshot plus history: `mapping`
+  (`mapped|ambiguous|unmapped`), a `cwd` fallback chain, and name priority
+  `hurrdurr.rename`, then history name, Core name, title, workspace label, `basename(cwd)`,
+  then `paneId`.
+- `resolveTarget(paneId, expectedPath)` is the mutation gate: fresh snapshot → Pi agents →
+  prefer the pane reporting `expectedPath` (tolerates pane recreation) → assert at most one
+  match (`ambiguous_session`), exactly one path match (`session_changed`), existence
+  (`agent_not_found`).
+- `serializeSessionMutation(key)` chains mutations per canonical session path so two
+  concurrent resumes cannot both observe "not live" and start duplicate panes.
+- Guards: prompts only in `idle|done|error`; rename rejected in `blocked|unknown` (typing
+  `/name` into an approval dialog would select an option); approval keys only when
+  `blocked` or unmapped and only from a small allowlist; stop/close unconditional; close
+  and workspace delete require `confirm: true` in the body.
+- `create()` = validate project boundary → `workspaces.create` → `startSession` (optional
+  `--name`, `--model`) → optional initial prompt; any start failure rolls the workspace
+  back. `resume()` = canonical path → serialized → reject if any pane already reports the
+  path or id → `workspaces.activate` → `startSession` with `--session <path>`.
+
+### `session-workspaces.ts` + `git.ts` + `git-diff.ts` — session Git
+
+- Key = `sha256(sessionId).slice(0,24)`; worktree `stateDir/worktrees/<key>`, branch
+  `hurrdurr/session-<key>`, metadata `stateDir/workspaces/<key>.json`.
+- Metadata (`SessionWorkspace`) records `projectPath`, `repositoryRoot`, `relativeCwd`,
+  `worktreePath`, `branch`, `baseTree`, optional `baseCommit`, `createdAt`, `archivedAt`.
+  `parse()` rejects any path/branch that does not match the derived values
+  (`workspace_invalid`); saves are temp-file + rename, mode 0600.
+- `create` requires a clean repository (ignored files excluded) and refuses staged,
+  unstaged, or untracked changes; `archive` requires a clean worktree **including ignored**
+  files so `.env` is not silently discarded; `remove`/`rollback` tolerate ignored files.
+- `baseTree` is the source checkout HEAD tree at creation, or `EMPTY_TREE` when the repo
+  has no commits. Session diffs are `git diff <baseTree>` inside the worktree, plus
+  `git diff --no-index /dev/null <file>` for untracked files, capped at 1 MiB and 200
+  untracked files. Archived sessions diff committed branch trees only, which is safe
+  precisely because archive demands a clean worktree.
+- Delete refuses a branch with own commits unless `merge-base --is-ancestor` proves they
+  are in the source checkout's HEAD, or the client retries with `discard: true`.
+- `runGit` is the only git spawn: `git -C cwd …`, `shell:false`, `GIT_OPTIONAL_LOCKS=0`,
+  `GIT_TERMINAL_PROMPT=0`, 10s timeout, 1 MiB stdout cap. On overflow it kills the child
+  and resolves `{truncated:true}` with partial output.
+
+## Request and data flows
+
+1. **Bootstrap** — `GET /api/bootstrap` → `SessionService.bootstrap()` →
+   `projects()` + `liveSessions()` (`HerdrClient.snapshot()` + `PiSessionStore.listHistory()`)
+   → filtered/deduplicated `BootstrapData`.
+2. **Open a session** — client `api.liveDetail` (with `?expectedPath=`) or
+   `api.historyDetail` → `resolveTarget`/`validatePath` → `PiSessionStore.read` →
+   `projectTranscript` + stats/context → `SessionDetail`.
+3. **Live mutation** (prompt, rename, stop, keys, close) — route → `SessionService`
+   method → `resolveTarget` (fresh snapshot) → state assertion → `HerdrClient` call →
+   client `refreshAll()`.
+4. **Prompt with attachments** — `PromptAttachmentStore.stage` decodes base64 into
+   `stateDir/attachments/prompt-*` (0700 dir / 0600 files) → re-resolve target →
+   `formatPromptWithAttachments` appends the absolute paths → `herdr.prompt` → discard on
+   any failure. Staged files are intentionally **not** deleted on success: Pi's `read`
+   tool needs them. Nothing garbage-collects them.
+5. **Create session** — validate project (immediate child of `PROJECTS_ROOT`, inside a Git
+   repo) → worktree/branch/baseline → `startSession` with a fresh Pi session id → optional
+   prompt. **Resume** — `validatePath` → `workspaces.activate` (recreate worktree from the
+   retained branch if archived) → `startSession --session <path>`.
+6. **Live updates** — `SessionFileWatcher` (chokidar, `.jsonl`, depth 2, 100ms debounce,
+   `awaitWriteFinish`) → `invalidateHistory()` and SSE `transcript-changed`; SSE also polls
+   `liveRevision()` every 2s and emits `sessions-changed` when the tuple
+   `[paneId, status, turn, path]` changes. The first poll never emits.
+7. **Session diff** — `liveDiff` requires the workspace worktree to be the pane's cwd
+   (realpath compare), then `readSessionDiff`; `historyDiff` uses the archived branch tree.
+8. **Host file fetch** — Markdown link → `resolveFileLink` → `GET /api/files?path=&cwd=` →
+   `LocalFileService.read`: `realpath` containment in `fileRoots`, reject `.git` path
+   segments, `stat` → `O_NONBLOCK` open → `fstat` (FIFO-safe, TOCTOU-resistant),
+   regular file only, 25 MiB cap, content-type/disposition/CSP `sandbox`.
+
+## HTTP API
+
+| Method | Path                                           | Service call                                           |
+| ------ | ---------------------------------------------- | ------------------------------------------------------ |
+| GET    | `/api/health`                                  | inline `{ok:true}`                                     |
+| GET    | `/api/bootstrap`                               | `service.bootstrap()`                                  |
+| GET    | `/api/files?path&cwd`                          | `files.read()`                                         |
+| GET    | `/api/models`                                  | `models.list()` (never fails)                          |
+| GET    | `/api/sessions/live/:paneId?expectedPath`      | `service.liveDetail()`                                 |
+| GET    | `/api/sessions/history?path`                   | `service.historyDetail()`                              |
+| GET    | `/api/sessions/live/:paneId/diff?expectedPath` | `service.liveDiff()`                                   |
+| GET    | `/api/sessions/history/diff?path`              | `service.historyDiff()`                                |
+| POST   | `/api/sessions/history/workspace/archive`      | `service.archiveWorkspace()`                           |
+| POST   | `/api/sessions/history/workspace/delete`       | `service.deleteWorkspace()`                            |
+| POST   | `/api/sessions`                                | `service.create()` (201)                               |
+| POST   | `/api/sessions/resume`                         | `service.resume()` (201)                               |
+| POST   | `/api/sessions/live/:paneId/prompt`            | `service.prompt()`                                     |
+| POST   | `/api/sessions/live/:paneId/name`              | `service.rename()`                                     |
+| POST   | `/api/sessions/live/:paneId/stop`              | `service.stop()`                                       |
+| POST   | `/api/sessions/live/:paneId/keys`              | `service.approvalKeys()`                               |
+| POST   | `/api/sessions/live/:paneId/close`             | `service.close()`                                      |
+| GET    | `/api/events`                                  | SSE: `ready`, `sessions-changed`, `transcript-changed` |
+
+Error envelope is always `{error:{code,message}}`. Every mutating live request carries
+`expectedPath` so a recycled pane cannot be acted on by mistake.
+
+## Client map
+
+| File                     | Role                                                                          |
+| ------------------------ | ----------------------------------------------------------------------------- |
+| `main.tsx`               | Mount `<App/>`; register the service worker in production builds only.        |
+| `App.tsx`                | All routing/selection state, bootstrap, SSE subscription, drafts, errors.     |
+| `api.ts`                 | Typed fetch wrappers, `ApiError`, connection classification, `subscribe()`.   |
+| `SessionHome.tsx`        | Live/history list, tabs, search, status badges, new-session entry.            |
+| `SessionView.tsx`        | Session header, stats/context meter, approval panel, transcript/changes tabs. |
+| `PromptComposer.tsx`     | Draft, attachments (5 × 10 MiB, 20 MiB total), paste, Enter-to-send, stop.    |
+| `Transcript.tsx`         | Item dispatch and message cards; drops items owned by pinned panels.          |
+| `ToolCall.tsx`           | Tool card classification, collapse rules, diff/JSON/image result bodies.      |
+| `Markdown.tsx`           | react-markdown with safe `a`/`img` overrides and file-link resolution.        |
+| `TaskPanel.tsx`          | Replays task tools into pinned task progress.                                 |
+| `SubagentPanel.tsx`      | Replays subagent launches/notifications into pinned run/child progress.       |
+| `SubagentActionCard.tsx` | Card for subagent control tool calls (spawn/steer/validate...).               |
+| `SessionDiffView.tsx`    | Fetches session diff, renders patch, archive/delete workspace actions.        |
+| `notifications.ts`       | Status transition detection and page-side notification delivery.              |
+| `useNotifications.ts`    | Permission, enable/disable, persistence, tracker wiring.                      |
+| `public/sw.js`           | Shell precache, navigation fallback, notification click routing.              |
+| `styles.css`             | Design tokens, responsive layout, 1200px desktop breakpoint.                  |
+
+### Client state and update flow
+
+1. Mount → `api.bootstrap()` → restore `?session=` (or strip it) → `openSession`.
+2. `openSession` pushes history, clears `detail`, fetches detail, and applies the result
+   only if the selection is still current.
+3. One `EventSource`: `sessions-changed` → `refreshAll()`; `transcript-changed` →
+   `refreshDetail(current)` when the path matches; bootstrap refresh on every event.
+4. `popstate` re-reads the URL. `key={selected.id}` remounts `SessionView`, which seeds its
+   draft from a `Map` held in a ref so drafts survive session switches.
+5. A dropped stream raises the "not connected" notice only after 5s down; a fetch rejection
+   maps to `server_unreachable` (or `device_offline` when `navigator.onLine === false`) and
+   bypasses the generic error toast.
+6. Mutations call `api.*`, then `refreshAll()`. Close returns to the list; archive/delete
+   refresh the detail.
+
+### Rendering pipeline
+
+`SessionDetail.items` → `Transcript`:
+
+- `message` → `MessageCard` (`You`, `Pi`, compaction, branch summary, custom type);
+  user messages go through `UserContent` (fenced code, attached-file footer, skill blocks).
+- `tool` → `SubagentActionCard` when it is a subagent control call, else `StandardToolCard`
+  (`presentTool` derives kind/action/target; bash/read/search/fetch/generic are collapsible;
+  images force expansion; diffs and JSON use `DiffPatch`/`JsonBlock`).
+- `bash` → `BashCard`.
+- Items consumed by `TaskPanel` (`isDedicatedTaskTool`) or `SubagentPanel`
+  (`isDedicatedSubagentItem`) are filtered out — but only when successful, so failed
+  dedicated tools still render as visible cards.
+- Markdown never enables raw HTML. Safety comes from the `a`/`img` component overrides that
+  call `resolveFileLink`; unresolved links degrade to a path chip.
+
+## Shared contracts and limits
+
+- `SessionSummary` (`id`, `kind`, optional `sessionId`, `path`, `paneId`, `status`,
+  `mapping`), `SessionDetail` (`summary`, `items`, `stats`, optional `approval`),
+  `TranscriptItem = MessageItem | ToolItem | BashItem`, `SessionStats` / `UsageTotals` /
+  `ContextUsage`, `PromptAttachment`, `SessionDiff` / `SessionWorkspaceInfo`,
+  `ServerEvent`.
+- Attachments: 5 files, 10 MiB each, 20 MiB combined, base64 only, no multipart.
+  `PROMPT_BODY_LIMIT_BYTES` is derived in `src/shared/attachments.ts`; keep the server
+  schema, the composer, and tests aligned.
+- File links: `MAX_FILE_PATH_LENGTH = 4096`, endpoint `/api/files`; http(s)/mailto/etc.
+  stay external, `data:image/*` is inline, `file:` and absolute paths become endpoint
+  links, anything else becomes an unresolvable chip.
+- Attachment lifecycle: staged outside worktrees, never deleted after success, never
+  copied into the repository.
+
+## Disk layout
+
+```
+~/.pi/agent/
+  sessions/<project-slug>/*.jsonl     # Pi sessions; authoritative transcripts
+  models.json                         # model catalog + context windows
+  bin/pi                              # Pi binary used for the catalog
+$HURRDURR_STATE_DIR/                  # default ~/.local/state/hurrdurr
+  workspaces/<key>.json               # SessionWorkspace metadata (0600)
+  worktrees/<key>/                    # git worktree on hurrdurr/session-<key>
+  attachments/prompt-*/…              # staged prompt attachments (not GC'd)
+dist/client/                          # Vite build output served in production
+```
+
+## Invariants
+
+- Herdr and git are only ever spawned with argument arrays and `shell:false`.
+- Re-read live Core state before every mutation; never trust a cached pane.
+- Never guess a session's JSONL path from cwd, title, or timestamps — only
+  `pi.session`, `PI_SESSION_FILE`, or a unique intercom id resolved against Pi's header.
+- Prompt only in `idle|done|error`; stop = `interrupt`; close = `kill` + confirmation.
+- New sessions only in immediate children of `PROJECTS_ROOT`; historical paths must
+  canonicalize beneath Pi's session root.
+- `/api/*` is `no-store`; `/api/` must never reach Cache Storage; the service worker caches
+  only the shell and static assets.
+- No duplicate transcript store, no API response caching, no raw HTML in Markdown.
+- Tailnet-only: loopback bind, Tailscale Serve in front, never Funnel or a public proxy.
+- The backend never restarts, updates, or kills the user's Herdr Core daemon or unrelated
+  terminals.
+
+## Gotchas
+
+- `app.inject()` cannot observe SSE (the handler hijacks the reply). SSE tests need a real
+  listener and `closeAllConnections()` before `app.close()`.
+- The watcher emits `watch-error`, not `error`: emitting reserved `error` with no listener
+  would crash the process.
+- `liveRevision()` starts from `''` so the first poll is silent; a revision change is
+  `[paneId, status, turn, path]`, not transcript content.
+- Herdr `snapshot()` filters on exact `agent === 'pi'`; `isPiAgent` is only a later
+  refinement, so a pane exposing just `display_agent` never reaches it.
+- An empty `pi.session` label is falsy and treated as absent.
+- `/api/files` deliberately overrides `no-store` with `private, max-age=60`; its CSP
+  `sandbox` is the one handler-level CSP the global hook respects.
+- Relative paths are valid for `/api/files` when `cwd` is supplied; the schema checks
+  control characters, not absoluteness.
+- `POST .../stop` accepts an empty body; `close` and workspace delete require literally
+  `confirm: true`.
+- A `toolResult` without a prior `toolCall` becomes a synthetic completed tool; failed
+  dedicated task/subagent tools intentionally stay in the transcript.
+- Assistant items only exist when text/image content exists, or the turn ended in an error.
+- Session names are applied twice: Pi `/name` (persisted) and a Core label (immediate UI).
+  `hurrdurr.rename` outranks Pi's persisted name until the terminal ends.
+- `archive` is idempotent and strict (ignored files count as dirty); `remove` is lenient
+  about ignored files but strict about unmerged commits.
+- `activate` writes unarchived metadata before checking the worktree, then restores
+  archived metadata only if the later removal succeeds.
+- `runGit` truncation is not an error: partial stdout + `truncated:true`, possibly a `null`
+  exit code. Diff and status logic must treat truncation as "cannot prove clean".
+- `PiSessionStore.summary()` outside the cache window synthesizes a minimal summary
+  instead of parsing the file; do not treat its empty `cwd` as real.
+- Model catalog failures degrade to `{models: []}` — the model field is free text.
+- Client acceptance of a new server response shape is explicit (`isSessionDiff`); stale
+  service workers/backends surface as `incompatible_diff_response`.
+- `projectTasks` runs every render; `projectSubagents` is memoized on `items`.
+- Desktop layout exists in two places: `App.tsx` (`min-width: 1200px` media query) and
+  `styles.css`. Change both.
+- Notifications are page-side only (no Web Push): a suspended mobile PWA gets nothing, and
+  only `working → done|idle|blocked|error` transitions notify.
+
+## Where to change what
+
+| Task                                  | Files                                                                                      |
+| ------------------------------------- | ------------------------------------------------------------------------------------------ |
+| New endpoint or request field         | `server/app.ts` schema + handler, `client/api.ts`, `shared/types.ts`                       |
+| New service rule or mutation guard    | `server/session-service.ts` (`assertCondition`, `resolveTarget`)                           |
+| New Core subcommand / argv            | `server/herdr.ts`, `test/fixtures/fake-herdr.mjs`, argv assertion                          |
+| Transcript item shape or tool pairing | `server/pi-sessions.ts` `projectTranscript`, `shared/types.ts`                             |
+| Usage/context math                    | `server/pi-sessions.ts` (`addUsage`, `projectContextUsage`)                                |
+| Workspace metadata or layout          | `server/session-workspaces.ts` + `SessionWorkspaceInfo`, README                            |
+| Diff contents or limits               | `server/git-diff.ts`, `server/git.ts`                                                      |
+| Attachment limits or staging          | `shared/attachments.ts`, `server/prompt-attachments.ts`, composer                          |
+| File allowlist / served types         | `server/config.ts` `parseFileRoots`, `server/local-files.ts`                               |
+| Error status mapping                  | `server/app.ts` `setErrorHandler`, `server/errors.ts`                                      |
+| SSE events or polling cadence         | `server/app.ts` `/api/events`, `shared/types.ts` `ServerEvent`                             |
+| URL/selection/history behavior        | `client/App.tsx`                                                                           |
+| Composer or draft behavior            | `client/PromptComposer.tsx`, `client/SessionView.tsx`, `App.tsx`                           |
+| Tool card presentation                | `client/ToolCall.tsx` (`presentTool`, `COLLAPSIBLE_KINDS`)                                 |
+| Markdown/link/image policy            | `shared/file-links.ts`, `client/Markdown.tsx`                                              |
+| Task or subagent panels               | `client/TaskPanel.tsx`, `client/SubagentPanel.tsx`                                         |
+| Notifications                         | `client/notifications.ts`, `useNotifications.ts`, `public/sw.js`                           |
+| Layout/breakpoints                    | `client/styles.css` + `App.tsx` media query                                                |
+| Env var or config                     | `server/config.ts`, `scripts/install-service.ts`, systemd template, `.env.example`, README |
+| Service worker cache                  | `public/sw.js` (+ bump `CACHE`, update `client/sw.test.ts`)                                |
+| PWA icons                             | `scripts/generate-icons.ts` → `public/icons/*` and `sw.js` `CORE`                          |
+
+## Tests, build, and deployment
+
+- `npm test` runs Vitest in node; any `.tsx` test and any client DOM test must start with
+  `// @vitest-environment jsdom` on line 1. There is no setup file and no jest-dom
+  matchers — use `toBeTruthy`/`toBeNull`.
+- Server integration tests use `test/fixtures/fake-herdr.mjs` as `HERDR_BIN` with
+  `FAKE_HERDR_*` env vars, a temp state root, and real `git init/commit`. The fixture is
+  stateless; tests mutate env per case. `FAKE_HERDR_ARGV_LOG` is how argv contracts are
+  asserted.
+- `server/herdr.test.ts` generates throwaway fake binaries to reach error branches the
+  shared fixture cannot produce; do not "simplify" it into the fixture.
+- Component tests stub `fetch`, `EventSource`, `Notification`, and
+  `navigator.serviceWorker` with `vi.stubGlobal`/`vi.mock`.
+- `public/sw.js` is tested by loading the source into a `vm` context, so it must stay
+  dependency-free and unbundled.
+- Build: `tsc --noEmit` then `vite build` → `dist/client`; `public/` is copied verbatim.
+- Required checks: `npm run typecheck`, `npm test`, `npm run format:check`, `npm run build`,
+  `npm audit`. UI changes additionally need 390×844, 1280×720, and 1440×900 viewport
+  checks plus a PWA/manifest/service-worker sanity pass.
+- Deployment: regenerate the unit only when paths or env change;
+  `systemctl --user daemon-reload` then restart. Keep `docs/feasibility.md` and `README.md`
+  in sync when integration behavior or security assumptions change.
+
+## Known limits (by design)
+
+- Not a terminal mirror: structured transcripts only, updated at persisted message/tool
+  boundaries, not token by token.
+- Pi only; other Herdr Core agent kinds are never shown.
+- Shared checkouts without a managed workspace show an explicit "diff unavailable" state —
+  never repository-wide changes misattributed to a session.
+- Approvals and questions come from the terminal fallback, not typed Pi objects.
+- No steering/follow-up queue while Pi is working; draft and send after it settles.
+- No time-based workspace cleanup; archive/delete are explicit.

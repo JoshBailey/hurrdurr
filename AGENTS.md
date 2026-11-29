@@ -43,6 +43,10 @@ The MVP intentionally trusts every device on the tailnet.
 
 ## Architecture
 
+Start with `docs/architecture.md` for the full module map, request flows, contracts,
+invariants, gotchas, and a "where to change what" table; the summary below is only a
+pointer list.
+
 - `src/server/herdr.ts` — shell-free Herdr Core CLI adapter and Pi identity
   discovery.
 - `src/server/pi-sessions.ts` — JSONL discovery, active-branch transcript

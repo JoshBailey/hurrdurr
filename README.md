@@ -240,6 +240,10 @@ persists, check `systemctl --user status hurrdurr` and the Serve configuration.
 
 ## Architecture
 
+See [`docs/architecture.md`](docs/architecture.md) for the full module map,
+request flows, contracts, invariants, gotchas, and a "where to change what"
+table. The list below is a quick index.
+
 - `src/server/herdr.ts`: shell-free Herdr Core CLI adapter, live terminal types,
   and safe Pi session identity discovery.
 - `src/server/pi-sessions.ts`: Pi JSONL discovery, active-branch projection,
