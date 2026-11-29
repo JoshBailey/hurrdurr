@@ -1,7 +1,9 @@
 import { useMemo, useState } from 'react';
 
 import type { BootstrapData, ProjectInfo, SessionSummary } from '../shared/types';
+import { NotificationToggle } from './NotificationToggle';
 import { StatusBadge } from './StatusBadge';
+import type { NotificationControls } from './useNotifications';
 
 function repositoryName(session: SessionSummary, projects: ProjectInfo[]): string {
   if (session.repositoryName) return session.repositoryName;
@@ -69,6 +71,7 @@ function SessionCard({
 export function SessionHome({
   data,
   busy,
+  notifications,
   desktop = false,
   selectedSessionId,
   onNew,
@@ -77,6 +80,7 @@ export function SessionHome({
 }: {
   data: BootstrapData;
   busy: boolean;
+  notifications: NotificationControls;
   desktop?: boolean;
   selectedSessionId?: string;
   onNew: () => void;
@@ -107,6 +111,7 @@ export function SessionHome({
           <img className="brand-avatar" src="/icons/icon-192.png" alt="" />
           <h1>hurrdurr</h1>
         </div>
+        <NotificationToggle controls={notifications} />
       </header>
       <div className="home-controls">
         <div className="segmented" aria-label="Session type">

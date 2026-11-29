@@ -186,6 +186,25 @@ summary:focus-visible,
 .icon-button:hover {
   background: var(--surface-raised);
 }
+.notification-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  flex: 0 0 44px;
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--muted);
+}
+.notification-toggle:hover:not(:disabled) {
+  color: var(--text);
+}
+.notification-toggle.active {
+  border-color: color-mix(in srgb, var(--accent) 32%, var(--border));
+  background: var(--success-soft);
+  color: var(--accent);
+}
 .session-control-button {
   display: inline-flex;
   flex: none;

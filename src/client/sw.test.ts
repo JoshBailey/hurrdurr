@@ -27,6 +27,8 @@ interface ServiceWorkerHarness {
   fetch: ReturnType<typeof vi.fn>;
   skipWaiting: ReturnType<typeof vi.fn>;
   claim: ReturnType<typeof vi.fn>;
+  matchAll: ReturnType<typeof vi.fn>;
+  openWindow: ReturnType<typeof vi.fn>;
 }
 
 async function loadServiceWorker(
@@ -51,13 +53,15 @@ async function loadServiceWorker(
   });
   const skipWaiting = vi.fn();
   const claim = vi.fn().mockResolvedValue(undefined);
+  const matchAll = vi.fn().mockResolvedValue([]);
+  const openWindow = vi.fn().mockResolvedValue(undefined);
   const self = {
     location: { origin: ORIGIN },
     addEventListener: (type: string, handler: (event: unknown) => void) => {
       listeners[type] = handler;
     },
     skipWaiting,
-    clients: { claim },
+    clients: { claim, matchAll, openWindow },
   };
 
   vm.runInNewContext(source, {
@@ -71,7 +75,7 @@ async function loadServiceWorker(
     setTimeout,
     clearTimeout,
   });
-  return { listeners, cache, caches, fetch, skipWaiting, claim };
+  return { listeners, cache, caches, fetch, skipWaiting, claim, matchAll, openWindow };
 }
 
 function request(overrides: Partial<Record<'url' | 'method' | 'mode' | 'destination', string>>) {
@@ -90,6 +94,23 @@ function fetchEvent(req: ReturnType<typeof request>) {
 
 async function flush(): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+function notificationClick(sessionId?: string) {
+  return {
+    notification: { close: vi.fn(), data: sessionId ? { sessionId } : undefined },
+    waitUntil: vi.fn(),
+  };
+}
+
+interface WorkerClient {
+  url: string;
+  focus: ReturnType<typeof vi.fn>;
+  postMessage: ReturnType<typeof vi.fn>;
+}
+
+function workerClient(url: string): WorkerClient {
+  return { url, focus: vi.fn().mockResolvedValue(undefined), postMessage: vi.fn() };
 }
 
 describe('service worker cache rules', () => {
@@ -206,5 +227,60 @@ describe('service worker cache rules', () => {
     expect(worker.claim).toHaveBeenCalled();
     expect(worker.caches.delete).toHaveBeenCalledWith('hurrdurr-shell-v3');
     expect(worker.caches.delete).not.toHaveBeenCalledWith('hurrdurr-shell-v4');
+  });
+});
+
+describe('service worker notification clicks', () => {
+  it('focuses an open window and asks it to show the session', async () => {
+    const worker = await loadServiceWorker();
+    const client = workerClient(`${ORIGIN}/?session=live%3Aold`);
+    worker.matchAll.mockResolvedValue([client]);
+    const event = notificationClick('live:t99');
+
+    worker.listeners.notificationclick!(event);
+    await event.waitUntil.mock.calls[0]?.[0];
+
+    expect(event.notification.close).toHaveBeenCalled();
+    expect(client.focus).toHaveBeenCalled();
+    expect(client.postMessage).toHaveBeenCalledWith({
+      type: 'hurrdurr:open-session',
+      sessionId: 'live:t99',
+    });
+    expect(worker.openWindow).not.toHaveBeenCalled();
+  });
+
+  it('opens the deep link when no Hurrdurr window is running', async () => {
+    const worker = await loadServiceWorker();
+    const event = notificationClick('live:t99');
+
+    worker.listeners.notificationclick!(event);
+    await event.waitUntil.mock.calls[0]?.[0];
+
+    expect(worker.openWindow).toHaveBeenCalledWith(`${ORIGIN}/?session=live%3At99`);
+  });
+
+  it('ignores windows from another origin and opens the app shell instead', async () => {
+    const worker = await loadServiceWorker();
+    worker.matchAll.mockResolvedValue([workerClient('https://example.com/hurrdurr')]);
+    const event = notificationClick('live:t99');
+
+    worker.listeners.notificationclick!(event);
+    await event.waitUntil.mock.calls[0]?.[0];
+
+    expect(worker.openWindow).toHaveBeenCalledWith(`${ORIGIN}/?session=live%3At99`);
+  });
+
+  it('opens the plain shell when the notice carries no session', async () => {
+    const worker = await loadServiceWorker();
+    const client = workerClient(`${ORIGIN}/`);
+    worker.matchAll.mockResolvedValue([client]);
+    const event = notificationClick();
+
+    worker.listeners.notificationclick!(event);
+    await event.waitUntil.mock.calls[0]?.[0];
+
+    expect(client.focus).toHaveBeenCalled();
+    expect(client.postMessage).not.toHaveBeenCalled();
+    expect(worker.openWindow).not.toHaveBeenCalled();
   });
 });

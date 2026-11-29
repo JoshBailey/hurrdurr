@@ -9,9 +9,13 @@ import type {
 } from '../shared/types';
 import { api, isConnectionError, subscribe } from './api';
 import { NewSessionDialog } from './NewSessionDialog';
+import { OPEN_SESSION_EVENT } from './notifications';
 import { SessionHome } from './SessionHome';
 import { SessionView } from './SessionView';
 import { useMediaQuery } from './useMediaQuery';
+import { useSessionNotifications } from './useNotifications';
+
+const NO_LIVE_SESSIONS: readonly SessionSummary[] = [];
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : 'Something went wrong.';
@@ -26,6 +30,12 @@ function updateLocationSession(sessionId?: string, replace = false): void {
   if (sessionId) url.searchParams.set('session', sessionId);
   else url.searchParams.delete('session');
   window.history[replace ? 'replaceState' : 'pushState']({}, '', url);
+}
+
+function sessionHref(sessionId: string): string {
+  const url = new URL(window.location.href);
+  url.searchParams.set('session', sessionId);
+  return url.toString();
 }
 
 function findSession(data: BootstrapData, sessionId: string): SessionSummary | undefined {
@@ -50,6 +60,10 @@ export default function App() {
   const selectedRef = useRef<SessionSummary | undefined>(undefined);
   const draftsRef = useRef(new Map<string, string>());
   const reconnectTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const notifications = useSessionNotifications(
+    data?.liveSessions ?? NO_LIVE_SESSIONS,
+    selected?.id,
+  );
 
   // The event stream reconnects on its own, so a dropped stream only becomes a visible
   // "not connected" notice once it stays down; a brief reconnect must not flash a warning.
@@ -169,6 +183,39 @@ export default function App() {
     return () => window.removeEventListener('popstate', followHistory);
   }, [clearSelection, data, openSession]);
 
+  // A notification click asks the app to show that session. The service worker posts a
+  // message (it cannot touch the DOM), while the page-constructor fallback fires an
+  // event, so both paths land here.
+  useEffect(() => {
+    const open = (sessionId: string) => {
+      const session = data ? findSession(data, sessionId) : undefined;
+      if (!session) {
+        // The session may have ended since the notice appeared; a reload resolves the
+        // deep link against fresh state instead of leaving a stale selection.
+        window.location.assign(sessionHref(sessionId));
+        return;
+      }
+      void openSession(session);
+    };
+    const onOpenEvent = (event: Event) => {
+      const sessionId = (event as CustomEvent<{ sessionId?: string }>).detail?.sessionId;
+      if (sessionId) open(sessionId);
+    };
+    const onWorkerMessage = (event: MessageEvent) => {
+      const payload = event.data as { type?: unknown; sessionId?: unknown } | undefined;
+      if (payload?.type === OPEN_SESSION_EVENT && typeof payload.sessionId === 'string') {
+        open(payload.sessionId);
+      }
+    };
+    window.addEventListener(OPEN_SESSION_EVENT, onOpenEvent);
+    const serviceWorker = 'serviceWorker' in navigator ? navigator.serviceWorker : undefined;
+    serviceWorker?.addEventListener('message', onWorkerMessage);
+    return () => {
+      window.removeEventListener(OPEN_SESSION_EVENT, onOpenEvent);
+      serviceWorker?.removeEventListener('message', onWorkerMessage);
+    };
+  }, [data, openSession]);
+
   useEffect(
     () =>
       subscribe(
@@ -277,6 +324,7 @@ export default function App() {
           <SessionHome
             data={data}
             busy={busy}
+            notifications={notifications}
             desktop
             selectedSessionId={selected?.id}
             onNew={() => setNewOpen(true)}
@@ -298,6 +346,7 @@ export default function App() {
         <SessionHome
           data={data}
           busy={busy}
+          notifications={notifications}
           onNew={() => setNewOpen(true)}
           onOpen={openSession}
           onResume={resume}

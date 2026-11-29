@@ -34,7 +34,19 @@ function bootstrap(overrides: Partial<BootstrapData> = {}): BootstrapData {
 
 function renderHome(data: BootstrapData, onResume = vi.fn()): ReturnType<typeof vi.fn> {
   render(
-    <SessionHome data={data} busy={false} onNew={vi.fn()} onOpen={vi.fn()} onResume={onResume} />,
+    <SessionHome
+      data={data}
+      busy={false}
+      notifications={{
+        state: 'granted',
+        enabled: true,
+        enable: vi.fn().mockResolvedValue(undefined),
+        disable: vi.fn(),
+      }}
+      onNew={vi.fn()}
+      onOpen={vi.fn()}
+      onResume={onResume}
+    />,
   );
   return onResume;
 }

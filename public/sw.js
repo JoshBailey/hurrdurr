@@ -30,6 +30,32 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+self.addEventListener('notificationclick', (event) => {
+  const notification = event.notification;
+  notification.close();
+  const sessionId = notification.data?.sessionId;
+  const url = new URL('/', self.location.origin);
+  if (typeof sessionId === 'string' && sessionId) url.searchParams.set('session', sessionId);
+  event.waitUntil(
+    (async () => {
+      const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+      const client = windows.find(
+        (candidate) => new URL(candidate.url).origin === self.location.origin,
+      );
+      if (client) {
+        await client.focus();
+        // The page owns routing; asking it to open the session keeps drafts and the
+        // current scroll position instead of reloading the whole application.
+        if (typeof sessionId === 'string' && sessionId) {
+          client.postMessage({ type: 'hurrdurr:open-session', sessionId });
+        }
+        return;
+      }
+      await self.clients.openWindow(url.toString());
+    })(),
+  );
+});
+
 self.addEventListener('fetch', (event) => {
   const request = event.request;
   if (request.method !== 'GET') return;

@@ -27,6 +27,10 @@ rather than mirroring the whole terminal.
   managed worktree. Resuming an archived session recreates its worktree from
   the retained session branch.
 - Stop the current turn without closing Pi, or close a live terminal after confirmation.
+- Get a browser notification when a live session stops working while you are in a
+  different session or the app is in the background or unfocused: a finished turn,
+  an idle session, a pending approval, or an error. The notice opens that session,
+  and the bell in the session list enables or mutes it.
 - Review the conversation and session diff side by side on desktop, with a
   persistent session sidebar and per-session drafts while switching sessions.
 - Archive clean historical workspaces while retaining their branches, or
@@ -78,6 +82,13 @@ at 1440×900 and mobile screenshots at 390×844.
   during the turn; failed submissions remove their newly staged files.
 - The service worker caches only application-shell assets. `/api/` responses and
   transcripts are never added to Cache Storage.
+- Session notifications are raised by the page, not by a push service. They need
+  Hurrdurr open in a browser or installed PWA, so a mobile OS that suspends
+  background tabs will not deliver them, and only a session observed working
+  reports its settled status (a transition that happens between two status
+  polls is missed rather than misreported). Enabling them requires the browser
+  permission prompt from the bell button; iOS exposes that only to home-screen
+  installations. Nothing leaves the device.
 - Model output often links to host paths such as `/tmp` screenshots or files in
   the session worktree. `GET /api/files` serves those read-only, but only from
   `PROJECTS_ROOT`, `HURRDURR_STATE_DIR`, and `HURRDURR_FILE_ROOTS` (the system

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BootstrapData, SessionDetail, SessionSummary } from '../shared/types';
 import App from './App';
 import { ApiError } from './api';
+import { requestOpenSession } from './notifications';
 
 const mocks = vi.hoisted(() => ({
   bootstrap: vi.fn(),
@@ -106,6 +107,8 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe('App desktop workspace', () => {
@@ -286,5 +289,123 @@ describe('App session location', () => {
 
     await waitFor(() => expect(mocks.liveDetail).toHaveBeenCalledTimes(2));
     expect(await screen.findByRole('button', { name: 'Back to sessions' })).toBeTruthy();
+  });
+});
+
+describe('App session notifications', () => {
+  function stubNotification(permission: NotificationPermission) {
+    const sent: { title: string; options: NotificationOptions }[] = [];
+    class FakeNotification {
+      static permission = permission;
+      static requestPermission = vi.fn();
+      onclick: ((event: Event) => void) | null = null;
+      constructor(
+        public title: string,
+        public options: NotificationOptions = {},
+      ) {
+        sent.push({ title, options });
+      }
+      close = vi.fn();
+    }
+    vi.stubGlobal('Notification', FakeNotification);
+    return sent;
+  }
+
+  it('notifies when a session stops working while the user is elsewhere', async () => {
+    const sent = stubNotification('granted');
+    let sessionsChanged: (() => void) | undefined;
+    mocks.subscribe.mockImplementation((onSessions: () => void) => {
+      sessionsChanged = onSessions;
+      return vi.fn();
+    });
+    mocks.bootstrap
+      .mockResolvedValueOnce({
+        ...bootstrapData,
+        liveSessions: [{ ...liveSession, status: 'working' }],
+      })
+      .mockResolvedValue({
+        ...bootstrapData,
+        liveSessions: [{ ...liveSession, status: 'done' }],
+      });
+
+    render(<App />);
+    await screen.findByText('Refresh test');
+
+    await act(async () => {
+      sessionsChanged?.();
+    });
+
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]?.title).toBe('Refresh test');
+    expect(sent[0]?.options.body).toBe('Finished this turn. Open Hurrdurr to read the response.');
+    expect(sent[0]?.options.data).toEqual({ sessionId: 'live:t99' });
+  });
+
+  it('stays quiet for the session already on screen', async () => {
+    const sent = stubNotification('granted');
+    // jsdom reports an unfocused document; this case is about a focused, visible window.
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    let sessionsChanged: (() => void) | undefined;
+    mocks.subscribe.mockImplementation((onSessions: () => void) => {
+      sessionsChanged = onSessions;
+      return vi.fn();
+    });
+    mocks.bootstrap
+      .mockResolvedValueOnce({
+        ...bootstrapData,
+        liveSessions: [{ ...liveSession, status: 'working' }],
+      })
+      .mockResolvedValue({
+        ...bootstrapData,
+        liveSessions: [{ ...liveSession, status: 'blocked' }],
+      });
+    window.history.replaceState({}, '', '/?session=live%3At99');
+
+    render(<App />);
+    await screen.findByRole('button', { name: 'Back to sessions' });
+
+    await act(async () => {
+      sessionsChanged?.();
+    });
+
+    expect(await screen.findByRole('button', { name: 'Input needed' })).toBeTruthy();
+    expect(sent).toHaveLength(0);
+  });
+
+  it('opens the session a notification click asks for', async () => {
+    stubNotification('granted');
+    render(<App />);
+    await screen.findByText('Refresh test');
+
+    await act(async () => {
+      requestOpenSession('live:t99');
+    });
+
+    expect(await screen.findByRole('button', { name: 'Back to sessions' })).toBeTruthy();
+    expect(new URL(window.location.href).searchParams.get('session')).toBe('live:t99');
+  });
+});
+
+describe('App notification messages from the service worker', () => {
+  it('opens the session the worker asks for', async () => {
+    const worker = new EventTarget();
+    Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: worker });
+    try {
+      render(<App />);
+      await screen.findByText('Refresh test');
+
+      await act(async () => {
+        worker.dispatchEvent(
+          new MessageEvent('message', {
+            data: { type: 'hurrdurr:open-session', sessionId: 'live:t99' },
+          }),
+        );
+      });
+
+      expect(await screen.findByRole('button', { name: 'Back to sessions' })).toBeTruthy();
+      expect(new URL(window.location.href).searchParams.get('session')).toBe('live:t99');
+    } finally {
+      delete (navigator as unknown as { serviceWorker?: unknown }).serviceWorker;
+    }
   });
 });

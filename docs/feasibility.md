@@ -198,3 +198,24 @@ Real acceptance checks covered a `/tmp` screenshot, a repo-relative image, a
 `file:` link, a deleted file, and an unresolvable relative path; the browser
 loaded served images through `/api/files` while no `/api/` URL entered Cache
 Storage.
+
+## Session status notifications
+
+Herdr Core reports one `agent_status` per terminal and Hurrdurr already re-reads
+it every two seconds for the live revision, so a status transition is visible to
+the page without a second integration. Verified behavior behind the design:
+
+- The page, not the server, compares successive live snapshots. The backend has
+  no notification transport, keeping the tailnet-only service free of push
+  credentials and outbound registration.
+- Only `working` to `done`, `idle`, `blocked`, or `error` is reported. A status
+  that was never observed as `working` is not a completion, and `unknown` means
+  Hurrdurr could not read Core state rather than that the turn settled.
+- A turn that starts and ends between two polls produces no notice rather than
+  a late or false one: Core exposes the current status only, with no per-turn
+  event stream to replay.
+- Notices are displayed through the application service worker when it is
+  registered, with the `Notification` constructor as fallback. Clicking one
+  focuses an existing window and posts the session ID to the page, or opens the
+  `?session=` deep link when nothing is running. No `/api/` URL is involved, so
+  Cache Storage rules and the tailnet-only boundary are unchanged.
