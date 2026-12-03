@@ -276,7 +276,7 @@ Error envelope is always `{error:{code,message}}`. Every mutating live request c
 | `notifications.ts`       | Status transition detection and page-side notification delivery.              |
 | `useNotifications.ts`    | Permission, enable/disable, persistence, tracker wiring.                      |
 | `public/sw.js`           | Shell precache, navigation fallback, notification click routing.              |
-| `styles.css`             | Design tokens, responsive layout, 1200px desktop breakpoint.                  |
+| `styles.css`             | Rosé Pine Dawn/Moon tokens, responsive layout, 1200px breakpoint.             |
 
 ### Client state and update flow
 
@@ -393,6 +393,11 @@ dist/client/                          # Vite build output served in production
   `styles.css`. Change both.
 - Notifications are page-side only (no Web Push): a suspended mobile PWA gets nothing, and
   only `working → done|idle|blocked|error` transitions notify.
+- Colours are tokens only: component rules never hard-code a hex. Light is Rosé Pine Dawn and
+  dark is Rosé Pine Moon, selected by `prefers-color-scheme`. The dark block swaps the `--rp-*`
+  palette plus the directional tokens (`--shade`, `--scrim`, `--shadow`, `--*-ink`, glows);
+  adding a rule that mixes a palette colour toward `--rp-text` for shading will invert in dark
+  mode, so shade with `--shade` and ink fills with a `--*-ink` token.
 
 ## Where to change what
 
@@ -416,6 +421,7 @@ dist/client/                          # Vite build output served in production
 | Task or subagent panels               | `client/TaskPanel.tsx`, `client/SubagentPanel.tsx`                                         |
 | Notifications                         | `client/notifications.ts`, `useNotifications.ts`, `public/sw.js`                           |
 | Layout/breakpoints                    | `client/styles.css` + `App.tsx` media query                                                |
+| Colours or dark mode                  | `client/styles.css` token blocks, `index.html` `theme-color`, `manifest.webmanifest`       |
 | Env var or config                     | `server/config.ts`, `scripts/install-service.ts`, systemd template, `.env.example`, README |
 | Service worker cache                  | `public/sw.js` (+ bump `CACHE`, update `client/sw.test.ts`)                                |
 | PWA icons                             | `scripts/generate-icons.ts` → `public/icons/*` and `sw.js` `CORE`                          |

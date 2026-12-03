@@ -12,7 +12,9 @@
   background: var(--bg);
   font-synthesis: none;
 
-  /* Rosé Pine Dawn, from https://rosepinetheme.com/en/palette/. */
+  /* Rosé Pine Dawn, from https://rosepinetheme.com/en/palette/. The dark
+     scheme swaps only this palette and the few tokens below whose direction
+     depends on how bright the surfaces are. */
   --rp-base: #faf4ed;
   --rp-surface: #fffaf3;
   --rp-overlay: #f2e9e1;
@@ -39,11 +41,12 @@
   --faint: var(--rp-muted);
   --text: var(--rp-text);
   --accent: var(--rp-pine);
-  --accent-hover: color-mix(in srgb, var(--rp-pine) 88%, var(--rp-text));
+  --link: var(--rp-pine);
+  --accent-hover: color-mix(in srgb, var(--accent) 88%, var(--rp-text));
   --accent-soft: var(--rp-overlay);
   --accent-ink: var(--rp-surface);
-  --success: var(--rp-pine);
-  --success-fill: var(--rp-pine);
+  --success: var(--accent);
+  --success-fill: var(--accent);
   --success-fill-hover: var(--accent-hover);
   --success-soft: color-mix(in srgb, var(--rp-pine) 10%, var(--rp-surface));
   --danger: var(--rp-love);
@@ -54,6 +57,7 @@
   --warning-fill: color-mix(in srgb, var(--rp-gold) 82%, var(--rp-surface));
   --warning-fill-hover: color-mix(in srgb, var(--rp-gold) 90%, var(--rp-surface));
   --warning-soft: color-mix(in srgb, var(--rp-gold) 13%, var(--rp-surface));
+  --warning-ink: var(--rp-text);
   --info: color-mix(in srgb, var(--rp-foam) 65%, var(--rp-text));
   --info-fill: color-mix(in srgb, var(--rp-foam) 65%, var(--rp-text));
   --info-fill-hover: color-mix(in srgb, var(--rp-foam) 55%, var(--rp-text));
@@ -63,7 +67,64 @@
   --filled-ink: var(--rp-surface);
   --iris-soft: color-mix(in srgb, var(--rp-iris) 11%, var(--rp-surface));
   --code-bg: var(--rp-surface);
-  --shadow: color-mix(in srgb, var(--rp-text) 12%, transparent);
+
+  /* Directional tokens. Fills are tinted toward the text colour so their ink
+     keeps contrast, while rims and shadows are tinted toward `--shade`, which
+     follows the text colour on light surfaces and the base on dark ones. */
+  --shade: var(--rp-text);
+  --shadow: color-mix(in srgb, var(--shade) 12%, transparent);
+  --scrim: color-mix(in srgb, var(--shade) 35%, transparent);
+  --glow-rose: color-mix(in srgb, var(--rp-rose) 12%, transparent);
+  --glow-foam: color-mix(in srgb, var(--rp-foam) 9%, transparent);
+}
+
+/* Rosé Pine Moon, from https://rosepinetheme.com/en/palette/. Chosen by the
+   operating system's colour scheme so the app follows the device setting with
+   no JavaScript, no flash of the wrong palette, and no stored preference. */
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+
+    --rp-base: #232136;
+    --rp-surface: #2a273f;
+    --rp-overlay: #393552;
+    --rp-muted: #6e6a86;
+    --rp-subtle: #908caa;
+    --rp-text: #e0def4;
+    --rp-love: #eb6f92;
+    --rp-gold: #f6c177;
+    --rp-rose: #ea9a97;
+    --rp-pine: #3e8fb0;
+    --rp-foam: #9ccfd8;
+    --rp-iris: #c4a7e7;
+    --rp-highlight-low: #2a283e;
+    --rp-highlight-med: #44415a;
+    --rp-highlight-high: #56526e;
+
+    /* Moon's pine sits closer to its surfaces than Dawn's, so the accent is
+       lifted toward foam to hold 4.5:1 both as text and as a fill under ink. */
+    --accent: color-mix(in srgb, var(--rp-pine) 80%, var(--rp-foam));
+
+    /* Links also land on the raised user bubble, where the accent alone falls
+       to 3.8:1; the extra foam keeps them above 4.5:1 on every surface. */
+    --link: color-mix(in srgb, var(--rp-pine) 55%, var(--rp-foam));
+
+    /* Solid fills are bright here, so they carry base-coloured ink. */
+    --accent-ink: var(--rp-base);
+    --filled-ink: var(--rp-base);
+    --warning-ink: var(--rp-base);
+
+    /* Shading and shadows fall toward the base colour: a text-tinted rim would
+       highlight instead of recede, and Moon's own base is too close to the
+       background to cast a visible shadow, so shadows go to black. */
+    --shade: var(--rp-base);
+    --shadow: color-mix(in srgb, #000 55%, transparent);
+    --scrim: color-mix(in srgb, var(--rp-base) 68%, transparent);
+
+    /* Light colours bloom on a dark background, so the body glows recede. */
+    --glow-rose: color-mix(in srgb, var(--rp-rose) 9%, transparent);
+    --glow-foam: color-mix(in srgb, var(--rp-foam) 7%, transparent);
+  }
 }
 
 * {
@@ -77,17 +138,8 @@ body,
 }
 body {
   background:
-    radial-gradient(
-      circle at 0 0,
-      color-mix(in srgb, var(--rp-rose) 12%, transparent),
-      transparent 30rem
-    ),
-    radial-gradient(
-      circle at 100% 15%,
-      color-mix(in srgb, var(--rp-foam) 9%, transparent),
-      transparent 34rem
-    ),
-    var(--bg);
+    radial-gradient(circle at 0 0, var(--glow-rose), transparent 30rem),
+    radial-gradient(circle at 100% 15%, var(--glow-foam), transparent 34rem), var(--bg);
   background-attachment: fixed;
 }
 ::selection {
@@ -154,7 +206,7 @@ summary:focus-visible,
 }
 .primary-button {
   background: var(--accent);
-  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-pine) 65%, var(--rp-text));
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-pine) 65%, var(--shade));
   color: var(--accent-ink);
 }
 .primary-button:hover:not(:disabled) {
@@ -237,7 +289,7 @@ summary:focus-visible,
 }
 .close-session-button {
   background: var(--danger-fill);
-  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-love) 55%, var(--rp-text));
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-love) 55%, var(--shade));
   color: var(--filled-ink);
 }
 .close-session-button:hover:not(:disabled) {
@@ -459,7 +511,7 @@ summary:focus-visible,
   border: 1px solid transparent;
   border-radius: 999px;
   background: var(--neutral-fill);
-  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-subtle) 55%, var(--rp-text));
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-subtle) 55%, var(--shade));
   color: var(--filled-ink);
   font-size: 11px;
   font-weight: 800;
@@ -481,12 +533,12 @@ summary:focus-visible,
 .status-badge.idle,
 .status-badge.done {
   background: var(--success-fill);
-  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-pine) 65%, var(--rp-text));
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-pine) 65%, var(--shade));
   color: var(--filled-ink);
 }
 .status-badge.working {
   background: var(--info-fill);
-  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-foam) 45%, var(--rp-text));
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-foam) 45%, var(--shade));
   color: var(--filled-ink);
 }
 .status-badge.working .status-dot {
@@ -494,12 +546,12 @@ summary:focus-visible,
 }
 .status-badge.blocked {
   background: var(--warning-fill);
-  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-gold) 60%, var(--rp-text));
-  color: var(--rp-text);
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-gold) 60%, var(--shade));
+  color: var(--warning-ink);
 }
 .status-badge.error {
   background: var(--danger-fill);
-  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-love) 55%, var(--rp-text));
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-love) 55%, var(--shade));
   color: var(--filled-ink);
 }
 .session-card:has(.status-badge.working) {
@@ -618,7 +670,7 @@ summary:focus-visible,
   padding: 3px 7px;
   border-radius: 6px;
   background: var(--info-fill);
-  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-foam) 45%, var(--rp-text));
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-foam) 45%, var(--shade));
   color: var(--filled-ink);
   white-space: nowrap;
 }
@@ -646,17 +698,17 @@ summary:focus-visible,
 }
 .context-stat.context-warning {
   background: var(--warning-fill);
-  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-gold) 60%, var(--rp-text));
-  color: var(--rp-text);
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-gold) 60%, var(--shade));
+  color: var(--warning-ink);
 }
 .context-stat.context-critical {
   background: var(--danger-fill);
-  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-love) 55%, var(--rp-text));
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-love) 55%, var(--shade));
   color: var(--filled-ink);
 }
 .context-stat.context-unknown {
   background: var(--neutral-fill);
-  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-subtle) 55%, var(--rp-text));
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-subtle) 55%, var(--shade));
   color: var(--filled-ink);
 }
 .session-view-switch {
@@ -779,7 +831,7 @@ summary:focus-visible,
   padding: 10px 13px;
 }
 .message.user .markdown a {
-  color: var(--accent);
+  color: var(--link);
 }
 .message.user .markdown-image-button {
   display: block;
@@ -861,7 +913,7 @@ summary:focus-visible,
   color: var(--filled-ink);
   font-size: 12px;
   line-height: 1.3;
-  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-iris) 55%, var(--rp-text));
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-iris) 55%, var(--shade));
 }
 .skill-label {
   color: var(--filled-ink);
@@ -938,7 +990,7 @@ summary:focus-visible,
   color: var(--muted);
 }
 .markdown a {
-  color: var(--rp-pine);
+  color: var(--link);
   text-decoration-thickness: 1px;
   text-underline-offset: 3px;
 }
@@ -1002,14 +1054,14 @@ summary:focus-visible,
 }
 .hljs-comment,
 .hljs-quote {
-  color: var(--rp-muted);
+  color: var(--muted);
   font-style: italic;
 }
 .hljs-keyword,
 .hljs-doctag,
 .hljs-template-tag,
 .hljs-meta {
-  color: var(--rp-pine);
+  color: var(--accent);
 }
 .hljs-selector-tag,
 .hljs-name,
@@ -1732,7 +1784,7 @@ button.subagent-panel-row[aria-expanded='true'] {
   padding: 3px 8px;
   border-radius: 999px;
   background: var(--iris-fill);
-  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-iris) 55%, var(--rp-text));
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-iris) 55%, var(--shade));
   color: var(--filled-ink);
   font-size: 10px;
   font-weight: 750;
@@ -1740,12 +1792,12 @@ button.subagent-panel-row[aria-expanded='true'] {
 .task-state.creating,
 .task-state.in_progress {
   background: var(--info-fill);
-  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-foam) 45%, var(--rp-text));
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-foam) 45%, var(--shade));
   color: var(--filled-ink);
 }
 .task-state.completed {
   background: var(--success-fill);
-  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-pine) 65%, var(--rp-text));
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-pine) 65%, var(--shade));
   color: var(--filled-ink);
 }
 .task-state.completed::before {
@@ -1754,7 +1806,7 @@ button.subagent-panel-row[aria-expanded='true'] {
 }
 .task-state.deleted {
   background: var(--danger-fill);
-  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-love) 55%, var(--rp-text));
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-love) 55%, var(--shade));
   color: var(--filled-ink);
 }
 .task-description {
@@ -1909,7 +1961,7 @@ button.subagent-panel-row[aria-expanded='true'] {
   color: var(--warning);
 }
 .json-value.json-boolean {
-  color: var(--rp-pine);
+  color: var(--accent);
 }
 .json-value.json-null {
   color: var(--muted);
@@ -2515,7 +2567,7 @@ button.subagent-panel-row[aria-expanded='true'] {
   border: 1px solid transparent;
   border-radius: 17px;
   background: var(--accent);
-  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-pine) 65%, var(--rp-text));
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-pine) 65%, var(--shade));
   color: var(--accent-ink);
   font-size: 13px;
   font-weight: 800;
@@ -2538,7 +2590,7 @@ button.subagent-panel-row[aria-expanded='true'] {
 }
 .send-button.working {
   background: var(--danger-fill);
-  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-love) 55%, var(--rp-text));
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-love) 55%, var(--shade));
   color: var(--filled-ink);
 }
 .send-button.working:hover:not(:disabled) {
@@ -2546,15 +2598,15 @@ button.subagent-panel-row[aria-expanded='true'] {
 }
 .send-button.blocked {
   background: var(--warning-fill);
-  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-gold) 60%, var(--rp-text));
-  color: var(--rp-text);
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-gold) 60%, var(--shade));
+  color: var(--warning-ink);
 }
 .send-button.blocked:hover:not(:disabled) {
   background: var(--warning-fill-hover);
 }
 .send-button.error {
   background: var(--accent);
-  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-pine) 65%, var(--rp-text));
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-pine) 65%, var(--shade));
   color: var(--accent-ink);
 }
 .send-button.error:hover:not(:disabled) {
@@ -2562,7 +2614,7 @@ button.subagent-panel-row[aria-expanded='true'] {
 }
 .send-button.unknown {
   background: var(--neutral-fill);
-  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-subtle) 55%, var(--rp-text));
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-subtle) 55%, var(--shade));
   color: var(--filled-ink);
 }
 .submit-status-icon {
@@ -2578,7 +2630,7 @@ button.subagent-panel-row[aria-expanded='true'] {
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  background: color-mix(in srgb, var(--rp-text) 35%, transparent);
+  background: var(--scrim);
   backdrop-filter: blur(4px);
 }
 .dialog {
@@ -2654,7 +2706,7 @@ button.subagent-panel-row[aria-expanded='true'] {
 }
 .danger-confirm-button {
   background: var(--danger-fill);
-  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-love) 55%, var(--rp-text));
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-love) 55%, var(--shade));
   color: var(--filled-ink);
 }
 .danger-confirm-button:hover:not(:disabled) {
@@ -2703,7 +2755,7 @@ button.subagent-panel-row[aria-expanded='true'] {
   border-radius: 12px;
   background: var(--danger-fill);
   box-shadow:
-    0 2px 0 color-mix(in srgb, var(--rp-love) 55%, var(--rp-text)),
+    0 2px 0 color-mix(in srgb, var(--rp-love) 55%, var(--shade)),
     0 10px 40px var(--shadow);
   color: var(--filled-ink);
   font-size: 12px;
@@ -2731,7 +2783,7 @@ button.subagent-panel-row[aria-expanded='true'] {
   padding: 7px 12px;
   border-radius: 999px;
   background: var(--info-fill);
-  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-foam) 45%, var(--rp-text));
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-foam) 45%, var(--shade));
   color: var(--filled-ink);
   font-size: 11px;
   font-weight: 700;
@@ -2752,9 +2804,9 @@ button.subagent-panel-row[aria-expanded='true'] {
   border-radius: 12px;
   background: var(--warning-fill);
   box-shadow:
-    0 2px 0 color-mix(in srgb, var(--rp-gold) 55%, var(--rp-text)),
+    0 2px 0 color-mix(in srgb, var(--rp-gold) 55%, var(--shade)),
     0 10px 40px var(--shadow);
-  color: var(--filled-ink);
+  color: var(--warning-ink);
   font-size: 12px;
 }
 .connection-banner span {
@@ -2821,20 +2873,20 @@ button.subagent-panel-row[aria-expanded='true'] {
   box-shadow: 0 2px 0 var(--border-strong);
 }
 .copy-button.is-copied {
-  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-pine) 65%, var(--rp-text));
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-pine) 65%, var(--shade));
 }
 .attachment-remove:hover:not(:disabled) {
-  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-love) 55%, var(--rp-text));
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-love) 55%, var(--shade));
 }
 .key-grid button {
-  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-gold) 55%, var(--rp-text));
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-gold) 55%, var(--shade));
 }
 .message-attachment {
   box-shadow: 0 2px 0 var(--border-strong);
 }
 .error-toast button {
   background: color-mix(in srgb, var(--rp-surface) 10%, transparent);
-  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-love) 55%, var(--rp-text));
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-love) 55%, var(--shade));
 }
 .secondary-button:active:not(:disabled),
 .icon-button:active:not(:disabled),
