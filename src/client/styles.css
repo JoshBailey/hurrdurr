@@ -1115,6 +1115,16 @@ summary:focus-visible,
   padding-top: 0;
   padding-bottom: 0;
 }
+/* A card with a disclosure toggle lets the toggle own the header spacing: its 13px top
+   padding is then the only gap between the card border and the title, so opening the card
+   does not add the 9px of card padding on top of it. */
+.tool-call:has(.tool-card-toggle) {
+  padding-top: 0;
+}
+/* A collapsed card is only its header, so it needs no gap below the title. */
+.tool-call.is-collapsed .tool-card-toggle {
+  padding-bottom: 0;
+}
 .tool-heading {
   display: flex;
   align-items: flex-start;
@@ -1129,11 +1139,16 @@ summary:focus-visible,
 }
 .tool-card-toggle {
   display: flex;
-  align-items: center;
+  /* Top-aligned, not centred: an expanded card shows the whole multi-line target in the
+     title, and centring would drag the first line and the disclosure into the middle of
+     the taller header. 13px of top padding puts the first line exactly where the centred
+     single-line row used to sit (6px padding + half of the 32px slack inside the 44px
+     target), so expanding and collapsing never shifts the title or the toggle. */
+  align-items: flex-start;
   gap: 8px;
   width: 100%;
   min-height: 44px;
-  padding: 6px 0;
+  padding: 13px 0 6px;
   border: 0;
   background: transparent;
   color: inherit;
@@ -1145,6 +1160,8 @@ summary:focus-visible,
 .tool-card-toggle .tool-status {
   margin-left: 0;
   padding-top: 0;
+  /* Centre the 24px status box on the 18px first title line instead of on the header. */
+  margin-top: -3px;
 }
 .tool-disclosure {
   flex: none;
@@ -1152,6 +1169,8 @@ summary:focus-visible,
   padding-top: 0;
   color: var(--accent);
   font-size: 10px;
+  /* Match the title line box so the disclosure sits on the first title line. */
+  line-height: 18px;
   font-weight: 700;
 }
 .subagent-action .tool-title {
@@ -1164,6 +1183,8 @@ summary:focus-visible,
   overflow: hidden;
   color: var(--text);
   font-size: 11px;
+  /* Match the title line box so the outcome stays on the first title line. */
+  line-height: 18px;
   font-weight: 650;
   text-overflow: ellipsis;
   white-space: nowrap;
