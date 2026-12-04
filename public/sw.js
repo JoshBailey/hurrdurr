@@ -1,6 +1,6 @@
 /// <reference lib="webworker" />
 
-const CACHE = 'hurrdurr-shell-v5';
+const CACHE = 'hurrdurr-shell-v6';
 const CORE = [
   '/',
   '/index.html',

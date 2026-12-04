@@ -276,7 +276,7 @@ Error envelope is always `{error:{code,message}}`. Every mutating live request c
 | `notifications.ts`       | Status transition detection and page-side notification delivery.              |
 | `useNotifications.ts`    | Permission, enable/disable, persistence, tracker wiring.                      |
 | `public/sw.js`           | Shell precache, navigation fallback, notification click routing.              |
-| `styles.css`             | Rosé Pine Dawn/Moon tokens, responsive layout, 1200px breakpoint.             |
+| `styles.css`             | Rosé Pine Dawn/Rosé Pine tokens, responsive layout, 1200px breakpoint.        |
 
 ### Client state and update flow
 
@@ -394,7 +394,7 @@ dist/client/                          # Vite build output served in production
 - Notifications are page-side only (no Web Push): a suspended mobile PWA gets nothing, and
   only `working → done|idle|blocked|error` transitions notify.
 - Colours are tokens only: component rules never hard-code a hex. Light is Rosé Pine Dawn and
-  dark is Rosé Pine Moon, selected by `prefers-color-scheme`. The dark block swaps the `--rp-*`
+  dark is Rosé Pine, selected by `prefers-color-scheme`. The dark block swaps the `--rp-*`
   palette plus the directional tokens (`--shade`, `--scrim`, `--shadow`, `--*-ink`, glows);
   adding a rule that mixes a palette colour toward `--rp-text` for shading will invert in dark
   mode, so shade with `--shade` and ink fills with a `--*-ink` token.

@@ -78,36 +78,37 @@
   --glow-foam: color-mix(in srgb, var(--rp-foam) 9%, transparent);
 }
 
-/* Rosé Pine Moon, from https://rosepinetheme.com/en/palette/. Chosen by the
+/* Rosé Pine, from https://rosepinetheme.com/en/palette/. Chosen by the
    operating system's colour scheme so the app follows the device setting with
    no JavaScript, no flash of the wrong palette, and no stored preference. */
 @media (prefers-color-scheme: dark) {
   :root {
     color-scheme: dark;
 
-    --rp-base: #232136;
-    --rp-surface: #2a273f;
-    --rp-overlay: #393552;
+    --rp-base: #191724;
+    --rp-surface: #1f1d2e;
+    --rp-overlay: #26233a;
     --rp-muted: #6e6a86;
     --rp-subtle: #908caa;
     --rp-text: #e0def4;
     --rp-love: #eb6f92;
     --rp-gold: #f6c177;
-    --rp-rose: #ea9a97;
-    --rp-pine: #3e8fb0;
+    --rp-rose: #ebbcba;
+    --rp-pine: #31748f;
     --rp-foam: #9ccfd8;
     --rp-iris: #c4a7e7;
-    --rp-highlight-low: #2a283e;
-    --rp-highlight-med: #44415a;
-    --rp-highlight-high: #56526e;
+    --rp-highlight-low: #21202e;
+    --rp-highlight-med: #403d52;
+    --rp-highlight-high: #524f67;
 
-    /* Moon's pine sits closer to its surfaces than Dawn's, so the accent is
-       lifted toward foam to hold 4.5:1 both as text and as a fill under ink. */
-    --accent: color-mix(in srgb, var(--rp-pine) 80%, var(--rp-foam));
+    /* This pine is the darkest of the three palettes, so the accent needs the
+       biggest lift toward foam to hold 4.5:1 as text, as a fill under ink, and
+       on the diff tints derived from it. At 60/40 the accent is #5c98ac. */
+    --accent: color-mix(in srgb, var(--rp-pine) 60%, var(--rp-foam));
 
-    /* Links also land on the raised user bubble, where the accent alone falls
-       to 3.8:1; the extra foam keeps them above 4.5:1 on every surface. */
-    --link: color-mix(in srgb, var(--rp-pine) 55%, var(--rp-foam));
+    /* Links land on the raised user bubble too; the extra foam buys headroom
+       (5.35:1 there) without shifting the accent buttons themselves. */
+    --link: color-mix(in srgb, var(--rp-pine) 50%, var(--rp-foam));
 
     /* Solid fills are bright here, so they carry base-coloured ink. */
     --accent-ink: var(--rp-base);
@@ -115,8 +116,8 @@
     --warning-ink: var(--rp-base);
 
     /* Shading and shadows fall toward the base colour: a text-tinted rim would
-       highlight instead of recede, and Moon's own base is too close to the
-       background to cast a visible shadow, so shadows go to black. */
+       highlight instead of recede, and the base is too close to the background
+       to cast a visible shadow, so shadows go to black. */
     --shade: var(--rp-base);
     --shadow: color-mix(in srgb, #000 55%, transparent);
     --scrim: color-mix(in srgb, var(--rp-base) 68%, transparent);
