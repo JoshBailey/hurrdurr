@@ -215,6 +215,12 @@ export const api = {
         body: JSON.stringify({ endpoint }),
       }),
     test: () => request<PushTestResult>('/api/push/test', post({})),
+    /** Device-side milestone for troubleshooting; failures are never user-facing. */
+    event: (kind: string, detail?: string) =>
+      request<{ ok: boolean }>(
+        '/api/push/events',
+        post({ ...(detail ? { kind, detail } : { kind }), at: new Date().toISOString() }),
+      ),
   },
 };
 

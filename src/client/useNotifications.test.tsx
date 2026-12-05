@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   subscribe: vi.fn(),
   unsubscribe: vi.fn(),
   test: vi.fn(),
+  event: vi.fn(),
 }));
 
 vi.mock('./notifications', async (importOriginal) => {
@@ -31,6 +32,7 @@ vi.mock('./api', () => ({
       subscribe: mocks.subscribe,
       unsubscribe: mocks.unsubscribe,
       test: mocks.test,
+      event: mocks.event,
     },
   },
 }));
@@ -72,6 +74,7 @@ beforeEach(() => {
   mocks.subscribe.mockReset().mockResolvedValue({ id: 'subscription-1' });
   mocks.unsubscribe.mockReset().mockResolvedValue({ removed: true });
   mocks.test.mockReset().mockResolvedValue({ delivered: 1, pruned: 0, failed: 0 });
+  mocks.event.mockReset().mockResolvedValue({ ok: true });
   requestPermission.mockReset();
 });
 
@@ -214,6 +217,8 @@ describe('notices forwarded by a focused window', () => {
 
     await waitFor(() => expect(mocks.deliver).toHaveBeenCalledTimes(1));
     expect(mocks.deliver).toHaveBeenCalledWith(expect.objectContaining({ sessionId: 'live:t1' }));
+    // Diagnosing a silent phone needs to know whether the page could display it.
+    await waitFor(() => expect(mocks.event).toHaveBeenCalledWith('focused-shown'));
   });
 
   it('stays quiet for the session on screen', async () => {
@@ -224,6 +229,7 @@ describe('notices forwarded by a focused window', () => {
     await forward(worker, { type: 'hurrdurr:push', notice: notice('live:t1') });
 
     expect(mocks.deliver).not.toHaveBeenCalled();
+    await waitFor(() => expect(mocks.event).toHaveBeenCalledWith('skipped'));
   });
 
   it('ignores notices while the user has muted them', async () => {

@@ -23,6 +23,7 @@ import { FILE_CONTENT_SECURITY_POLICY, LocalFileService } from './local-files';
 import { PiModelCatalog } from './pi-models';
 import { PiSessionStore } from './pi-sessions';
 import { PromptAttachmentStore } from './prompt-attachments';
+import { PUSH_EVENT_KINDS, PushEventLog } from './push-events';
 import { PushService, type PushSender } from './push-service';
 import { SessionService } from './session-service';
 import { SessionWorkspaceStore } from './session-workspaces';
@@ -108,6 +109,11 @@ const pushSubscriptionSchema = z.object({
   keys: z.object({ p256dh: z.string().min(16).max(200), auth: z.string().min(8).max(100) }),
 });
 const pushRemoveSchema = z.object({ endpoint: pushEndpointSchema });
+const pushEventSchema = z.object({
+  kind: z.enum(PUSH_EVENT_KINDS),
+  detail: z.string().max(300).optional(),
+  at: z.string().max(40).optional(),
+});
 const expectedPathQuerySchema = z.object({ expectedPath: z.string().max(4096).optional() });
 const historyQuerySchema = z.object({ path: z.string().min(1).max(4096) });
 const absolutePathString = (label: string) =>
@@ -179,6 +185,7 @@ export async function buildApp(config: AppConfig, dependencies: AppDependencies 
     ...(dependencies.sendPush ? { send: dependencies.sendPush } : {}),
     warning: (message) => app.log.warn(message),
   });
+  const pushEvents = new PushEventLog();
   // Lives on the server because a suspended phone observes nothing; see status-monitor.
   const monitor = new StatusMonitor(
     () => service.liveRevision(),
@@ -224,7 +231,17 @@ export async function buildApp(config: AppConfig, dependencies: AppDependencies 
         'Enable notifications on a device before sending a test notification.',
       );
     }
-    return push.send(testNotice());
+    const result = await push.send(testNotice());
+    app.log.info({ result }, 'Test push sent');
+    return result;
+  });
+  // Devices report what actually happened after a push: the push service's 2xx only
+  // proves it accepted the message, not that a phone woke up and displayed it.
+  app.get('/api/push/events', async () => ({ events: pushEvents.recent() }));
+  app.post('/api/push/events', async (request) => {
+    const event = pushEvents.record(pushEventSchema.parse(request.body));
+    app.log.info({ pushEvent: event }, 'Push event reported by a device');
+    return { ok: true };
   });
   app.get('/api/files', async (request, reply) => {
     const { path, cwd } = fileQuerySchema.parse(request.query);

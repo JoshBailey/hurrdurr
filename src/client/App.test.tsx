@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   historyDetail: vi.fn(),
   workingTreeDiff: vi.fn(),
   subscribe: vi.fn(),
+  pushEvent: vi.fn(),
 }));
 
 vi.mock('./api', async (importOriginal) => {
@@ -29,6 +30,7 @@ vi.mock('./api', async (importOriginal) => {
       sessionDiff: mocks.workingTreeDiff,
       archiveWorkspace: vi.fn(),
       deleteWorkspace: vi.fn(),
+      push: { event: mocks.pushEvent },
     },
     subscribe: mocks.subscribe,
   };
@@ -85,6 +87,7 @@ function setDesktop(desktop: boolean): void {
 }
 
 beforeEach(() => {
+  mocks.pushEvent.mockReset().mockResolvedValue({ ok: true });
   window.history.replaceState({}, '', '/');
   setDesktop(false);
   mocks.bootstrap.mockResolvedValue(bootstrapData);

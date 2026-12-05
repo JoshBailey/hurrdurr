@@ -46,7 +46,7 @@ async function loadServiceWorker(
   const caches = {
     open: vi.fn().mockResolvedValue(cache),
     match: vi.fn().mockResolvedValue(options.cached),
-    keys: vi.fn().mockResolvedValue(['hurrdurr-shell-v7', 'hurrdurr-shell-v6']),
+    keys: vi.fn().mockResolvedValue(['hurrdurr-shell-v8', 'hurrdurr-shell-v7']),
     delete: vi.fn().mockResolvedValue(true),
   };
   const fetch = vi.fn(async () => {
@@ -262,8 +262,8 @@ describe('service worker cache rules', () => {
     await event.waitUntil.mock.calls[0]?.[0];
 
     expect(worker.claim).toHaveBeenCalled();
-    expect(worker.caches.delete).toHaveBeenCalledWith('hurrdurr-shell-v6');
-    expect(worker.caches.delete).not.toHaveBeenCalledWith('hurrdurr-shell-v7');
+    expect(worker.caches.delete).toHaveBeenCalledWith('hurrdurr-shell-v7');
+    expect(worker.caches.delete).not.toHaveBeenCalledWith('hurrdurr-shell-v8');
   });
 });
 
@@ -286,6 +286,19 @@ describe('service worker push delivery', () => {
         requireInteraction: true,
       }),
     );
+  });
+
+  it('reports the milestones it reached so a device can be diagnosed', async () => {
+    const worker = await loadServiceWorker();
+    const event = pushEvent(sessionPush('live:t99'));
+
+    worker.listeners.push!(event);
+    await event.waitUntil.mock.calls[0]?.[0];
+
+    const reports = worker.fetch.mock.calls.map(
+      ([url, init]) => JSON.parse((init as RequestInit).body as string).kind,
+    );
+    expect(reports).toEqual(['received', 'shown']);
   });
 
   it('hands a focused window the notice instead of alerting over it', async () => {

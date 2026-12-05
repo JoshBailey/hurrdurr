@@ -1,6 +1,6 @@
 /// <reference lib="webworker" />
 
-const CACHE = 'hurrdurr-shell-v7';
+const CACHE = 'hurrdurr-shell-v8';
 const CORE = [
   '/',
   '/index.html',
@@ -68,6 +68,23 @@ function notificationOptions(notice) {
 }
 
 /**
+ * Reports a push milestone so the backend can tell "the push service accepted it" from
+ * "a phone woke up and displayed it". Never awaited without `waitUntil` and never allowed
+ * to reject: diagnostics must not be able to break delivery.
+ */
+function reportPush(kind, detail) {
+  return fetch('/api/push/events', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      kind,
+      ...(detail ? { detail: String(detail).slice(0, 300) } : {}),
+      at: new Date().toISOString(),
+    }),
+  }).catch(() => undefined);
+}
+
+/**
  * Shows a notice, or hands it to the focused window when there is one.
  *
  * The page owns one decision the worker cannot make: whether the user is already reading
@@ -76,21 +93,33 @@ function notificationOptions(notice) {
  * backgrounded or closed app alert at all.
  */
 async function presentPush(notice) {
+  await reportPush('received');
   const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
   const focused = windows.find(
     (client) => client.focused && new URL(client.url).origin === self.location.origin,
   );
   if (focused) {
     focused.postMessage({ type: 'hurrdurr:push', notice });
+    await reportPush('forwarded');
     return;
   }
-  await self.registration.showNotification(notice.title, notificationOptions(notice));
+  try {
+    await self.registration.showNotification(notice.title, notificationOptions(notice));
+    await reportPush('shown');
+  } catch (error) {
+    await reportPush('error', error && error.message ? error.message : error);
+    throw error;
+  }
 }
 
 self.addEventListener('push', (event) => {
   const notice = readNotice(event.data ? event.data.text() : undefined);
-  // A push with no readable payload is a subscription probe rather than an alert.
-  if (!notice) return;
+  if (!notice) {
+    // A push with no readable payload is a subscription probe rather than an alert, but
+    // it is still evidence that the device was woken.
+    event.waitUntil(reportPush('error', 'unreadable payload'));
+    return;
+  }
   event.waitUntil(presentPush(notice));
 });
 

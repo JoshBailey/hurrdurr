@@ -116,8 +116,14 @@ export function useSessionNotifications(selectedSessionId?: string): Notificatio
       const notice = forwardedNotice(data);
       if (!notice) return;
       if (stateRef.current !== 'granted' || !enabledRef.current) return;
-      if (notice.sessionId && notice.sessionId === selectedRef.current) return;
-      void deliverSessionNotification(notice);
+      if (notice.sessionId && notice.sessionId === selectedRef.current) {
+        void api.push.event('skipped').catch(() => undefined);
+        return;
+      }
+      void deliverSessionNotification(notice).then((shown) => {
+        // The worker reported "forwarded"; this records whether the page could show it.
+        void api.push.event(shown ? 'focused-shown' : 'focused-failed').catch(() => undefined);
+      });
     };
     worker.addEventListener('message', onMessage);
     return () => worker.removeEventListener('message', onMessage);

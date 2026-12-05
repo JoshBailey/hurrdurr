@@ -671,4 +671,24 @@ describe('push subscription API', () => {
     });
     expect(options).toMatchObject({ urgency: 'high' });
   });
+
+  it('records device-side push milestones for troubleshooting', async () => {
+    const reported = await app.inject({
+      method: 'POST',
+      url: '/api/push/events',
+      payload: { kind: 'received', at: '2026-01-01T00:00:00.000Z' },
+    });
+    expect(reported.statusCode).toBe(200);
+
+    const listed = await app.inject({ method: 'GET', url: '/api/push/events' });
+    expect(listed.statusCode).toBe(200);
+    expect(listed.json().events[0]).toMatchObject({ kind: 'received' });
+
+    const invalid = await app.inject({
+      method: 'POST',
+      url: '/api/push/events',
+      payload: { kind: 'leaked-endpoint' },
+    });
+    expect(invalid.statusCode).toBe(400);
+  });
 });
