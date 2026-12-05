@@ -264,6 +264,11 @@ iOS/iPadOS (best effort):
 VAPID keys live in `HURRDURR_STATE_DIR/push/state.json`. Deleting that file
 rotates the keys and requires every device to tap the bell again.
 
+`GET /api/push/events` lists the last device-reported milestones (`received`,
+`forwarded`, `shown`, `error`, `focused-*`), newest first. The push service
+answers 2xx as soon as it accepts a message, so this is the only way to tell a
+silent phone apart from a delivered one; the same events are in the journal.
+
 ### When the app cannot reach the server
 
 The installed PWA keeps its shell cached, so it still opens when Tailscale is
