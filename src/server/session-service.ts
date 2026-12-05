@@ -113,11 +113,18 @@ export class SessionService {
     );
   }
 
-  private async withRepositoryName(session: SessionSummary): Promise<SessionSummary> {
+  private async withWorkspaceInfo(session: SessionSummary): Promise<SessionSummary> {
     if (!session.sessionId) return session;
     const workspace = await this.workspaces.get(session.sessionId);
-    // Managed worktree directories are opaque IDs; metadata preserves the real repository name.
-    return workspace ? { ...session, repositoryName: basename(workspace.repositoryRoot) } : session;
+    if (!workspace) return session;
+    return {
+      ...session,
+      // Managed worktree directories are opaque IDs; metadata preserves the real repository name.
+      repositoryName: basename(workspace.repositoryRoot),
+      // The History pane offers workspace archival directly, so it needs to know both whether
+      // the session has a managed workspace and whether it was already archived.
+      workspace: { archived: workspace.archivedAt !== undefined },
+    };
   }
 
   async bootstrap(): Promise<BootstrapData> {
@@ -140,8 +147,8 @@ export class SessionService {
         !(session.sessionId && liveSessionIds.has(session.sessionId)),
     );
     const [liveSessions, historicalSessions] = await Promise.all([
-      Promise.all(live.map((session) => this.withRepositoryName(session))),
-      Promise.all(nonLiveHistory.map((session) => this.withRepositoryName(session))),
+      Promise.all(live.map((session) => this.withWorkspaceInfo(session))),
+      Promise.all(nonLiveHistory.map((session) => this.withWorkspaceInfo(session))),
     ]);
     return {
       projectsRoot: this.projectsRoot,
@@ -296,7 +303,7 @@ export class SessionService {
     );
   }
 
-  async archiveWorkspace(path: string) {
+  async archiveWorkspace(path: string, discardIgnored = false) {
     const canonical = await this.store.validatePath(path);
     return this.serializeSessionMutation(canonical, async () => {
       const summary = await this.store.summary(canonical);
@@ -307,7 +314,7 @@ export class SessionService {
         'No managed workspace exists.',
       );
       await this.assertWorkspaceInactive(canonical, summary.sessionId);
-      const workspace = await this.workspaces.archive(summary.sessionId);
+      const workspace = await this.workspaces.archive(summary.sessionId, { discardIgnored });
       return { workspace: workspaceInfo(workspace) };
     });
   }

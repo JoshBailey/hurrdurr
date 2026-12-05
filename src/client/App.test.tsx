@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   liveDetail: vi.fn(),
   historyDetail: vi.fn(),
   workingTreeDiff: vi.fn(),
+  archiveWorkspace: vi.fn(),
   subscribe: vi.fn(),
   pushEvent: vi.fn(),
 }));
@@ -28,7 +29,7 @@ vi.mock('./api', async (importOriginal) => {
       liveDetail: mocks.liveDetail,
       historyDetail: mocks.historyDetail,
       sessionDiff: mocks.workingTreeDiff,
-      archiveWorkspace: vi.fn(),
+      archiveWorkspace: mocks.archiveWorkspace,
       deleteWorkspace: vi.fn(),
       push: { event: mocks.pushEvent },
     },
@@ -172,6 +173,41 @@ describe('App desktop workspace', () => {
     expect((screen.getByRole('textbox', { name: 'Message Pi' }) as HTMLTextAreaElement).value).toBe(
       'Preserve this draft',
     );
+  });
+});
+
+describe('App history pane workspaces', () => {
+  it('archives a workspace from the history card and refreshes the list', async () => {
+    const historicalSession: SessionSummary = {
+      ...liveSession,
+      id: 'history:archive-me',
+      kind: 'history',
+      paneId: undefined,
+      workspace: { archived: false },
+    };
+    mocks.bootstrap.mockResolvedValue({
+      ...bootstrapData,
+      liveSessions: [],
+      historicalSessions: [historicalSession],
+    });
+    mocks.archiveWorkspace.mockResolvedValue({
+      workspace: {
+        projectPath: '/tmp/project',
+        worktreePath: '/tmp/state/worktrees/test',
+        branch: 'hurrdurr/session-test',
+        archived: true,
+      },
+    });
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    render(<App />);
+
+    fireEvent.click(await screen.findByRole('button', { name: /History/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Archive workspace' }));
+
+    await waitFor(() => expect(mocks.archiveWorkspace).toHaveBeenCalledWith(historicalSession));
+    // Bootstrap is re-read so the card can drop its archive control.
+    await waitFor(() => expect(mocks.bootstrap).toHaveBeenCalledTimes(2));
+    confirm.mockRestore();
   });
 });
 

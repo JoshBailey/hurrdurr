@@ -101,6 +101,10 @@ describe('SessionWorkspaceStore', () => {
     await expect(workspaces.archive(workspace.sessionId)).rejects.toMatchObject({
       code: 'workspace_dirty',
     });
+    // Confirming the ignored-file discard must not become a way to drop uncommitted work.
+    await expect(
+      workspaces.archive(workspace.sessionId, { discardIgnored: true }),
+    ).rejects.toMatchObject({ code: 'workspace_dirty' });
     await expect(workspaces.remove(workspace.sessionId)).rejects.toMatchObject({
       code: 'workspace_dirty',
     });
@@ -109,17 +113,27 @@ describe('SessionWorkspaceStore', () => {
     );
   });
 
-  it('does not silently archive ignored worktree-local files', async () => {
+  it('archives ignored worktree-local files only after an explicit discard confirmation', async () => {
     const { repository, workspaces } = await fixture();
     const workspace = await workspaces.create('ignored-workspace', repository);
     await writeFile(join(workspaces.cwd(workspace), '.env'), 'LOCAL_ONLY=yes\n');
+    await writeFile(join(workspaces.cwd(workspace), 'tracked.txt'), 'committed session work\n');
+    await git(workspaces.cwd(workspace), 'commit', '--quiet', '-am', 'session work');
 
-    await expect(workspaces.archive(workspace.sessionId)).rejects.toMatchObject({
-      code: 'workspace_dirty',
-    });
+    const blocked = workspaces.archive(workspace.sessionId);
+    await expect(blocked).rejects.toMatchObject({ code: 'workspace_ignored_files' });
+    // The confirmation prompt names what would be discarded.
+    await expect(blocked).rejects.toThrow(/\.env/);
     expect(await readFile(join(workspaces.cwd(workspace), '.env'), 'utf8')).toBe(
       'LOCAL_ONLY=yes\n',
     );
+
+    const archived = await workspaces.archive(workspace.sessionId, { discardIgnored: true });
+    expect(archived.archivedAt).toBeDefined();
+    await expect(stat(workspace.worktreePath)).rejects.toMatchObject({ code: 'ENOENT' });
+    // The ignored file is gone, but committed work survives on the retained branch.
+    const archivedDiff = await readSessionDiff(repository, archived.baseTree, archived.branch);
+    expect(archivedDiff.patch).toContain('+committed session work');
   });
 
   it('requires explicit confirmation before deleting unmerged commits', async () => {

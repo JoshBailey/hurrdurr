@@ -148,13 +148,13 @@ export const api = {
       `/api/sessions/live/${encodeURIComponent(session.paneId)}/diff${query}`,
     );
   },
-  archiveWorkspace: (session: SessionSummary) => {
+  archiveWorkspace: (session: SessionSummary, discardIgnored = false) => {
     if (session.kind !== 'history' || !session.path) {
       throw new ApiError('Close the session before archiving it.', 'workspace_active', 409);
     }
     return request<{ workspace: SessionWorkspaceInfo }>(
       '/api/sessions/history/workspace/archive',
-      post({ path: session.path }),
+      post({ path: session.path, confirm: true, discardIgnored }),
     );
   },
   deleteWorkspace: (session: SessionSummary, discard: boolean) => {

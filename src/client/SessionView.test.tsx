@@ -569,6 +569,64 @@ describe('SessionView session changes', () => {
     confirm.mockRestore();
   });
 
+  it('requires a second confirmation before discarding ignored worktree files', async () => {
+    mocks.workingTreeDiff.mockClear();
+    mocks.archiveWorkspace.mockClear();
+    mocks.workingTreeDiff.mockResolvedValue({ patch: '', truncated: false, workspace });
+    mocks.archiveWorkspace
+      .mockRejectedValueOnce(
+        new ApiError(
+          'Archiving removes this worktree, which discards ignored files: node_modules.',
+          'workspace_ignored_files',
+          409,
+        ),
+      )
+      .mockResolvedValueOnce({ workspace: { ...workspace, archived: true } });
+    const summary: SessionSummary = {
+      ...liveSession('idle'),
+      id: 'history:ignored',
+      kind: 'history',
+      paneId: undefined,
+    };
+    const viewProps = props();
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    render(<SessionView summary={summary} detail={undefined} desktop {...viewProps} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Archive workspace' }));
+
+    await waitFor(() => expect(mocks.archiveWorkspace).toHaveBeenNthCalledWith(2, summary, true));
+    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(confirm.mock.calls[1]?.[0]).toContain('node_modules');
+    confirm.mockRestore();
+  });
+
+  it('keeps the worktree when the ignored-file confirmation is declined', async () => {
+    mocks.workingTreeDiff.mockClear();
+    mocks.archiveWorkspace.mockClear();
+    mocks.workingTreeDiff.mockResolvedValue({ patch: '', truncated: false, workspace });
+    mocks.archiveWorkspace.mockRejectedValueOnce(
+      new ApiError('Discards ignored files.', 'workspace_ignored_files', 409),
+    );
+    const summary: SessionSummary = {
+      ...liveSession('idle'),
+      id: 'history:cancelled',
+      kind: 'history',
+      paneId: undefined,
+    };
+    const viewProps = props();
+    const confirm = vi
+      .spyOn(window, 'confirm')
+      .mockReturnValueOnce(true)
+      .mockReturnValueOnce(false);
+    render(<SessionView summary={summary} detail={undefined} desktop {...viewProps} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Archive workspace' }));
+
+    await waitFor(() => expect(mocks.archiveWorkspace).toHaveBeenCalledTimes(1));
+    expect(viewProps.onChanged).not.toHaveBeenCalled();
+    confirm.mockRestore();
+  });
+
   it('requires a second confirmation before discarding unmerged commits', async () => {
     mocks.deleteWorkspace.mockClear();
     mocks.deleteWorkspace

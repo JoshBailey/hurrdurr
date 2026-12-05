@@ -32,6 +32,7 @@ beforeEach(async () => {
   await execFileAsync('git', ['-C', projectPath, 'config', 'user.email', 'tests@example.invalid']);
   await execFileAsync('git', ['-C', projectPath, 'config', 'user.name', 'Hurrdurr Tests']);
   await writeFile(join(projectPath, 'base.txt'), 'base\n');
+  await writeFile(join(projectPath, '.gitignore'), 'node_modules/\n');
   await execFileAsync('git', ['-C', projectPath, 'add', '.']);
   await execFileAsync('git', ['-C', projectPath, 'commit', '--quiet', '-m', 'base']);
   await writeFile(
@@ -447,19 +448,41 @@ describe('API integration with isolated Herdr Core', () => {
     expect(activeHistory.json().patch).toContain('+export const session = true;');
     expect(activeHistory.json().patch).not.toContain('outside.ts');
 
-    const activeArchive = await app.inject({
+    const unconfirmed = await app.inject({
       method: 'POST',
       url: '/api/sessions/history/workspace/archive',
       payload: { path: sessionPath },
+    });
+    expect(unconfirmed.statusCode).toBe(400);
+
+    const activeArchive = await app.inject({
+      method: 'POST',
+      url: '/api/sessions/history/workspace/archive',
+      payload: { path: sessionPath, confirm: true },
     });
     expect(activeArchive.statusCode).toBe(409);
     expect(activeArchive.json().error.code).toBe('workspace_active');
 
     process.env.FAKE_HERDR_NO_SESSIONS = '1';
+    const bootstrap = await app.inject({ method: 'GET', url: '/api/bootstrap' });
+    expect(bootstrap.json().historicalSessions[0].workspace).toEqual({ archived: false });
+
+    // Build output is ignored, so it is discarded only after an explicit confirmation.
+    await mkdir(join(worktreeCwd, 'node_modules', 'pkg'), { recursive: true });
+    await writeFile(join(worktreeCwd, 'node_modules', 'pkg', 'index.js'), 'module.exports = {};\n');
+    const ignoredFiles = await app.inject({
+      method: 'POST',
+      url: '/api/sessions/history/workspace/archive',
+      payload: { path: sessionPath, confirm: true },
+    });
+    expect(ignoredFiles.statusCode).toBe(409);
+    expect(ignoredFiles.json().error.code).toBe('workspace_ignored_files');
+    expect(ignoredFiles.json().error.message).toContain('node_modules');
+
     const archived = await app.inject({
       method: 'POST',
       url: '/api/sessions/history/workspace/archive',
-      payload: { path: sessionPath },
+      payload: { path: sessionPath, confirm: true, discardIgnored: true },
     });
     expect(archived.statusCode).toBe(200);
     expect(archived.json().workspace.archived).toBe(true);

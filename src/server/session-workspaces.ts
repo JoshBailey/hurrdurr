@@ -7,6 +7,8 @@ import { assertCondition, ServiceError } from './errors';
 import { EMPTY_TREE, runGit } from './git';
 
 const WORKSPACE_VERSION = 1;
+/** Ignored paths are only ever shown to confirm a discard, so a short sample is enough. */
+const MAX_REPORTED_IGNORED = 5;
 
 export interface SessionWorkspace {
   version: 1;
@@ -129,6 +131,26 @@ export class SessionWorkspaceStore {
       'workspace_dirty',
       message,
     );
+  }
+
+  /**
+   * Directory-level ignored entries such as `node_modules/` or `dist/`. Archiving deletes the
+   * whole worktree, so these are what makes a purely ignored-file worktree unrecoverable.
+   */
+  private async ignoredPaths(cwd: string): Promise<string[]> {
+    const status = await runGit(
+      cwd,
+      ['status', '--porcelain=v1', '-z', '--untracked-files=normal', '--ignored=matching'],
+      { outputLimit: 64 * 1024 },
+    );
+    if (status.truncated) return ['ignored files'];
+    const ignored = status.stdout
+      .split('\0')
+      .filter((entry) => entry.startsWith('!! '))
+      .map((entry) => entry.slice(3).replace(/\/$/, ''));
+    if (ignored.length <= MAX_REPORTED_IGNORED) return ignored;
+    const remaining = ignored.length - MAX_REPORTED_IGNORED;
+    return [...ignored.slice(0, MAX_REPORTED_IGNORED), `and ${remaining} more`];
   }
 
   private async branchCommit(workspace: SessionWorkspace): Promise<string | undefined> {
@@ -282,15 +304,32 @@ export class SessionWorkspaceStore {
     }
   }
 
-  async archive(sessionId: string): Promise<SessionWorkspace> {
+  /**
+   * Removes the worktree but keeps the branch, so committed work survives. Tracked and
+   * untracked changes always block: archiving must never drop work the user cannot recover.
+   * Ignored files collapse with the directory, so they need `discardIgnored` (one explicit
+   * confirmation) instead of blocking every workspace that ever ran a build or `npm ci`.
+   */
+  async archive(
+    sessionId: string,
+    options: { discardIgnored?: boolean } = {},
+  ): Promise<SessionWorkspace> {
     const workspace = await this.get(sessionId);
     assertCondition(workspace, 404, 'workspace_not_found', 'Session workspace not found.');
     if (workspace.archivedAt) return workspace;
     await this.assertClean(
       workspace.worktreePath,
-      'Commit or remove all session changes, including ignored files, before archiving this workspace.',
-      true,
+      'Commit or remove all session changes before archiving this workspace.',
     );
+    if (!options.discardIgnored) {
+      const ignored = await this.ignoredPaths(workspace.worktreePath);
+      assertCondition(
+        ignored.length === 0,
+        409,
+        'workspace_ignored_files',
+        `Archiving removes this worktree, which discards ignored files: ${ignored.join(', ')}. Confirm to discard them; committed work stays on the session branch.`,
+      );
+    }
     await runGit(workspace.repositoryRoot, ['worktree', 'remove', workspace.worktreePath], {
       timeoutMs: 30_000,
       outputLimit: 16 * 1024,

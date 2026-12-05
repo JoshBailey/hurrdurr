@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { SessionDiff, SessionSummary } from '../shared/types';
 import { api, ApiError } from './api';
 import { DiffPatch } from './DiffPatch';
+import { archiveWorkspaceWithConfirm } from './workspace-actions';
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : 'Could not load session changes.';
@@ -120,18 +121,11 @@ export function SessionDiffView({
   };
 
   const archive = async () => {
-    if (
-      !window.confirm(
-        `Archive the workspace for “${session.name}”? Its worktree will be removed, but its branch and committed changes will be retained.`,
-      )
-    ) {
-      return;
-    }
     setActionBusy(true);
     setError(undefined);
     setErrorCode(undefined);
     try {
-      await api.archiveWorkspace(session);
+      if ((await archiveWorkspaceWithConfirm(session)) === 'cancelled') return;
       await onChanged();
       await load();
     } catch (cause) {

@@ -468,18 +468,22 @@ summary:focus-visible,
   justify-content: space-between;
   gap: 12px;
 }
-.session-card:has(.session-resume-button) .session-open {
+.session-card:has(.session-card-actions) .session-open {
   padding: 10px 14px;
 }
-.session-card:has(.session-resume-button) .session-card-top {
+.session-card:has(.session-card-actions) .session-card-top {
   min-height: 32px;
   padding-right: 36px;
 }
-.session-card:has(.session-resume-button) .session-card-actions {
+/* Two 36px actions share the corner, so the title needs both slots' worth of inset. */
+.session-card:has(.session-archive-button):has(.session-resume-button) .session-card-top {
+  padding-right: 72px;
+}
+.session-card:has(.session-card-actions) .session-card-actions {
   top: 8px;
   right: 8px;
 }
-.session-card:has(.session-resume-button) .session-meta {
+.session-card:has(.session-card-actions) .session-meta {
   margin-top: 4px;
 }
 .session-card-top strong {
@@ -496,7 +500,7 @@ summary:focus-visible,
   display: flex;
   align-items: center;
 }
-.session-resume-button {
+.session-icon-button {
   position: relative;
   display: grid;
   width: 36px;
@@ -506,27 +510,47 @@ summary:focus-visible,
   border: 0;
   border-radius: 12px;
   background: transparent;
-  color: var(--accent);
+  color: var(--muted);
   transition:
     background-color 120ms ease,
     color 120ms ease,
     transform 120ms ease;
 }
-.session-resume-button::after {
+.session-icon-button::after {
   position: absolute;
   inset: -4px;
   content: '';
 }
-.session-resume-button svg {
+.session-icon-button svg {
   width: 18px;
   height: 18px;
+}
+.session-icon-button:active {
+  transform: translateY(1px);
+}
+.session-icon-button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.session-resume-button {
+  color: var(--accent);
 }
 .session-resume-button:hover {
   background: var(--success-soft);
   color: var(--accent-hover);
 }
-.session-resume-button:active {
-  transform: translateY(1px);
+.session-archive-button:hover {
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+.session-archived-badge {
+  flex: none;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--warning-soft);
+  color: var(--warning);
+  font-weight: 700;
+  line-height: 1.6;
 }
 .status-badge {
   flex: none;

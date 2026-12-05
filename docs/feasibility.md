@@ -96,9 +96,11 @@ reconstructed reliably.
 
 Closing a Core terminal does not remove a worktree. Historical workspaces can
 be archived only after fresh Core state shows no matching live session and Git
-reports no uncommitted, untracked, or ignored files. Archive removes the
-worktree but retains its branch; resume materializes that branch at the same
-path. Permanent deletion requires a clean active worktree, keeps Pi JSONL, and
+reports no uncommitted or untracked files. Ignored files (`node_modules/`,
+`dist/`, a local `.env`) are discarded with the worktree, so they require an
+explicit second confirmation rather than blocking archival forever. Archive
+removes the worktree but retains its branch; resume materializes that branch at
+the same path. Permanent deletion requires a clean active worktree, keeps Pi JSONL, and
 requires explicit discard confirmation when session commits are not ancestors
 of the repository's current `HEAD`. All Git commands use argument arrays with
 `shell: false`. Temporary-repository tests cover cross-session isolation,

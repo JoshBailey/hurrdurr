@@ -20,6 +20,12 @@ export interface SessionSummary {
   modified: string;
   status?: AgentStatus;
   mapping?: 'mapped' | 'unmapped' | 'ambiguous';
+  /** Present only when the session owns a Hurrdurr-managed Git worktree. */
+  workspace?: SessionWorkspaceState;
+}
+
+export interface SessionWorkspaceState {
+  archived: boolean;
 }
 
 export interface BootstrapData {

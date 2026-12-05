@@ -14,6 +14,7 @@ import { SessionHome } from './SessionHome';
 import { SessionView } from './SessionView';
 import { useMediaQuery } from './useMediaQuery';
 import { useSessionNotifications } from './useNotifications';
+import { archiveWorkspaceWithConfirm } from './workspace-actions';
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : 'Something went wrong.';
@@ -294,6 +295,21 @@ export default function App() {
     }
   };
 
+  // Archiving is offered inline in the History pane, so it refreshes bootstrap (to update the
+  // card) and the open detail view (to show the workspace as archived) in one pass.
+  const archive = async (session: SessionSummary) => {
+    setBusy(true);
+    setError(undefined);
+    try {
+      if ((await archiveWorkspaceWithConfirm(session)) === 'cancelled') return;
+      await refreshAll();
+    } catch (cause) {
+      reportError(cause);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const sessionView = selected ? (
     <SessionView
       key={selected.id}
@@ -325,6 +341,7 @@ export default function App() {
             onNew={() => setNewOpen(true)}
             onOpen={openSession}
             onResume={resume}
+            onArchive={(session) => void archive(session)}
           />
           {sessionView ?? (
             <main className="desktop-empty-state">
@@ -345,6 +362,7 @@ export default function App() {
           onNew={() => setNewOpen(true)}
           onOpen={openSession}
           onResume={resume}
+          onArchive={(session) => void archive(session)}
         />
       ) : (
         <main className="loading-screen">

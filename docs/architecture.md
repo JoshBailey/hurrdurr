@@ -189,13 +189,14 @@ only place mutation policy lives.
   `parse()` rejects any path/branch that does not match the derived values
   (`workspace_invalid`); saves are temp-file + rename, mode 0600.
 - `create` requires a clean repository (ignored files excluded) and refuses staged,
-  unstaged, or untracked changes; `archive` requires a clean worktree **including ignored**
-  files so `.env` is not silently discarded; `remove`/`rollback` tolerate ignored files.
+  unstaged, or untracked changes; `archive` refuses the same changes but treats ignored
+  files as a separate confirmation (`workspace_ignored_files` → retry with
+  `discardIgnored: true`); `remove`/`rollback` tolerate ignored files.
 - `baseTree` is the source checkout HEAD tree at creation, or `EMPTY_TREE` when the repo
   has no commits. Session diffs are `git diff <baseTree>` inside the worktree, plus
   `git diff --no-index /dev/null <file>` for untracked files, capped at 1 MiB and 200
   untracked files. Archived sessions diff committed branch trees only, which is safe
-  precisely because archive demands a clean worktree.
+  precisely because archive refuses uncommitted and untracked work.
 - Delete refuses a branch with own commits unless `merge-base --is-ancestor` proves they
   are in the source checkout's HEAD, or the client retries with `discard: true`.
 - `runGit` is the only git spawn: `git -C cwd …`, `shell:false`, `GIT_OPTIONAL_LOCKS=0`,
@@ -270,7 +271,7 @@ Error envelope is always `{error:{code,message}}`. Every mutating live request c
 | `main.tsx`               | Mount `<App/>`; register the service worker in production builds only.           |
 | `App.tsx`                | All routing/selection state, bootstrap, SSE subscription, drafts, errors.        |
 | `api.ts`                 | Typed fetch wrappers, `ApiError`, connection classification, `subscribe()`.      |
-| `SessionHome.tsx`        | Live/history list, tabs, search, status badges, new-session entry.               |
+| `SessionHome.tsx`        | Live/history list, tabs, search, status badges, resume/archive card actions.     |
 | `SessionView.tsx`        | Session header, stats/context meter, approval panel, transcript/changes tabs.    |
 | `PromptComposer.tsx`     | Draft, attachments (5 × 10 MiB, 20 MiB total), paste, Enter-to-send, stop.       |
 | `Transcript.tsx`         | Item dispatch and message cards; drops items owned by pinned panels.             |
@@ -280,6 +281,7 @@ Error envelope is always `{error:{code,message}}`. Every mutating live request c
 | `SubagentPanel.tsx`      | Replays subagent launches/notifications into pinned run/child progress.          |
 | `SubagentActionCard.tsx` | Card for subagent control tool calls (spawn/steer/validate...).                  |
 | `SessionDiffView.tsx`    | Fetches session diff, renders patch, archive/delete workspace actions.           |
+| `workspace-actions.ts`   | Shared archive confirmation flow, including the ignored-file retry.              |
 | `notifications.ts`       | Page-side delivery for a forwarded push, notice payload validation.              |
 | `push.ts`                | VAPID key decoding, subscription create/reuse/remove.                            |
 | `useNotifications.ts`    | Permission, enable/disable/test, subscription registration, forwarded notices.   |
@@ -300,7 +302,9 @@ Error envelope is always `{error:{code,message}}`. Every mutating live request c
    maps to `server_unreachable` (or `device_offline` when `navigator.onLine === false`) and
    bypasses the generic error toast.
 6. Mutations call `api.*`, then `refreshAll()`. Close returns to the list; archive/delete
-   refresh the detail.
+   refresh the detail. The History list archives through the same
+   `archiveWorkspaceWithConfirm` helper as the diff view, so both paths share the
+   ignored-file confirmation.
 
 ### Rendering pipeline
 
@@ -386,8 +390,11 @@ dist/client/                          # Vite build output served in production
 - Assistant items only exist when text/image content exists, or the turn ended in an error.
 - Session names are applied twice: Pi `/name` (persisted) and a Core label (immediate UI).
   `hurrdurr.rename` outranks Pi's persisted name until the terminal ends.
-- `archive` is idempotent and strict (ignored files count as dirty); `remove` is lenient
-  about ignored files but strict about unmerged commits.
+- `archive` is idempotent and refuses uncommitted or untracked work; ignored files need
+  the explicit `discardIgnored` retry, which is why archival works on a worktree that ran
+  a build or `npm ci`. `remove` is strict about unmerged commits.
+- `SessionSummary.workspace` exposes only `{ archived }`, and only for sessions with
+  managed metadata, so the History list can offer archival without a diff request.
 - `activate` writes unarchived metadata before checking the worktree, then restores
   archived metadata only if the later removal succeeds.
 - `runGit` truncation is not an error: partial stdout + `truncated:true`, possibly a `null`

@@ -86,6 +86,11 @@ const renameSchema = targetSchema.extend({
     .regex(/^[^\u0000-\u001f\u007f]+$/, 'Session names cannot contain control characters.'),
 });
 const closeSchema = targetSchema.extend({ confirm: z.literal(true) });
+const archiveWorkspaceSchema = resumeSchema.extend({
+  confirm: z.literal(true),
+  // Ignored build output such as node_modules cannot be kept when the worktree is removed.
+  discardIgnored: z.boolean().optional(),
+});
 const deleteWorkspaceSchema = resumeSchema.extend({
   confirm: z.literal(true),
   discard: z.boolean().optional(),
@@ -285,8 +290,8 @@ export async function buildApp(config: AppConfig, dependencies: AppDependencies 
     return service.historyDiff(path);
   });
   app.post('/api/sessions/history/workspace/archive', async (request) => {
-    const { path } = resumeSchema.parse(request.body);
-    return service.archiveWorkspace(path);
+    const { path, discardIgnored } = archiveWorkspaceSchema.parse(request.body);
+    return service.archiveWorkspace(path, discardIgnored ?? false);
   });
   app.post('/api/sessions/history/workspace/delete', async (request) => {
     const { path, discard } = deleteWorkspaceSchema.parse(request.body);

@@ -32,6 +32,8 @@ function bootstrap(overrides: Partial<BootstrapData> = {}): BootstrapData {
   };
 }
 
+const onArchive = vi.fn();
+
 function renderHome(data: BootstrapData, onResume = vi.fn()): ReturnType<typeof vi.fn> {
   render(
     <SessionHome
@@ -46,6 +48,7 @@ function renderHome(data: BootstrapData, onResume = vi.fn()): ReturnType<typeof 
       onNew={vi.fn()}
       onOpen={vi.fn()}
       onResume={onResume}
+      onArchive={onArchive}
     />,
   );
   return onResume;
@@ -130,5 +133,52 @@ describe('SessionHome session cards', () => {
     );
 
     expect(screen.queryByRole('button', { name: 'Resume in Hurrdurr' })).toBeNull();
+  });
+});
+
+describe('SessionHome workspace archival', () => {
+  afterEach(() => onArchive.mockReset());
+
+  it('archives a historical workspace straight from the history card', () => {
+    const historical = session({ workspace: { archived: false } });
+    renderHome(bootstrap({ historicalSessions: [historical] }));
+    showHistory();
+
+    const archive = screen.getByRole('button', { name: 'Archive workspace' });
+    expect(archive.getAttribute('title')).toBe('Archive workspace');
+    expect(archive.textContent).toBe('');
+
+    fireEvent.click(archive);
+    expect(onArchive).toHaveBeenCalledWith(historical);
+  });
+
+  it('hides the archive control once the workspace is archived', () => {
+    renderHome(bootstrap({ historicalSessions: [session({ workspace: { archived: true } })] }));
+    showHistory();
+
+    expect(screen.queryByRole('button', { name: 'Archive workspace' })).toBeNull();
+    expect(screen.getByText('Archived')).toBeDefined();
+    // Resume still materializes the retained branch.
+    expect(screen.getByRole('button', { name: 'Resume in Hurrdurr' })).toBeTruthy();
+  });
+
+  it('offers no archive control for sessions without a managed workspace', () => {
+    renderHome(bootstrap({ historicalSessions: [session()] }));
+    showHistory();
+
+    expect(screen.queryByRole('button', { name: 'Archive workspace' })).toBeNull();
+    expect(screen.queryByText('Archived')).toBeNull();
+  });
+
+  it('offers no archive control on the live tab', () => {
+    renderHome(
+      bootstrap({
+        liveSessions: [
+          session({ id: 'live:1', kind: 'live', status: 'idle', workspace: { archived: false } }),
+        ],
+      }),
+    );
+
+    expect(screen.queryByRole('button', { name: 'Archive workspace' })).toBeNull();
   });
 });
