@@ -283,7 +283,7 @@ Error envelope is always `{error:{code,message}}`. Every mutating live request c
 | `notifications.ts`       | Page-side delivery for a forwarded push, notice payload validation.              |
 | `push.ts`                | VAPID key decoding, subscription create/reuse/remove.                            |
 | `useNotifications.ts`    | Permission, enable/disable/test, subscription registration, forwarded notices.   |
-| `NotificationToggle.tsx` | Bell, test button, and transient status for blocked or failed subscriptions.     |
+| `NotificationToggle.tsx` | Bell and transient status for blocked or failed subscriptions.                   |
 | `public/sw.js`           | Shell precache, navigation fallback, `push` display, notification click routing. |
 | `styles.css`             | Rosé Pine Dawn/Rosé Pine tokens, responsive layout, 1200px breakpoint.           |
 

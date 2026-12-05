@@ -129,7 +129,7 @@ export function sessionNotice(transition: StatusTransition): SessionNotice | und
   };
 }
 
-/** A notice used by the "send a test notification" control; it has no session to open. */
+/** Payload for the operator-only `POST /api/push/test`; it has no session to open. */
 export function testNotice(): SessionNotice {
   return {
     sessionId: '',

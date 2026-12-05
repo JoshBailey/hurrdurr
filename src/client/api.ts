@@ -123,12 +123,6 @@ export interface PushSubscriptionBody {
   keys: { p256dh: string; auth: string };
 }
 
-export interface PushTestResult {
-  delivered: number;
-  pruned: number;
-  failed: number;
-}
-
 export const api = {
   bootstrap: () => request<BootstrapData>('/api/bootstrap'),
   models: () => request<{ models: ModelInfo[] }>('/api/models'),
@@ -214,7 +208,6 @@ export const api = {
         method: 'DELETE',
         body: JSON.stringify({ endpoint }),
       }),
-    test: () => request<PushTestResult>('/api/push/test', post({})),
     /** Device-side milestone for troubleshooting; failures are never user-facing. */
     event: (kind: string, detail?: string) =>
       request<{ ok: boolean }>(

@@ -240,5 +240,6 @@ behind the design:
   actions, and a monochrome `badge`; iOS 16.4+ requires a Home-Screen web app,
   ignores `requireInteraction` and actions, and may deprioritise delivery.
   Failure modes the web platform cannot observe on Android (muted Chrome
-  notifications, battery optimisation) are covered by a test-notification
-  control and README guidance.
+  notifications, battery optimisation) are diagnosed with the operator-only
+  `POST /api/push/test` and the device-reported milestones in
+  `GET /api/push/events`; the app has no delivery-test control.

@@ -23,12 +23,12 @@ function BellIcon({ muted }: { muted: boolean }) {
  * The browser requires a user gesture before it will ask for notification permission, so
  * the request lives on this button rather than running when the app loads.
  *
- * The test button exists because the one failure mode Hurrdurr cannot detect is the phone
- * muting the browser: permission stays `granted` while the system silently drops every
- * message, so the user needs a way to prove delivery from the device they care about.
+ * Delivery cannot be proven from the page: a phone that mutes the browser still reports
+ * `permission === 'granted'`. `POST /api/push/test` plus `GET /api/push/events` are the
+ * operator-facing diagnostics for that.
  */
 export function NotificationToggle({ controls }: { controls: NotificationControls }) {
-  const { state, enabled, message, enable, disable, test } = controls;
+  const { state, enabled, message, enable, disable } = controls;
   if (state === 'unsupported') return null;
 
   const blocked = state === 'denied';
@@ -57,16 +57,6 @@ export function NotificationToggle({ controls }: { controls: NotificationControl
       >
         <BellIcon muted={!active} />
       </button>
-      {active && (
-        <button
-          className="notification-test"
-          type="button"
-          onClick={() => void test()}
-          title="Send a notification to this device to confirm delivery"
-        >
-          Test
-        </button>
-      )}
       {message && (
         <span className="notification-message" role="status">
           {message}

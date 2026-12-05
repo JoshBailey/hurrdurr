@@ -11,11 +11,10 @@ export interface NotificationControls {
   state: NotificationState;
   /** User preference, independent of the browser permission. */
   enabled: boolean;
-  /** Result of the last enable/disable/test attempt, shown next to the control. */
+  /** Result of the last enable/disable attempt, shown next to the control. */
   message?: string;
   enable: () => Promise<void>;
   disable: () => Promise<void>;
-  test: () => Promise<void>;
 }
 
 /** Preference only; the browser permission is the other half of the decision. */
@@ -165,7 +164,7 @@ export function useSessionNotifications(selectedSessionId?: string): Notificatio
       await register();
       setEnabled(true);
       storePreference(true);
-      setMessage('Background notifications are on. Send a test to confirm.');
+      setMessage('Background notifications are on, even while Hurrdurr is closed.');
     } catch (error) {
       setEnabled(false);
       setMessage(describeFailure(error));
@@ -185,21 +184,5 @@ export function useSessionNotifications(selectedSessionId?: string): Notificatio
     }
   }, []);
 
-  const test = useCallback(async () => {
-    setMessage(undefined);
-    try {
-      const result = await api.push.test();
-      if (result.delivered === 0) {
-        setMessage('No device is subscribed yet. Turn notifications on first.');
-        return;
-      }
-      setMessage(
-        'Test notification sent. If it did not appear, check Chrome notification settings for Hurrdurr and its battery optimisation exemption.',
-      );
-    } catch (error) {
-      setMessage(describeFailure(error));
-    }
-  }, []);
-
-  return { state, enabled, message, enable, disable, test };
+  return { state, enabled, message, enable, disable };
 }

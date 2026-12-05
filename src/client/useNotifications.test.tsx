@@ -11,7 +11,6 @@ const mocks = vi.hoisted(() => ({
   key: vi.fn(),
   subscribe: vi.fn(),
   unsubscribe: vi.fn(),
-  test: vi.fn(),
   event: vi.fn(),
 }));
 
@@ -31,7 +30,6 @@ vi.mock('./api', () => ({
       key: mocks.key,
       subscribe: mocks.subscribe,
       unsubscribe: mocks.unsubscribe,
-      test: mocks.test,
       event: mocks.event,
     },
   },
@@ -73,7 +71,6 @@ beforeEach(() => {
   mocks.key.mockReset().mockResolvedValue({ publicKey: 'vapid-public-key' });
   mocks.subscribe.mockReset().mockResolvedValue({ id: 'subscription-1' });
   mocks.unsubscribe.mockReset().mockResolvedValue({ removed: true });
-  mocks.test.mockReset().mockResolvedValue({ delivered: 1, pruned: 0, failed: 0 });
   mocks.event.mockReset().mockResolvedValue({ ok: true });
   requestPermission.mockReset();
 });
@@ -158,26 +155,6 @@ describe('useSessionNotifications', () => {
     expect(window.localStorage.getItem('hurrdurr.notifications')).toBe('off');
     expect(mocks.dropPushSubscription).toHaveBeenCalledTimes(1);
     expect(mocks.unsubscribe).toHaveBeenCalledWith(subscription.endpoint);
-  });
-
-  it('sends a test notification and reports the outcome', async () => {
-    stubNotification('granted');
-    const { result } = renderNotifications();
-
-    await act(() => result.current.test());
-
-    expect(mocks.test).toHaveBeenCalledTimes(1);
-    expect(result.current.message).toContain('Test notification sent');
-  });
-
-  it('explains an empty device list instead of claiming a test was delivered', async () => {
-    stubNotification('granted');
-    mocks.test.mockResolvedValue({ delivered: 0, pruned: 0, failed: 0 });
-    const { result } = renderNotifications();
-
-    await act(() => result.current.test());
-
-    expect(result.current.message).toContain('No device is subscribed');
   });
 });
 

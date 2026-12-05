@@ -31,7 +31,7 @@ rather than mirroring the whole terminal.
   different session, or while the app is backgrounded, locked, or closed: a
   finished turn, an idle session, a pending approval, or an error. Alerts arrive
   through Web Push, so the backend raises them rather than the page; the bell in
-  the session list enables or mutes them and can send a test notification.
+  the session list enables or mutes them.
 - Review the conversation and session diff side by side on desktop, with a
   persistent session sidebar and per-session drafts while switching sessions.
 - Archive clean historical workspaces while retaining their branches, or
@@ -241,18 +241,17 @@ backend, run `tailscale serve reset` (with `sudo` if required).
 
 Tap the bell in the session list on each device you want alerts on. The browser
 asks for notification permission, then registers the device with the backend;
-tapping again unsubscribes it. The **Test** button next to an enabled bell sends
-a real push, which is the only way to check delivery end to end.
+tapping again unsubscribes it. There is no delivery-test control in the app;
+`POST /api/push/test` and the event log below cover that from a shell.
 
 Android (primary target):
 
 - Works in any Chrome tab or installed PWA, but installing the PWA gives the most
   reliable background delivery. Push arrives over the internet, so alerts show up
   even while Tailscale is disconnected; opening the notice needs the tailnet.
-- If the test push does not appear, check Android's app notification settings for
-  Chrome or Hurrdurr, and exclude the browser from battery optimisation. Both
-  failures leave the web permission reported as `granted`, so the app cannot
-  detect them.
+- If alerts never appear, check Android's app notification settings for Chrome or
+  Hurrdurr, and exclude the browser from battery optimisation. Both failures leave
+  the web permission reported as `granted`, so the app cannot detect them.
 - The backend sends `Urgency: high` so Android does not defer alerts during Doze.
 
 iOS/iPadOS (best effort):
@@ -264,7 +263,14 @@ iOS/iPadOS (best effort):
 VAPID keys live in `HURRDURR_STATE_DIR/push/state.json`. Deleting that file
 rotates the keys and requires every device to tap the bell again.
 
-`GET /api/push/events` lists the last device-reported milestones (`received`,
+Two operator-only endpoints make delivery verifiable without a device in hand:
+
+```bash
+curl -X POST https://your-machine.your-tailnet.ts.net/api/push/test   # send one now
+curl https://your-machine.your-tailnet.ts.net/api/push/events         # what the device did
+```
+
+`/api/push/events` lists the last device-reported milestones (`received`,
 `forwarded`, `shown`, `error`, `focused-*`), newest first. The push service
 answers 2xx as soon as it accepts a message, so this is the only way to tell a
 silent phone apart from a delivered one; the same events are in the journal.
