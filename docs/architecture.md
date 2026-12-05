@@ -321,6 +321,8 @@ Error envelope is always `{error:{code,message}}`. Every mutating live request c
   dedicated tools still render as visible cards.
 - Markdown never enables raw HTML. Safety comes from the `a`/`img` component overrides that
   call `resolveFileLink`; unresolved links degrade to a path chip.
+- Every rendered anchor uses `target="_blank"` with `rel="noopener noreferrer"`, including
+  in-page `#fragment` links, so following a link never unloads the app's live transcript view.
 
 ## Shared contracts and limits
 

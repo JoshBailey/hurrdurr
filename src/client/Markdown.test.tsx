@@ -95,7 +95,9 @@ describe('Markdown file links', () => {
     expect(external?.getAttribute('href')).toBe('https://example.com/docs');
     expect(external?.getAttribute('target')).toBe('_blank');
     expect(external?.getAttribute('rel')).toBe('noopener noreferrer');
-    expect(anchor?.getAttribute('target')).toBeNull();
+    expect(anchor?.getAttribute('href')).toBe('#section');
+    expect(anchor?.getAttribute('target')).toBe('_blank');
+    expect(anchor?.getAttribute('rel')).toBe('noopener noreferrer');
     expect(container.querySelector('img')?.getAttribute('src')).toBe(
       'data:image/png;base64,iVBORw0KGgo=',
     );

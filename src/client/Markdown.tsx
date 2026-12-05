@@ -133,9 +133,14 @@ function MarkdownAnchor({
   }
   return (
     <InsideLink.Provider value>
+      {/*
+        Every transcript link opens in a new tab, including in-page `#fragment`
+        anchors, so a click never replaces the running app and its live
+        transcript stream with the target document.
+      */}
       <a
         href={link.href}
-        target={link.href.startsWith('#') ? undefined : '_blank'}
+        target="_blank"
         rel="noopener noreferrer"
         title={title ?? (link.kind === 'local' ? link.path : undefined)}
       >
