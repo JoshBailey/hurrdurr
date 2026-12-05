@@ -42,6 +42,7 @@ function renderHome(data: BootstrapData, onResume = vi.fn()): ReturnType<typeof 
         enabled: true,
         enable: vi.fn().mockResolvedValue(undefined),
         disable: vi.fn(),
+        test: vi.fn().mockResolvedValue(undefined),
       }}
       onNew={vi.fn()}
       onOpen={vi.fn()}

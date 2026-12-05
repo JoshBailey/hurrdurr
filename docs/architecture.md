@@ -70,25 +70,28 @@ mutation on purpose.
 
 ## Server module map
 
-| File                               | Responsibility                                                                        |
-| ---------------------------------- | ------------------------------------------------------------------------------------- |
-| `src/server/index.ts`              | Process entry: config, listen, signal handling.                                       |
-| `src/server/app.ts`                | Composition root, zod schemas, hooks, all routes, SSE, error mapping, static hosting. |
-| `src/server/config.ts`             | `AppConfig`, env parsing, file-root allowlist defaults.                               |
-| `src/server/herdr.ts`              | Only Herdr Core boundary: CLI adapter, terminal normalization, Pi identity discovery. |
-| `src/server/pi-sessions.ts`        | Pi JSONL discovery, active-branch projection, usage/context math, path authorization. |
-| `src/server/session-service.ts`    | Live-session mapping, mutation guards, orchestration, bootstrap aggregation.          |
-| `src/server/session-workspaces.ts` | Per-session worktrees, branches, metadata, archive/activate/remove.                   |
-| `src/server/git.ts`                | Only `git` spawn surface; bounded output, timeouts, exit-code policy.                 |
-| `src/server/git-diff.ts`           | Baseline-relative session patch including untracked files.                            |
-| `src/server/prompt-attachments.ts` | Decode/stage prompt attachments, format prompt text with paths.                       |
-| `src/server/local-files.ts`        | Read-only allowlisted file reads for `/api/files`.                                    |
-| `src/server/pi-models.ts`          | Parse `pi --list-models --offline` table; TTL cache.                                  |
-| `src/server/file-watcher.ts`       | chokidar watcher over `piSessionsDir`; emits `changed` / `watch-error`.               |
-| `src/server/errors.ts`             | `ServiceError` and `assertCondition` — the service-layer error vocabulary.            |
-| `src/shared/types.ts`              | API and transcript contracts shared by server and client.                             |
-| `src/shared/attachments.ts`        | Attachment and prompt-body limits shared by server schema and composer.               |
-| `src/shared/file-links.ts`         | Path/link classification shared by `/api/files` and Markdown rendering.               |
+| File                               | Responsibility                                                                         |
+| ---------------------------------- | -------------------------------------------------------------------------------------- |
+| `src/server/index.ts`              | Process entry: config, listen, signal handling.                                        |
+| `src/server/app.ts`                | Composition root, zod schemas, hooks, all routes, SSE, error mapping, static hosting.  |
+| `src/server/config.ts`             | `AppConfig`, env parsing, file-root allowlist defaults.                                |
+| `src/server/herdr.ts`              | Only Herdr Core boundary: CLI adapter, terminal normalization, Pi identity discovery.  |
+| `src/server/pi-sessions.ts`        | Pi JSONL discovery, active-branch projection, usage/context math, path authorization.  |
+| `src/server/session-service.ts`    | Live-session mapping, mutation guards, orchestration, bootstrap aggregation.           |
+| `src/server/session-workspaces.ts` | Per-session worktrees, branches, metadata, archive/activate/remove.                    |
+| `src/server/git.ts`                | Only `git` spawn surface; bounded output, timeouts, exit-code policy.                  |
+| `src/server/git-diff.ts`           | Baseline-relative session patch including untracked files.                             |
+| `src/server/prompt-attachments.ts` | Decode/stage prompt attachments, format prompt text with paths.                        |
+| `src/server/local-files.ts`        | Read-only allowlisted file reads for `/api/files`.                                     |
+| `src/server/pi-models.ts`          | Parse `pi --list-models --offline` table; TTL cache.                                   |
+| `src/server/file-watcher.ts`       | chokidar watcher over `piSessionsDir`; emits `changed` / `watch-error`.                |
+| `src/server/status-monitor.ts`     | Backend status polling that pushes notices when a session stops working.               |
+| `src/server/push-service.ts`       | VAPID keys, subscription store (`$HURRDURR_STATE_DIR/push`), Web Push delivery.        |
+| `src/server/errors.ts`             | `ServiceError` and `assertCondition` — the service-layer error vocabulary.             |
+| `src/shared/types.ts`              | API and transcript contracts shared by server and client.                              |
+| `src/shared/attachments.ts`        | Attachment and prompt-body limits shared by server schema and composer.                |
+| `src/shared/file-links.ts`         | Path/link classification shared by `/api/files` and Markdown rendering.                |
+| `src/shared/notifications.ts`      | Settled-status rules, transition tracker, and notice text shared by server and client. |
 
 ### `app.ts` — HTTP surface
 
@@ -236,6 +239,10 @@ only place mutation policy lives.
 | ------ | ---------------------------------------------- | ------------------------------------------------------ |
 | GET    | `/api/health`                                  | inline `{ok:true}`                                     |
 | GET    | `/api/bootstrap`                               | `service.bootstrap()`                                  |
+| GET    | `/api/push/key`                                | inline `{publicKey}`                                   |
+| POST   | `/api/push/subscriptions`                      | `push.addSubscription()` (idempotent per endpoint)     |
+| DELETE | `/api/push/subscriptions`                      | `push.removeSubscription()`                            |
+| POST   | `/api/push/test`                               | `push.send(testNotice())`; 409 with no subscribers     |
 | GET    | `/api/files?path&cwd`                          | `files.read()`                                         |
 | GET    | `/api/models`                                  | `models.list()` (never fails)                          |
 | GET    | `/api/sessions/live/:paneId?expectedPath`      | `service.liveDetail()`                                 |
@@ -258,25 +265,27 @@ Error envelope is always `{error:{code,message}}`. Every mutating live request c
 
 ## Client map
 
-| File                     | Role                                                                          |
-| ------------------------ | ----------------------------------------------------------------------------- |
-| `main.tsx`               | Mount `<App/>`; register the service worker in production builds only.        |
-| `App.tsx`                | All routing/selection state, bootstrap, SSE subscription, drafts, errors.     |
-| `api.ts`                 | Typed fetch wrappers, `ApiError`, connection classification, `subscribe()`.   |
-| `SessionHome.tsx`        | Live/history list, tabs, search, status badges, new-session entry.            |
-| `SessionView.tsx`        | Session header, stats/context meter, approval panel, transcript/changes tabs. |
-| `PromptComposer.tsx`     | Draft, attachments (5 × 10 MiB, 20 MiB total), paste, Enter-to-send, stop.    |
-| `Transcript.tsx`         | Item dispatch and message cards; drops items owned by pinned panels.          |
-| `ToolCall.tsx`           | Tool card classification, collapse rules, diff/JSON/image result bodies.      |
-| `Markdown.tsx`           | react-markdown with safe `a`/`img` overrides and file-link resolution.        |
-| `TaskPanel.tsx`          | Replays task tools into pinned task progress.                                 |
-| `SubagentPanel.tsx`      | Replays subagent launches/notifications into pinned run/child progress.       |
-| `SubagentActionCard.tsx` | Card for subagent control tool calls (spawn/steer/validate...).               |
-| `SessionDiffView.tsx`    | Fetches session diff, renders patch, archive/delete workspace actions.        |
-| `notifications.ts`       | Status transition detection and page-side notification delivery.              |
-| `useNotifications.ts`    | Permission, enable/disable, persistence, tracker wiring.                      |
-| `public/sw.js`           | Shell precache, navigation fallback, notification click routing.              |
-| `styles.css`             | Rosé Pine Dawn/Rosé Pine tokens, responsive layout, 1200px breakpoint.        |
+| File                     | Role                                                                             |
+| ------------------------ | -------------------------------------------------------------------------------- |
+| `main.tsx`               | Mount `<App/>`; register the service worker in production builds only.           |
+| `App.tsx`                | All routing/selection state, bootstrap, SSE subscription, drafts, errors.        |
+| `api.ts`                 | Typed fetch wrappers, `ApiError`, connection classification, `subscribe()`.      |
+| `SessionHome.tsx`        | Live/history list, tabs, search, status badges, new-session entry.               |
+| `SessionView.tsx`        | Session header, stats/context meter, approval panel, transcript/changes tabs.    |
+| `PromptComposer.tsx`     | Draft, attachments (5 × 10 MiB, 20 MiB total), paste, Enter-to-send, stop.       |
+| `Transcript.tsx`         | Item dispatch and message cards; drops items owned by pinned panels.             |
+| `ToolCall.tsx`           | Tool card classification, collapse rules, diff/JSON/image result bodies.         |
+| `Markdown.tsx`           | react-markdown with safe `a`/`img` overrides and file-link resolution.           |
+| `TaskPanel.tsx`          | Replays task tools into pinned task progress.                                    |
+| `SubagentPanel.tsx`      | Replays subagent launches/notifications into pinned run/child progress.          |
+| `SubagentActionCard.tsx` | Card for subagent control tool calls (spawn/steer/validate...).                  |
+| `SessionDiffView.tsx`    | Fetches session diff, renders patch, archive/delete workspace actions.           |
+| `notifications.ts`       | Page-side delivery for a forwarded push, notice payload validation.              |
+| `push.ts`                | VAPID key decoding, subscription create/reuse/remove.                            |
+| `useNotifications.ts`    | Permission, enable/disable/test, subscription registration, forwarded notices.   |
+| `NotificationToggle.tsx` | Bell, test button, and transient status for blocked or failed subscriptions.     |
+| `public/sw.js`           | Shell precache, navigation fallback, `push` display, notification click routing. |
+| `styles.css`             | Rosé Pine Dawn/Rosé Pine tokens, responsive layout, 1200px breakpoint.           |
 
 ### Client state and update flow
 
@@ -391,8 +400,14 @@ dist/client/                          # Vite build output served in production
 - `projectTasks` runs every render; `projectSubagents` is memoized on `items`.
 - Desktop layout exists in two places: `App.tsx` (`min-width: 1200px` media query) and
   `styles.css`. Change both.
-- Notifications are page-side only (no Web Push): a suspended mobile PWA gets nothing, and
-  only `working → done|idle|blocked|error` transitions notify.
+- Notifications are decided and delivered by the backend (`status-monitor.ts` →
+  `push-service.ts`); only `working → done|idle|blocked|error` transitions notify. The
+  service worker shows them, so the page must never own detection: a suspended PWA runs no
+  JavaScript. A focused window receives a `hurrdurr:push` message instead, and the page
+  suppresses the session it is already showing.
+- Push state (`$HURRDURR_STATE_DIR/push/state.json`) holds the VAPID private key and
+  capability-URL subscription endpoints: never log it, never return it from an API, never
+  commit it. `GET /api/push/key` exposes the public key only.
 - Colours are tokens only: component rules never hard-code a hex. Light is Rosé Pine Dawn and
   dark is Rosé Pine, selected by `prefers-color-scheme`. The dark block swaps the `--rp-*`
   palette plus the directional tokens (`--shade`, `--scrim`, `--shadow`, `--*-ink`, glows);
@@ -401,30 +416,30 @@ dist/client/                          # Vite build output served in production
 
 ## Where to change what
 
-| Task                                  | Files                                                                                      |
-| ------------------------------------- | ------------------------------------------------------------------------------------------ |
-| New endpoint or request field         | `server/app.ts` schema + handler, `client/api.ts`, `shared/types.ts`                       |
-| New service rule or mutation guard    | `server/session-service.ts` (`assertCondition`, `resolveTarget`)                           |
-| New Core subcommand / argv            | `server/herdr.ts`, `test/fixtures/fake-herdr.mjs`, argv assertion                          |
-| Transcript item shape or tool pairing | `server/pi-sessions.ts` `projectTranscript`, `shared/types.ts`                             |
-| Usage/context math                    | `server/pi-sessions.ts` (`addUsage`, `projectContextUsage`)                                |
-| Workspace metadata or layout          | `server/session-workspaces.ts` + `SessionWorkspaceInfo`, README                            |
-| Diff contents or limits               | `server/git-diff.ts`, `server/git.ts`                                                      |
-| Attachment limits or staging          | `shared/attachments.ts`, `server/prompt-attachments.ts`, composer                          |
-| File allowlist / served types         | `server/config.ts` `parseFileRoots`, `server/local-files.ts`                               |
-| Error status mapping                  | `server/app.ts` `setErrorHandler`, `server/errors.ts`                                      |
-| SSE events or polling cadence         | `server/app.ts` `/api/events`, `shared/types.ts` `ServerEvent`                             |
-| URL/selection/history behavior        | `client/App.tsx`                                                                           |
-| Composer or draft behavior            | `client/PromptComposer.tsx`, `client/SessionView.tsx`, `App.tsx`                           |
-| Tool card presentation                | `client/ToolCall.tsx` (`presentTool`, `COLLAPSIBLE_KINDS`)                                 |
-| Markdown/link/image policy            | `shared/file-links.ts`, `client/Markdown.tsx`                                              |
-| Task or subagent panels               | `client/TaskPanel.tsx`, `client/SubagentPanel.tsx`                                         |
-| Notifications                         | `client/notifications.ts`, `useNotifications.ts`, `public/sw.js`                           |
-| Layout/breakpoints                    | `client/styles.css` + `App.tsx` media query                                                |
-| Colours or dark mode                  | `client/styles.css` token blocks, `index.html` `theme-color`, `manifest.webmanifest`       |
-| Env var or config                     | `server/config.ts`, `scripts/install-service.ts`, systemd template, `.env.example`, README |
-| Service worker cache                  | `public/sw.js` (+ bump `CACHE`, update `client/sw.test.ts`)                                |
-| PWA icons                             | `scripts/generate-icons.ts` → `public/icons/*` and `sw.js` `CORE`                          |
+| Task                                  | Files                                                                                                                  |
+| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| New endpoint or request field         | `server/app.ts` schema + handler, `client/api.ts`, `shared/types.ts`                                                   |
+| New service rule or mutation guard    | `server/session-service.ts` (`assertCondition`, `resolveTarget`)                                                       |
+| New Core subcommand / argv            | `server/herdr.ts`, `test/fixtures/fake-herdr.mjs`, argv assertion                                                      |
+| Transcript item shape or tool pairing | `server/pi-sessions.ts` `projectTranscript`, `shared/types.ts`                                                         |
+| Usage/context math                    | `server/pi-sessions.ts` (`addUsage`, `projectContextUsage`)                                                            |
+| Workspace metadata or layout          | `server/session-workspaces.ts` + `SessionWorkspaceInfo`, README                                                        |
+| Diff contents or limits               | `server/git-diff.ts`, `server/git.ts`                                                                                  |
+| Attachment limits or staging          | `shared/attachments.ts`, `server/prompt-attachments.ts`, composer                                                      |
+| File allowlist / served types         | `server/config.ts` `parseFileRoots`, `server/local-files.ts`                                                           |
+| Error status mapping                  | `server/app.ts` `setErrorHandler`, `server/errors.ts`                                                                  |
+| SSE events or polling cadence         | `server/app.ts` `/api/events`, `shared/types.ts` `ServerEvent`                                                         |
+| URL/selection/history behavior        | `client/App.tsx`                                                                                                       |
+| Composer or draft behavior            | `client/PromptComposer.tsx`, `client/SessionView.tsx`, `App.tsx`                                                       |
+| Tool card presentation                | `client/ToolCall.tsx` (`presentTool`, `COLLAPSIBLE_KINDS`)                                                             |
+| Markdown/link/image policy            | `shared/file-links.ts`, `client/Markdown.tsx`                                                                          |
+| Task or subagent panels               | `client/TaskPanel.tsx`, `client/SubagentPanel.tsx`                                                                     |
+| Notifications                         | `server/status-monitor.ts`, `push-service.ts`, `shared/notifications.ts`, `public/sw.js`, `client/useNotifications.ts` |
+| Layout/breakpoints                    | `client/styles.css` + `App.tsx` media query                                                                            |
+| Colours or dark mode                  | `client/styles.css` token blocks, `index.html` `theme-color`, `manifest.webmanifest`                                   |
+| Env var or config                     | `server/config.ts`, `scripts/install-service.ts`, systemd template, `.env.example`, README                             |
+| Service worker cache                  | `public/sw.js` (+ bump `CACHE`, update `client/sw.test.ts`)                                                            |
+| PWA icons                             | `scripts/generate-icons.ts` → `public/icons/*` and `sw.js` `CORE`                                                      |
 
 ## Tests, build, and deployment
 

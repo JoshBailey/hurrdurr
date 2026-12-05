@@ -12,6 +12,8 @@ export interface AppConfig {
   /** Canonical-by-request allowlist for the read-only file endpoint. */
   fileRoots: string[];
   publicOrigin?: string;
+  /** VAPID contact address; push services use it to reach the operator about abuse. */
+  pushSubject: string;
   production: boolean;
 }
 
@@ -45,6 +47,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   }
 
   const projectsRoot = resolve(env.PROJECTS_ROOT ?? join(home, 'projects'));
+  const publicOrigin = env.PUBLIC_ORIGIN?.replace(/\/$/, '');
+  const pushSubject =
+    env.HURRDURR_PUSH_SUBJECT ?? publicOrigin ?? `mailto:hurrdurr@${env.USER ?? 'localhost'}`;
+  if (!/^(mailto:|https:)/.test(pushSubject)) {
+    throw new Error('HURRDURR_PUSH_SUBJECT must be a mailto: or https: URL.');
+  }
 
   return {
     host: env.HOST ?? '127.0.0.1',
@@ -55,7 +63,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     piSessionsDir: join(piAgentDir, 'sessions'),
     stateDir,
     fileRoots: parseFileRoots(env, projectsRoot, stateDir),
-    publicOrigin: env.PUBLIC_ORIGIN?.replace(/\/$/, ''),
+    publicOrigin,
+    pushSubject,
     production: env.NODE_ENV === 'production',
   };
 }

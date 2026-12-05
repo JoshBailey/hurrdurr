@@ -201,21 +201,44 @@ Storage.
 
 ## Session status notifications
 
-Herdr Core reports one `agent_status` per terminal and Hurrdurr already re-reads
-it every two seconds for the live revision, so a status transition is visible to
-the page without a second integration. Verified behavior behind the design:
+Herdr Core reports one `agent_status` per terminal and Hurrdurr re-reads it every
+two seconds. A status transition is therefore visible from the backend, and that
+is where notifications are decided: a suspended mobile app runs no page
+JavaScript, which is exactly the situation alerts exist for. Verified behavior
+behind the design:
 
-- The page, not the server, compares successive live snapshots. The backend has
-  no notification transport, keeping the tailnet-only service free of push
-  credentials and outbound registration.
+- `src/server/status-monitor.ts` polls only while at least one device is
+  subscribed, and reads the cheap live revision before it re-reads sessions, so an
+  idle backend costs one Herdr Core snapshot per tick. Detection is the shared
+  `SessionStatusTracker`, so the transition rules are unit-tested once. Losing the
+  last subscriber resets the tracker, so re-enabling never replays an old
+  completion.
 - Only `working` to `done`, `idle`, `blocked`, or `error` is reported. A status
   that was never observed as `working` is not a completion, and `unknown` means
   Hurrdurr could not read Core state rather than that the turn settled.
-- A turn that starts and ends between two polls produces no notice rather than
-  a late or false one: Core exposes the current status only, with no per-turn
-  event stream to replay.
-- Notices are displayed through the application service worker when it is
-  registered, with the `Notification` constructor as fallback. Clicking one
-  focuses an existing window and posts the session ID to the page, or opens the
-  `?session=` deep link when nothing is running. No `/api/` URL is involved, so
-  Cache Storage rules and the tailnet-only boundary are unchanged.
+- A turn that starts and ends between two polls produces no notice rather than a
+  late or false one: Core exposes the current status only, with no per-turn event
+  stream to replay.
+- Delivery is Web Push (VAPID, `aes128gcm`) through the browser's push service,
+  the only transport that wakes the application service worker while the PWA is
+  backgrounded, locked, or closed. The server reaches FCM/APNs/Mozilla over the
+  internet, and the device-to-service leg does not use the tailnet, so an alert
+  still arrives while Tailscale is disconnected. Opening it does need the tailnet.
+- Messages carry `Urgency: high` and `TTL: 600`. Normal urgency is what Android
+  defers during Doze, and a stale completion alert has no value.
+- Endpoints answering 404/410 are pruned; other failures keep the device and are
+  logged without stopping later polls.
+- When a same-origin window is focused the worker posts the notice to the page
+  instead of showing it, because only the page knows which session is on screen.
+  Clicking a notice focuses an existing window and posts the session ID, or opens
+  the `?session=` deep link when nothing is running. No `/api/` URL enters Cache
+  Storage.
+- VAPID keys and subscription endpoints are credentials stored owner-only in
+  `HURRDURR_STATE_DIR/push/state.json`; a corrupt file is regenerated rather than
+  blocking startup, at the cost of devices re-registering.
+- Verified platform limits: Android needs no install and honours priority, `tag`,
+  actions, and a monochrome `badge`; iOS 16.4+ requires a Home-Screen web app,
+  ignores `requireInteraction` and actions, and may deprioritise delivery.
+  Failure modes the web platform cannot observe on Android (muted Chrome
+  notifications, battery optimisation) are covered by a test-notification
+  control and README guidance.

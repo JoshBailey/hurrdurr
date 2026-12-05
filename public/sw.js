@@ -1,6 +1,6 @@
 /// <reference lib="webworker" />
 
-const CACHE = 'hurrdurr-shell-v6';
+const CACHE = 'hurrdurr-shell-v7';
 const CORE = [
   '/',
   '/index.html',
@@ -12,7 +12,11 @@ const CORE = [
   '/icons/icon-192.png',
   '/icons/icon-512.png',
   '/icons/icon-maskable-512.png',
+  '/icons/badge-72.png',
 ];
+
+const NOTIFICATION_ICON = '/icons/icon-192.png';
+const NOTIFICATION_BADGE = '/icons/badge-72.png';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(CORE)));
@@ -27,6 +31,94 @@ self.addEventListener('activate', (event) => {
         Promise.all(keys.filter((key) => key !== CACHE).map((key) => caches.delete(key))),
       )
       .then(() => self.clients.claim()),
+  );
+});
+
+/**
+ * Normalises a push payload. The backend builds it, but a worker must never throw on a
+ * message it cannot read: an exception here loses the notification entirely.
+ */
+function readNotice(data) {
+  let payload = data;
+  try {
+    payload = typeof data === 'string' ? JSON.parse(data) : data;
+  } catch {
+    return undefined;
+  }
+  if (!payload || typeof payload !== 'object') return undefined;
+  if (typeof payload.title !== 'string' || typeof payload.body !== 'string') return undefined;
+  return {
+    title: payload.title,
+    body: payload.body,
+    tag: typeof payload.tag === 'string' ? payload.tag : 'hurrdurr-session',
+    sessionId: typeof payload.sessionId === 'string' ? payload.sessionId : '',
+    requireInteraction: payload.requireInteraction === true,
+  };
+}
+
+function notificationOptions(notice) {
+  return {
+    body: notice.body,
+    tag: notice.tag,
+    icon: NOTIFICATION_ICON,
+    badge: NOTIFICATION_BADGE,
+    data: { sessionId: notice.sessionId },
+    requireInteraction: notice.requireInteraction,
+  };
+}
+
+/**
+ * Shows a notice, or hands it to the focused window when there is one.
+ *
+ * The page owns one decision the worker cannot make: whether the user is already reading
+ * the session that just finished. Only a page that is focused and running can answer, so
+ * that path stays in the browser; everything else lands here, which is what makes a
+ * backgrounded or closed app alert at all.
+ */
+async function presentPush(notice) {
+  const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+  const focused = windows.find(
+    (client) => client.focused && new URL(client.url).origin === self.location.origin,
+  );
+  if (focused) {
+    focused.postMessage({ type: 'hurrdurr:push', notice });
+    return;
+  }
+  await self.registration.showNotification(notice.title, notificationOptions(notice));
+}
+
+self.addEventListener('push', (event) => {
+  const notice = readNotice(event.data ? event.data.text() : undefined);
+  // A push with no readable payload is a subscription probe rather than an alert.
+  if (!notice) return;
+  event.waitUntil(presentPush(notice));
+});
+
+/**
+ * Browsers may rotate a subscription (common after a browser update or clearing site
+ * data). Re-subscribing with the previous key keeps background alerts working without the
+ * user having to notice and re-enable them.
+ */
+self.addEventListener('pushsubscriptionchange', (event) => {
+  const key = event.oldSubscription?.options?.applicationServerKey;
+  if (!key) return;
+  event.waitUntil(
+    (async () => {
+      try {
+        const subscription = await self.registration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: key,
+        });
+        await fetch('/api/push/subscriptions', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(subscription.toJSON()),
+        });
+      } catch {
+        // The old endpoint now answers 404/410, so the server prunes it instead of
+        // delivering into the void; the page re-registers on its next load.
+      }
+    })(),
   );
 });
 

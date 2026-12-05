@@ -22,9 +22,13 @@ function BellIcon({ muted }: { muted: boolean }) {
 /**
  * The browser requires a user gesture before it will ask for notification permission, so
  * the request lives on this button rather than running when the app loads.
+ *
+ * The test button exists because the one failure mode Hurrdurr cannot detect is the phone
+ * muting the browser: permission stays `granted` while the system silently drops every
+ * message, so the user needs a way to prove delivery from the device they care about.
  */
 export function NotificationToggle({ controls }: { controls: NotificationControls }) {
-  const { state, enabled, enable, disable } = controls;
+  const { state, enabled, message, enable, disable, test } = controls;
   if (state === 'unsupported') return null;
 
   const blocked = state === 'denied';
@@ -37,20 +41,37 @@ export function NotificationToggle({ controls }: { controls: NotificationControl
   const hint = blocked
     ? 'Allow notifications for Hurrdurr in your browser settings to be alerted when a session finishes.'
     : active
-      ? 'Notifications are on for sessions that finish or need input while you are elsewhere.'
-      : 'Get notified when a session finishes or needs your input.';
+      ? 'Notifications are on, even while Hurrdurr is in the background.'
+      : 'Get notified when a session finishes or needs your input, even when Hurrdurr is closed.';
 
   return (
-    <button
-      className={`icon-button notification-toggle${active ? ' active' : ''}`}
-      type="button"
-      aria-label={label}
-      aria-pressed={active}
-      title={hint}
-      disabled={blocked}
-      onClick={() => (active ? disable() : void enable())}
-    >
-      <BellIcon muted={!active} />
-    </button>
+    <div className="notification-controls">
+      <button
+        className={`icon-button notification-toggle${active ? ' active' : ''}`}
+        type="button"
+        aria-label={label}
+        aria-pressed={active}
+        title={hint}
+        disabled={blocked}
+        onClick={() => void (active ? disable() : enable())}
+      >
+        <BellIcon muted={!active} />
+      </button>
+      {active && (
+        <button
+          className="notification-test"
+          type="button"
+          onClick={() => void test()}
+          title="Send a notification to this device to confirm delivery"
+        >
+          Test
+        </button>
+      )}
+      {message && (
+        <span className="notification-message" role="status">
+          {message}
+        </span>
+      )}
+    </div>
   );
 }

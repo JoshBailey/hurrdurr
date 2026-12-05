@@ -311,29 +311,41 @@ describe('App session notifications', () => {
     return sent;
   }
 
-  it('notifies when a session stops working while the user is elsewhere', async () => {
-    const sent = stubNotification('granted');
-    let sessionsChanged: (() => void) | undefined;
-    mocks.subscribe.mockImplementation((onSessions: () => void) => {
-      sessionsChanged = onSessions;
-      return vi.fn();
-    });
-    mocks.bootstrap
-      .mockResolvedValueOnce({
-        ...bootstrapData,
-        liveSessions: [{ ...liveSession, status: 'working' }],
-      })
-      .mockResolvedValue({
-        ...bootstrapData,
-        liveSessions: [{ ...liveSession, status: 'done' }],
-      });
+  function notice(sessionId: string) {
+    return {
+      sessionId,
+      title: 'Refresh test',
+      body: 'Finished this turn. Open Hurrdurr to read the response.',
+      tag: `hurrdurr-session-${sessionId}`,
+      requireInteraction: false,
+    };
+  }
 
+  // Detection happens on the backend; the page only decides what to do when the worker
+  // forwards a notice because a window is focused.
+  function stubServiceWorker(): EventTarget {
+    const worker = new EventTarget();
+    Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: worker });
+    return worker;
+  }
+
+  async function forward(worker: EventTarget, payload: unknown): Promise<void> {
+    await act(async () => {
+      worker.dispatchEvent(new MessageEvent('message', { data: payload }));
+    });
+  }
+
+  afterEach(() => {
+    delete (navigator as unknown as { serviceWorker?: unknown }).serviceWorker;
+  });
+
+  it('notifies when the worker forwards a finished session the user is elsewhere from', async () => {
+    const sent = stubNotification('granted');
+    const worker = stubServiceWorker();
     render(<App />);
     await screen.findByText('Refresh test');
 
-    await act(async () => {
-      sessionsChanged?.();
-    });
+    await forward(worker, { type: 'hurrdurr:push', notice: notice('live:t99') });
 
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]?.title).toBe('Refresh test');
@@ -343,32 +355,14 @@ describe('App session notifications', () => {
 
   it('stays quiet for the session already on screen', async () => {
     const sent = stubNotification('granted');
-    // jsdom reports an unfocused document; this case is about a focused, visible window.
-    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
-    let sessionsChanged: (() => void) | undefined;
-    mocks.subscribe.mockImplementation((onSessions: () => void) => {
-      sessionsChanged = onSessions;
-      return vi.fn();
-    });
-    mocks.bootstrap
-      .mockResolvedValueOnce({
-        ...bootstrapData,
-        liveSessions: [{ ...liveSession, status: 'working' }],
-      })
-      .mockResolvedValue({
-        ...bootstrapData,
-        liveSessions: [{ ...liveSession, status: 'blocked' }],
-      });
+    const worker = stubServiceWorker();
     window.history.replaceState({}, '', '/?session=live%3At99');
 
     render(<App />);
     await screen.findByRole('button', { name: 'Back to sessions' });
 
-    await act(async () => {
-      sessionsChanged?.();
-    });
+    await forward(worker, { type: 'hurrdurr:push', notice: notice('live:t99') });
 
-    expect(await screen.findByRole('button', { name: 'Input needed' })).toBeTruthy();
     expect(sent).toHaveLength(0);
   });
 

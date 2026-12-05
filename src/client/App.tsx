@@ -7,15 +7,13 @@ import type {
   SessionDetail,
   SessionSummary,
 } from '../shared/types';
+import { OPEN_SESSION_EVENT } from '../shared/notifications';
 import { api, isConnectionError, subscribe } from './api';
 import { NewSessionDialog } from './NewSessionDialog';
-import { OPEN_SESSION_EVENT } from './notifications';
 import { SessionHome } from './SessionHome';
 import { SessionView } from './SessionView';
 import { useMediaQuery } from './useMediaQuery';
 import { useSessionNotifications } from './useNotifications';
-
-const NO_LIVE_SESSIONS: readonly SessionSummary[] = [];
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : 'Something went wrong.';
@@ -60,10 +58,7 @@ export default function App() {
   const selectedRef = useRef<SessionSummary | undefined>(undefined);
   const draftsRef = useRef(new Map<string, string>());
   const reconnectTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const notifications = useSessionNotifications(
-    data?.liveSessions ?? NO_LIVE_SESSIONS,
-    selected?.id,
-  );
+  const notifications = useSessionNotifications(selected?.id);
 
   // The event stream reconnects on its own, so a dropped stream only becomes a visible
   // "not connected" notice once it stays down; a brief reconnect must not flash a warning.

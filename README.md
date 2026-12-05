@@ -27,10 +27,11 @@ rather than mirroring the whole terminal.
   managed worktree. Resuming an archived session recreates its worktree from
   the retained session branch.
 - Stop the current turn without closing Pi, or close a live terminal after confirmation.
-- Get a browser notification when a live session stops working while you are in a
-  different session or the app is in the background or unfocused: a finished turn,
-  an idle session, a pending approval, or an error. The notice opens that session,
-  and the bell in the session list enables or mutes it.
+- Get a notification when a live session stops working while you are in a
+  different session, or while the app is backgrounded, locked, or closed: a
+  finished turn, an idle session, a pending approval, or an error. Alerts arrive
+  through Web Push, so the backend raises them rather than the page; the bell in
+  the session list enables or mutes them and can send a test notification.
 - Review the conversation and session diff side by side on desktop, with a
   persistent session sidebar and per-session drafts while switching sessions.
 - Archive clean historical workspaces while retaining their branches, or
@@ -82,13 +83,18 @@ at 1440×900 and mobile screenshots at 390×844.
   during the turn; failed submissions remove their newly staged files.
 - The service worker caches only application-shell assets. `/api/` responses and
   transcripts are never added to Cache Storage.
-- Session notifications are raised by the page, not by a push service. They need
-  Hurrdurr open in a browser or installed PWA, so a mobile OS that suspends
-  background tabs will not deliver them, and only a session observed working
-  reports its settled status (a transition that happens between two status
-  polls is missed rather than misreported). Enabling them requires the browser
-  permission prompt from the bell button; iOS exposes that only to home-screen
-  installations. Nothing leaves the device.
+- Session notifications use Web Push. The backend watches live status and POSTs
+  an encrypted message to the browser's push service, so alerts still arrive
+  while the app is backgrounded, locked, or closed. Consequences: the VAPID
+  private key and the per-device subscription endpoints are stored owner-only in
+  `HURRDURR_STATE_DIR/push` (they are credentials: an endpoint is a capability
+  URL), and the notification payload transits your browser vendor's push service
+  (FCM for Chrome, APNs for Safari). Subscriptions are collected only when you
+  tap the bell; iOS and iPadOS allow that only in a Home-Screen web app. The
+  transcript itself never leaves the machine.
+- A transition that starts and ends between two status polls (about two seconds)
+  is not reported: Herdr Core exposes only the current status, so there is no
+  turn history to replay.
 - Model output often links to host paths such as `/tmp` screenshots or files in
   the session worktree. `GET /api/files` serves those read-only, but only from
   `PROJECTS_ROOT`, `HURRDURR_STATE_DIR`, and `HURRDURR_FILE_ROOTS` (the system
@@ -130,16 +136,17 @@ Environment variables are documented in `.env.example`. The backend does not
 load `.env` automatically; export variables or supply them through the generated
 systemd unit.
 
-| Variable              | Default                                      | Purpose                                                 |
-| --------------------- | -------------------------------------------- | ------------------------------------------------------- |
-| `HERDR_BIN`           | `herdr-core`                                 | Herdr Core executable                                   |
-| `HOST`                | `127.0.0.1`                                  | Backend listen address; keep loopback-only              |
-| `PORT`                | `8787`                                       | Backend port                                            |
-| `PROJECTS_ROOT`       | `~/projects`                                 | Only immediate children can host new sessions           |
-| `HURRDURR_FILE_ROOTS` | the system temporary directory               | Extra directories the read-only file endpoint may serve |
-| `PI_AGENT_DIR`        | `~/.pi/agent`                                | Pi configuration and session storage                    |
-| `HURRDURR_STATE_DIR`  | `${XDG_STATE_HOME:-~/.local/state}/hurrdurr` | Workspace metadata and worktrees                        |
-| `PUBLIC_ORIGIN`       | unset                                        | Optional HTTPS origin allowed for mutations             |
+| Variable                | Default                                       | Purpose                                                 |
+| ----------------------- | --------------------------------------------- | ------------------------------------------------------- |
+| `HERDR_BIN`             | `herdr-core`                                  | Herdr Core executable                                   |
+| `HOST`                  | `127.0.0.1`                                   | Backend listen address; keep loopback-only              |
+| `PORT`                  | `8787`                                        | Backend port                                            |
+| `PROJECTS_ROOT`         | `~/projects`                                  | Only immediate children can host new sessions           |
+| `HURRDURR_FILE_ROOTS`   | the system temporary directory                | Extra directories the read-only file endpoint may serve |
+| `PI_AGENT_DIR`          | `~/.pi/agent`                                 | Pi configuration and session storage                    |
+| `HURRDURR_STATE_DIR`    | `${XDG_STATE_HOME:-~/.local/state}/hurrdurr`  | Workspace metadata and worktrees                        |
+| `PUBLIC_ORIGIN`         | unset                                         | Optional HTTPS origin allowed for mutations             |
+| `HURRDURR_PUSH_SUBJECT` | `PUBLIC_ORIGIN`, else `mailto:hurrdurr@$USER` | VAPID contact address sent to the browser push service  |
 
 ### Session workspaces
 
@@ -230,6 +237,33 @@ Regenerate the unit with `npm run service:install` only when its paths or
 configuration change. To remove private HTTPS access without stopping the
 backend, run `tailscale serve reset` (with `sudo` if required).
 
+### Notifications
+
+Tap the bell in the session list on each device you want alerts on. The browser
+asks for notification permission, then registers the device with the backend;
+tapping again unsubscribes it. The **Test** button next to an enabled bell sends
+a real push, which is the only way to check delivery end to end.
+
+Android (primary target):
+
+- Works in any Chrome tab or installed PWA, but installing the PWA gives the most
+  reliable background delivery. Push arrives over the internet, so alerts show up
+  even while Tailscale is disconnected; opening the notice needs the tailnet.
+- If the test push does not appear, check Android's app notification settings for
+  Chrome or Hurrdurr, and exclude the browser from battery optimisation. Both
+  failures leave the web permission reported as `granted`, so the app cannot
+  detect them.
+- The backend sends `Urgency: high` so Android does not defer alerts during Doze.
+
+iOS/iPadOS (best effort):
+
+- Requires iOS 16.4 or later **and** adding Hurrdurr to the Home Screen; a Safari
+  tab can never subscribe. `requireInteraction` and notification actions are
+  ignored, and the platform may deprioritise pushes.
+
+VAPID keys live in `HURRDURR_STATE_DIR/push/state.json`. Deleting that file
+rotates the keys and requires every device to tap the bell again.
+
 ### When the app cannot reach the server
 
 The installed PWA keeps its shell cached, so it still opens when Tailscale is
@@ -259,7 +293,13 @@ table. The list below is a quick index.
   workspaces.
 - `src/server/local-files.ts`: read-only, allowlisted host file access for links in
   model output.
+- `src/server/status-monitor.ts`: backend polling that turns settled Pi statuses
+  into notifications, so alerts do not depend on the page running.
+- `src/server/push-service.ts`: VAPID keys, device subscriptions, and Web Push
+  delivery.
 - `src/server/app.ts`: same-origin REST/SSE API and production static hosting.
+- `src/shared/notifications.ts`: status-transition rules and notice text shared by
+  the monitor and the client.
 - `src/shared/file-links.ts`: link classification shared by the file endpoint and
   the transcript renderer.
 - `src/client/`: Responsive React UI and rich transcript rendering.

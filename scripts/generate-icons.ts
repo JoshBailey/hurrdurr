@@ -90,4 +90,29 @@ for (const [size, filename, scale] of [
     .toFile(resolve(output, filename));
 }
 
+// Android draws `badge` as a monochrome mask in the status bar, so the coloured app icon
+// arrives as a grey blob. This is the artwork's own alpha channel painted white, which
+// keeps the silhouette recognisable at 72 px.
+async function renderStatusBarBadge(size: number): Promise<Buffer> {
+  const { data, info } = await sharp(source)
+    .ensureAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  const silhouette = Buffer.alloc(info.width * info.height * 4);
+  for (let index = 0; index < data.length; index += 4) {
+    const alpha = data[index + 3]!;
+    // Ignore near-transparent fringes so the silhouette keeps a clean edge.
+    silhouette[index] = 255;
+    silhouette[index + 1] = 255;
+    silhouette[index + 2] = 255;
+    silhouette[index + 3] = alpha < 24 ? 0 : alpha;
+  }
+  return sharp(silhouette, { raw: info })
+    .resize(size, size, { fit: 'contain', background: { r: 255, g: 255, b: 255, alpha: 0 } })
+    .png()
+    .toBuffer();
+}
+
+await writeFile(resolve(output, 'badge-72.png'), await renderStatusBarBadge(72));
+
 console.log(`Generated Hurrdurr icons in ${output}`);

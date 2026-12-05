@@ -5,10 +5,13 @@ import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 
 import type { FastifyInstance } from 'fastify';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { buildApp } from './app';
 import { loadConfig } from './config';
+
+// Push delivery is injected so no test ever reaches a real push service.
+const pushSender = vi.hoisted(() => vi.fn());
 
 let root: string;
 let app: FastifyInstance;
@@ -39,6 +42,7 @@ beforeEach(async () => {
   process.env.FAKE_HERDR_CWD = projectPath;
   process.env.FAKE_PI_SESSION = sessionPath;
   process.env.FAKE_HERDR_STATUS = 'idle';
+  pushSender.mockReset().mockResolvedValue(undefined);
   app = await buildApp(
     loadConfig({
       HERDR_BIN: fakeHerdr,
@@ -48,6 +52,7 @@ beforeEach(async () => {
       HURRDURR_FILE_ROOTS: join(root, 'file-roots'),
       PORT: '8787',
     }),
+    { sendPush: pushSender },
   );
 });
 
@@ -591,5 +596,79 @@ describe('local file endpoint', () => {
     });
     expect(missing.statusCode).toBe(404);
     expect(missing.json().error.code).toBe('file_not_found');
+  });
+});
+
+describe('push subscription API', () => {
+  const endpoint = 'https://push.example/subscription-abc';
+  const keys = {
+    p256dh: 'BOrT-3x9vH1oI7-vYzQ0dK3sJ8n2hQq1wR5tU6yZ7aB8cD9eF0gH1iJ2kL3',
+    auth: 'kM4nO5pQ6rS7',
+  };
+  const subscribe = () =>
+    app.inject({ method: 'POST', url: '/api/push/subscriptions', payload: { endpoint, keys } });
+
+  it('publishes the VAPID public key without the private one', async () => {
+    const response = await app.inject({ method: 'GET', url: '/api/push/key' });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json().publicKey).toMatch(/^[A-Za-z0-9_-]{40,}$/);
+    expect(response.body).not.toContain('privateKey');
+  });
+
+  it('stores a device and forgets it again', async () => {
+    const created = await subscribe();
+    expect(created.statusCode).toBe(200);
+    expect(created.json().id).toBeTruthy();
+
+    const removed = await app.inject({
+      method: 'DELETE',
+      url: '/api/push/subscriptions',
+      payload: { endpoint },
+    });
+    expect(removed.statusCode).toBe(200);
+    expect(removed.json()).toEqual({ removed: true });
+  });
+
+  it('rejects a subscription that could never deliver', async () => {
+    const insecure = await app.inject({
+      method: 'POST',
+      url: '/api/push/subscriptions',
+      payload: { endpoint: 'http://push.example/abc', keys },
+    });
+    expect(insecure.statusCode).toBe(400);
+    expect(insecure.json().error.code).toBe('invalid_request');
+
+    const incomplete = await app.inject({
+      method: 'POST',
+      url: '/api/push/subscriptions',
+      payload: { endpoint },
+    });
+    expect(incomplete.statusCode).toBe(400);
+  });
+
+  it('refuses a test notification when no device is subscribed', async () => {
+    const response = await app.inject({ method: 'POST', url: '/api/push/test' });
+
+    expect(response.statusCode).toBe(409);
+    expect(response.json().error.code).toBe('no_push_subscriptions');
+    expect(pushSender).not.toHaveBeenCalled();
+  });
+
+  it('sends a test notification with high urgency to the registered device', async () => {
+    await subscribe();
+
+    const response = await app.inject({ method: 'POST', url: '/api/push/test' });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ delivered: 1, pruned: 0, failed: 0 });
+    const [target, payload, options] = pushSender.mock.calls[0] ?? [];
+    expect(target).toMatchObject({ endpoint, keys });
+    expect(JSON.parse(payload as string)).toMatchObject({
+      type: 'session-status',
+      title: 'Hurrdurr',
+      tag: 'hurrdurr-test',
+    });
+    expect(options).toMatchObject({ urgency: 'high' });
   });
 });

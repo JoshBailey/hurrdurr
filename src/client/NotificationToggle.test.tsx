@@ -12,6 +12,7 @@ function controls(overrides: Partial<NotificationControls> = {}): NotificationCo
     enabled: true,
     enable: vi.fn().mockResolvedValue(undefined),
     disable: vi.fn(),
+    test: vi.fn().mockResolvedValue(undefined),
     ...overrides,
   };
 }
@@ -66,5 +67,25 @@ describe('NotificationToggle', () => {
     const button = screen.getByRole('button', { name: 'Notifications blocked' });
     expect((button as HTMLButtonElement).disabled).toBe(true);
     expect(button.getAttribute('title')).toContain('browser settings');
+  });
+
+  it('offers a delivery test only while notifications are on', () => {
+    const props = controls();
+    const { rerender } = render(<NotificationToggle controls={props} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Test' }));
+    expect(props.test).toHaveBeenCalledTimes(1);
+
+    rerender(<NotificationToggle controls={controls({ enabled: false })} />);
+    expect(screen.queryByRole('button', { name: 'Test' })).toBeNull();
+  });
+
+  it('shows the result of the last attempt', () => {
+    render(
+      <NotificationToggle
+        controls={controls({ message: 'Test notification sent. Check your phone.' })}
+      />,
+    );
+
+    expect(screen.getByRole('status').textContent).toContain('Test notification sent');
   });
 });

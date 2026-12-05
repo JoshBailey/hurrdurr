@@ -29,6 +29,8 @@ interface ServiceWorkerHarness {
   claim: ReturnType<typeof vi.fn>;
   matchAll: ReturnType<typeof vi.fn>;
   openWindow: ReturnType<typeof vi.fn>;
+  showNotification: ReturnType<typeof vi.fn>;
+  pushManager: { subscribe: ReturnType<typeof vi.fn> };
 }
 
 async function loadServiceWorker(
@@ -44,7 +46,7 @@ async function loadServiceWorker(
   const caches = {
     open: vi.fn().mockResolvedValue(cache),
     match: vi.fn().mockResolvedValue(options.cached),
-    keys: vi.fn().mockResolvedValue(['hurrdurr-shell-v6', 'hurrdurr-shell-v5']),
+    keys: vi.fn().mockResolvedValue(['hurrdurr-shell-v7', 'hurrdurr-shell-v6']),
     delete: vi.fn().mockResolvedValue(true),
   };
   const fetch = vi.fn(async () => {
@@ -55,12 +57,17 @@ async function loadServiceWorker(
   const claim = vi.fn().mockResolvedValue(undefined);
   const matchAll = vi.fn().mockResolvedValue([]);
   const openWindow = vi.fn().mockResolvedValue(undefined);
+  const showNotification = vi.fn().mockResolvedValue(undefined);
+  const subscribe = vi.fn().mockResolvedValue({
+    toJSON: () => ({ endpoint: 'https://push.example/rotated', keys: {} }),
+  });
   const self = {
     location: { origin: ORIGIN },
     addEventListener: (type: string, handler: (event: unknown) => void) => {
       listeners[type] = handler;
     },
     skipWaiting,
+    registration: { showNotification, pushManager: { subscribe } },
     clients: { claim, matchAll, openWindow },
   };
 
@@ -75,7 +82,18 @@ async function loadServiceWorker(
     setTimeout,
     clearTimeout,
   });
-  return { listeners, cache, caches, fetch, skipWaiting, claim, matchAll, openWindow };
+  return {
+    listeners,
+    cache,
+    caches,
+    fetch,
+    skipWaiting,
+    claim,
+    matchAll,
+    openWindow,
+    showNotification,
+    pushManager: { subscribe },
+  };
 }
 
 function request(overrides: Partial<Record<'url' | 'method' | 'mode' | 'destination', string>>) {
@@ -105,12 +123,31 @@ function notificationClick(sessionId?: string) {
 
 interface WorkerClient {
   url: string;
+  focused: boolean;
   focus: ReturnType<typeof vi.fn>;
   postMessage: ReturnType<typeof vi.fn>;
 }
 
-function workerClient(url: string): WorkerClient {
-  return { url, focus: vi.fn().mockResolvedValue(undefined), postMessage: vi.fn() };
+function workerClient(url: string, focused = false): WorkerClient {
+  return { url, focused, focus: vi.fn().mockResolvedValue(undefined), postMessage: vi.fn() };
+}
+
+function pushEvent(payload?: unknown) {
+  return {
+    data: payload === undefined ? null : { text: () => JSON.stringify(payload) },
+    waitUntil: vi.fn(),
+  };
+}
+
+function sessionPush(sessionId: string) {
+  return {
+    type: 'session-status',
+    sessionId,
+    title: 'Alpha',
+    body: 'Needs your input before it can continue.',
+    tag: `hurrdurr-session-${sessionId}`,
+    requireInteraction: true,
+  };
 }
 
 describe('service worker cache rules', () => {
@@ -225,8 +262,88 @@ describe('service worker cache rules', () => {
     await event.waitUntil.mock.calls[0]?.[0];
 
     expect(worker.claim).toHaveBeenCalled();
-    expect(worker.caches.delete).toHaveBeenCalledWith('hurrdurr-shell-v5');
-    expect(worker.caches.delete).not.toHaveBeenCalledWith('hurrdurr-shell-v6');
+    expect(worker.caches.delete).toHaveBeenCalledWith('hurrdurr-shell-v6');
+    expect(worker.caches.delete).not.toHaveBeenCalledWith('hurrdurr-shell-v7');
+  });
+});
+
+describe('service worker push delivery', () => {
+  it('shows an operating-system notification when no window is focused', async () => {
+    const worker = await loadServiceWorker();
+    worker.matchAll.mockResolvedValue([workerClient(`${ORIGIN}/`, false)]);
+    const event = pushEvent(sessionPush('live:t99'));
+
+    worker.listeners.push!(event);
+    await event.waitUntil.mock.calls[0]?.[0];
+
+    expect(worker.showNotification).toHaveBeenCalledWith(
+      'Alpha',
+      expect.objectContaining({
+        body: 'Needs your input before it can continue.',
+        tag: 'hurrdurr-session-live:t99',
+        badge: '/icons/badge-72.png',
+        data: { sessionId: 'live:t99' },
+        requireInteraction: true,
+      }),
+    );
+  });
+
+  it('hands a focused window the notice instead of alerting over it', async () => {
+    const worker = await loadServiceWorker();
+    const client = workerClient(`${ORIGIN}/?session=live%3At1`, true);
+    worker.matchAll.mockResolvedValue([client]);
+    const event = pushEvent(sessionPush('live:t99'));
+
+    worker.listeners.push!(event);
+    await event.waitUntil.mock.calls[0]?.[0];
+
+    expect(client.postMessage).toHaveBeenCalledWith({
+      type: 'hurrdurr:push',
+      notice: expect.objectContaining({ sessionId: 'live:t99' }),
+    });
+    expect(worker.showNotification).not.toHaveBeenCalled();
+  });
+
+  it('ignores a focused window from another origin', async () => {
+    const worker = await loadServiceWorker();
+    worker.matchAll.mockResolvedValue([workerClient('https://example.com/', true)]);
+    const event = pushEvent(sessionPush('live:t99'));
+
+    worker.listeners.push!(event);
+    await event.waitUntil.mock.calls[0]?.[0];
+
+    expect(worker.showNotification).toHaveBeenCalledTimes(1);
+  });
+
+  it('never throws on an unreadable payload', async () => {
+    const worker = await loadServiceWorker();
+    const event = {
+      data: { text: () => 'not json' },
+      waitUntil: vi.fn(),
+    };
+
+    expect(() => worker.listeners.push!(event)).not.toThrow();
+    expect(worker.showNotification).not.toHaveBeenCalled();
+  });
+
+  it('re-subscribes and re-registers after the browser rotates a subscription', async () => {
+    const worker = await loadServiceWorker();
+    const event = {
+      oldSubscription: { options: { applicationServerKey: 'previous-key' } },
+      waitUntil: vi.fn(),
+    };
+
+    worker.listeners.pushsubscriptionchange!(event);
+    await event.waitUntil.mock.calls[0]?.[0];
+
+    expect(worker.pushManager.subscribe).toHaveBeenCalledWith({
+      userVisibleOnly: true,
+      applicationServerKey: 'previous-key',
+    });
+    expect(worker.fetch).toHaveBeenCalledWith(
+      '/api/push/subscriptions',
+      expect.objectContaining({ method: 'POST' }),
+    );
   });
 });
 

@@ -95,6 +95,10 @@ API/transcript responses in the service worker.
 - Do not mutate or close existing user terminals for tests. Create uniquely
   named test-owned terminals, then kill and remove only those terminals.
 - Do not stop, restart, or update the user's Herdr Core daemon.
+- Push notification state in `HURRDURR_STATE_DIR/push` contains the VAPID private key
+  and capability-URL subscription endpoints. Never log, commit, or return it from an
+  API; `GET /api/push/key` exposes only the public key. Detection belongs on the
+  backend, because a suspended mobile PWA runs no page JavaScript.
 
 ## Testing changes
 

@@ -118,6 +118,17 @@ async function sessionDiffRequest(path: string): Promise<SessionDiff> {
   return diff;
 }
 
+export interface PushSubscriptionBody {
+  endpoint: string;
+  keys: { p256dh: string; auth: string };
+}
+
+export interface PushTestResult {
+  delivered: number;
+  pruned: number;
+  failed: number;
+}
+
 export const api = {
   bootstrap: () => request<BootstrapData>('/api/bootstrap'),
   models: () => request<{ models: ModelInfo[] }>('/api/models'),
@@ -194,6 +205,17 @@ export const api = {
       `/api/sessions/live/${encodeURIComponent(session.paneId ?? '')}/close`,
       post({ confirm: true, expectedPath: session.path }),
     ),
+  push: {
+    key: () => request<{ publicKey: string }>('/api/push/key'),
+    subscribe: (subscription: PushSubscriptionBody) =>
+      request<{ id: string }>('/api/push/subscriptions', post(subscription)),
+    unsubscribe: (endpoint: string) =>
+      request<{ removed: boolean }>('/api/push/subscriptions', {
+        method: 'DELETE',
+        body: JSON.stringify({ endpoint }),
+      }),
+    test: () => request<PushTestResult>('/api/push/test', post({})),
+  },
 };
 
 export function subscribe(

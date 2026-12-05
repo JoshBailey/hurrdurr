@@ -13,6 +13,7 @@ import {
   PROMPT_BODY_LIMIT_BYTES,
 } from '../shared/attachments';
 import { MAX_FILE_PATH_LENGTH } from '../shared/file-links';
+import { testNotice } from '../shared/notifications';
 import type { ServerEvent } from '../shared/types';
 import type { AppConfig } from './config';
 import { ServiceError } from './errors';
@@ -22,8 +23,10 @@ import { FILE_CONTENT_SECURITY_POLICY, LocalFileService } from './local-files';
 import { PiModelCatalog } from './pi-models';
 import { PiSessionStore } from './pi-sessions';
 import { PromptAttachmentStore } from './prompt-attachments';
+import { PushService, type PushSender } from './push-service';
 import { SessionService } from './session-service';
 import { SessionWorkspaceStore } from './session-workspaces';
+import { StatusMonitor } from './status-monitor';
 
 const targetSchema = z.object({ expectedPath: z.string().max(4096).optional() });
 // Pi resolves fuzzy patterns such as `sonnet` or `provider/id`. Reject values that
@@ -87,6 +90,24 @@ const deleteWorkspaceSchema = resumeSchema.extend({
   discard: z.boolean().optional(),
 });
 const paneParamsSchema = z.object({ paneId: z.string().min(1).max(100) });
+// Push endpoints are capability URLs handed out by the browser's push service; anything
+// that is not HTTPS could never deliver, so reject it instead of storing dead state.
+const pushEndpointSchema = z
+  .string()
+  .min(16)
+  .max(2048)
+  .refine((value) => {
+    try {
+      return new URL(value).protocol === 'https:';
+    } catch {
+      return false;
+    }
+  }, 'Push endpoints must be HTTPS URLs.');
+const pushSubscriptionSchema = z.object({
+  endpoint: pushEndpointSchema,
+  keys: z.object({ p256dh: z.string().min(16).max(200), auth: z.string().min(8).max(100) }),
+});
+const pushRemoveSchema = z.object({ endpoint: pushEndpointSchema });
 const expectedPathQuerySchema = z.object({ expectedPath: z.string().max(4096).optional() });
 const historyQuerySchema = z.object({ path: z.string().min(1).max(4096) });
 const absolutePathString = (label: string) =>
@@ -123,7 +144,12 @@ function allowedOrigin(request: FastifyRequest, config: AppConfig): boolean {
   return allowed.has(origin.replace(/\/$/, ''));
 }
 
-export async function buildApp(config: AppConfig) {
+export interface AppDependencies {
+  /** Overrides push delivery so API tests never reach a real push service. */
+  sendPush?: PushSender;
+}
+
+export async function buildApp(config: AppConfig, dependencies: AppDependencies = {}) {
   const app = Fastify({ logger: true, bodyLimit: 256 * 1024 });
   const store = new PiSessionStore(config.piSessionsDir);
   const herdr = new HerdrClient(
@@ -149,6 +175,17 @@ export async function buildApp(config: AppConfig) {
     app.log.error({ err: error }, 'Pi session file watcher failed to observe a change');
   });
   const models = new PiModelCatalog(resolve(config.piAgentDir, 'bin', 'pi'));
+  const push = await PushService.open(config.stateDir, config.pushSubject, {
+    ...(dependencies.sendPush ? { send: dependencies.sendPush } : {}),
+    warning: (message) => app.log.warn(message),
+  });
+  // Lives on the server because a suspended phone observes nothing; see status-monitor.
+  const monitor = new StatusMonitor(
+    () => service.liveRevision(),
+    () => service.liveSessions(),
+    push,
+    app.log,
+  );
 
   app.addHook('onRequest', async (request, reply) => {
     if (request.url.startsWith('/api/')) reply.header('Cache-Control', 'no-store');
@@ -170,6 +207,25 @@ export async function buildApp(config: AppConfig) {
 
   app.get('/api/health', async () => ({ ok: true }));
   app.get('/api/bootstrap', async () => service.bootstrap());
+  app.get('/api/push/key', async () => ({ publicKey: push.publicKey }));
+  app.post('/api/push/subscriptions', async (request) => {
+    const subscription = await push.addSubscription(pushSubscriptionSchema.parse(request.body));
+    return { id: subscription.id };
+  });
+  app.delete('/api/push/subscriptions', async (request) => {
+    const { endpoint } = pushRemoveSchema.parse(request.body);
+    return { removed: await push.removeSubscription(endpoint) };
+  });
+  app.post('/api/push/test', async () => {
+    if (!push.hasSubscriptions()) {
+      throw new ServiceError(
+        409,
+        'no_push_subscriptions',
+        'Enable notifications on a device before sending a test notification.',
+      );
+    }
+    return push.send(testNotice());
+  });
   app.get('/api/files', async (request, reply) => {
     const { path, cwd } = fileQuerySchema.parse(request.query);
     const file = await files.read(path, cwd);
@@ -303,8 +359,14 @@ export async function buildApp(config: AppConfig) {
     });
   });
 
-  app.addHook('onReady', async () => watcher.start(config.piSessionsDir));
-  app.addHook('onClose', async () => watcher.close());
+  app.addHook('onReady', async () => {
+    watcher.start(config.piSessionsDir);
+    monitor.start();
+  });
+  app.addHook('onClose', async () => {
+    monitor.stop();
+    await watcher.close();
+  });
 
   app.setErrorHandler((error, _request, reply) => {
     if (error instanceof ServiceError) {
