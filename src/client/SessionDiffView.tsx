@@ -11,23 +11,21 @@ function errorMessage(error: unknown): string {
 
 const COPY_FEEDBACK_MS = 2000;
 
-function PathButton({
-  label,
+function WorkspacePathButton({
   path,
   copied,
   onCopy,
 }: {
-  label: 'project' | 'worktree';
   path: string;
   copied: boolean;
-  onCopy: (label: 'project' | 'worktree', path: string) => Promise<void>;
+  onCopy: (path: string) => Promise<void>;
 }) {
   return (
     <button
       className={`workspace-path-button${copied ? ' is-copied' : ''}`}
       type="button"
-      onClick={() => void onCopy(label, path)}
-      aria-label={copied ? `Copied ${label} path` : `Copy ${label} path: ${path}`}
+      onClick={() => void onCopy(path)}
+      aria-label={copied ? 'Copied workspace path' : `Copy workspace path: ${path}`}
     >
       <span className="workspace-path-text">{path}</span>
       {copied && (
@@ -107,11 +105,11 @@ export function SessionDiffView({
     [],
   );
 
-  const copyPath = async (label: 'project' | 'worktree', path: string) => {
+  const copyPath = async (path: string) => {
     try {
       await navigator.clipboard.writeText(path);
     } catch {
-      setCopyError(`Could not copy the ${label} path. Select it and copy it manually.`);
+      setCopyError('Could not copy the workspace path. Select it and copy it manually.');
       return;
     }
     setCopyError(undefined);
@@ -170,39 +168,21 @@ export function SessionDiffView({
 
   const stats = diff ? summarize(diff.patch) : undefined;
   const archived = diff?.workspace.archived;
-  const projectPath = diff?.workspace.projectPath || session.cwd;
-  const worktreePath = diff?.workspace.worktreePath;
-  const branch = diff?.workspace.branch;
+  const workspacePath = diff?.workspace.worktreePath;
   return (
     <section className="working-tree-view" aria-label="Session changes">
       <div className="working-tree-toolbar">
         <div className="working-tree-heading">
           <strong>Session changes</strong>
           <span className="workspace-paths">
-            {projectPath ? (
-              <PathButton
-                label="project"
-                path={projectPath}
-                copied={copiedPath === projectPath}
-                onCopy={copyPath}
-              />
-            ) : (
-              <span className="workspace-path-missing">Unknown project</span>
-            )}
-            {worktreePath && (
-              <PathButton
-                label="worktree"
-                path={worktreePath}
-                copied={copiedPath === worktreePath}
+            {workspacePath && (
+              <WorkspacePathButton
+                path={workspacePath}
+                copied={copiedPath === workspacePath}
                 onCopy={copyPath}
               />
             )}
           </span>
-          {(branch || archived) && (
-            <span className="workspace-details">
-              {[branch, archived ? 'Archived' : undefined].filter(Boolean).join(' · ')}
-            </span>
-          )}
           {diff?.patch && stats && (
             <div className="working-tree-summary">
               <span>

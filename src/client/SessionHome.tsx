@@ -2,19 +2,9 @@ import { useMemo, useState } from 'react';
 
 import type { BootstrapData, ProjectInfo, SessionSummary } from '../shared/types';
 import { NotificationToggle } from './NotificationToggle';
+import { repositoryName } from './session-names';
 import { StatusBadge } from './StatusBadge';
 import type { NotificationControls } from './useNotifications';
-
-function repositoryName(session: SessionSummary, projects: ProjectInfo[]): string {
-  if (session.repositoryName) return session.repositoryName;
-  const cwd = session.cwd.replace(/\/+$/, '');
-  const project = projects.find((candidate) => {
-    const path = candidate.path.replace(/\/+$/, '');
-    return cwd === path || cwd.startsWith(`${path}/`);
-  });
-  if (project) return project.name;
-  return cwd.split('/').at(-1) || 'Unknown repository';
-}
 
 function ArchiveIcon() {
   return (

@@ -91,8 +91,7 @@ function renderView(
   );
 }
 
-const projectButtonName = `Copy project path: ${PROJECT_PATH}`;
-const worktreeButtonName = `Copy worktree path: ${WORKTREE_PATH}`;
+const workspaceButtonName = `Copy workspace path: ${WORKTREE_PATH}`;
 
 describe('SessionDiffView toolbar', () => {
   it('loads changes automatically and offers no manual refresh control', async () => {
@@ -116,35 +115,28 @@ describe('SessionDiffView toolbar', () => {
     await waitFor(() => expect(mocks.sessionDiff).toHaveBeenCalledTimes(2));
   });
 
-  it('shows project path and worktree path on separate lines with branch apart', async () => {
+  it('shows only the workspace path in the toolbar', async () => {
     mocks.sessionDiff.mockResolvedValue(diff());
     renderView();
 
-    const projectButton = await screen.findByRole('button', { name: projectButtonName });
-    const worktreeButton = screen.getByRole('button', { name: worktreeButtonName });
-
-    expect(projectButton.textContent).toBe(PROJECT_PATH);
-    expect(worktreeButton.textContent).toBe(WORKTREE_PATH);
-    expect(projectButton.parentElement?.className).toBe('workspace-paths');
-    expect(worktreeButton.parentElement).toBe(projectButton.parentElement);
-    expect(projectButton.parentElement?.contains(worktreeButton)).toBe(true);
-
-    const details = projectButton
-      .closest('.working-tree-heading')
-      ?.querySelector('.workspace-details');
-    expect(details?.textContent).toBe(BRANCH);
-    expect(details?.contains(worktreeButton)).toBe(false);
+    const workspaceButton = await screen.findByRole('button', { name: workspaceButtonName });
+    expect(workspaceButton.textContent).toBe(WORKTREE_PATH);
+    expect(workspaceButton.parentElement?.className).toBe('workspace-paths');
+    expect(screen.queryByText(PROJECT_PATH)).toBeNull();
+    expect(screen.queryByText(BRANCH)).toBeNull();
+    expect(document.querySelector('.workspace-details')).toBeNull();
   });
 
-  it('keeps archived status with the branch line', async () => {
+  it('omits the project path and archived label for archived workspaces', async () => {
     mocks.sessionDiff.mockResolvedValue(diff({ archived: true }));
     renderView();
 
-    await screen.findByRole('button', { name: projectButtonName });
-    expect(screen.getByText(`${BRANCH} · Archived`)).toBeTruthy();
+    await screen.findByRole('button', { name: workspaceButtonName });
+    expect(screen.queryByText(PROJECT_PATH)).toBeNull();
+    expect(screen.queryByText(/Archived/)).toBeNull();
   });
 
-  it('omits the worktree path button until a path is known', async () => {
+  it('omits the workspace path button until the diff is known', async () => {
     let resolveDiff: ((value: SessionDiff) => void) | undefined;
     mocks.sessionDiff.mockImplementation(
       () =>
@@ -154,68 +146,50 @@ describe('SessionDiffView toolbar', () => {
     );
     renderView();
 
-    expect(screen.getByRole('button', { name: projectButtonName })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /worktree path/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /copy .* path/i })).toBeNull();
 
     await act(async () => {
       resolveDiff?.(diff());
     });
-    expect(await screen.findByRole('button', { name: worktreeButtonName })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: workspaceButtonName })).toBeTruthy();
   });
 
-  it('shows no path button when the project path is unknown', async () => {
+  it('shows no path button when the diff cannot be read', async () => {
     mocks.sessionDiff.mockRejectedValue(new Error('Could not read session changes.'));
     renderView({ summary: session({ cwd: '' }) });
 
     expect(await screen.findByRole('alert')).toBeTruthy();
-    expect(screen.getByText('Unknown project')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /copy .* path/i })).toBeNull();
   });
 });
 
 describe('SessionDiffView path copying', () => {
-  it('writes the full path to the clipboard and clears the copied feedback', async () => {
+  it('writes the workspace path to the clipboard and clears the copied feedback', async () => {
     mocks.sessionDiff.mockResolvedValue(diff());
     renderView();
 
-    const projectButton = await screen.findByRole('button', { name: projectButtonName });
+    const workspaceButton = await screen.findByRole('button', { name: workspaceButtonName });
     vi.useFakeTimers();
     try {
-      fireEvent.click(projectButton);
+      fireEvent.click(workspaceButton);
       await act(async () => {
         await Promise.resolve();
         await Promise.resolve();
       });
 
-      expect(mocks.writeText).toHaveBeenCalledWith(PROJECT_PATH);
-      const copiedButton = screen.getByRole('button', { name: 'Copied project path' });
+      expect(mocks.writeText).toHaveBeenCalledWith(WORKTREE_PATH);
+      const copiedButton = screen.getByRole('button', { name: 'Copied workspace path' });
       expect(copiedButton.className).toContain('is-copied');
-      expect(copiedButton.textContent).toBe(`${PROJECT_PATH}Copied`);
-      expect(screen.queryByRole('button', { name: worktreeButtonName })).toBeTruthy();
+      expect(copiedButton.textContent).toBe(`${WORKTREE_PATH}Copied`);
 
       act(() => {
         vi.advanceTimersByTime(2000);
       });
-      expect(screen.getByRole('button', { name: projectButtonName })).toBeTruthy();
+      expect(screen.getByRole('button', { name: workspaceButtonName })).toBeTruthy();
       expect(screen.queryByText('Copied')).toBeNull();
     } finally {
       vi.useRealTimers();
     }
-  });
-
-  it('copies the worktree path independently of the project path', async () => {
-    mocks.sessionDiff.mockResolvedValue(diff());
-    renderView();
-
-    const worktreeButton = await screen.findByRole('button', { name: worktreeButtonName });
-    await act(async () => {
-      fireEvent.click(worktreeButton);
-    });
-
-    expect(mocks.writeText).toHaveBeenCalledWith(WORKTREE_PATH);
-    expect(mocks.writeText).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole('button', { name: 'Copied worktree path' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: projectButtonName })).toBeTruthy();
   });
 
   it('reports clipboard failures and keeps the diff visible', async () => {
@@ -223,14 +197,14 @@ describe('SessionDiffView path copying', () => {
     mocks.sessionDiff.mockResolvedValue(diff());
     renderView();
 
-    const projectButton = await screen.findByRole('button', { name: projectButtonName });
+    const workspaceButton = await screen.findByRole('button', { name: workspaceButtonName });
     await act(async () => {
-      fireEvent.click(projectButton);
+      fireEvent.click(workspaceButton);
     });
 
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toBe(
-      'Could not copy the project path. Select it and copy it manually.',
+      'Could not copy the workspace path. Select it and copy it manually.',
     );
     expect(screen.queryByText('Copied')).toBeNull();
     expect(screen.getByText('1 file changed')).toBeTruthy();

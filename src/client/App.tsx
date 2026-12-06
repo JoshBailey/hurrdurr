@@ -316,6 +316,7 @@ export default function App() {
       summary={selected}
       detail={detail}
       busy={busy}
+      projects={data?.projects ?? []}
       desktop={desktop}
       initialDraft={draftsRef.current.get(selected.id) ?? ''}
       onDraftChange={(draft) => updateDraft(selected.id, draft)}

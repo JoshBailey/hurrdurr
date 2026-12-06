@@ -859,3 +859,35 @@ describe('SessionView composer', () => {
     await waitFor(() => expect(mocks.prompt).toHaveBeenCalledWith(doneSummary, 'Next task', []));
   });
 });
+
+describe('SessionView header', () => {
+  it('shows the repository name instead of the working directory path', () => {
+    const summary = { ...liveSession('idle'), repositoryName: 'hurrdurr' };
+    render(<SessionView summary={summary} detail={undefined} {...props()} />);
+
+    expect(screen.getByText('hurrdurr')).toBeTruthy();
+    expect(screen.queryByText('/tmp/project')).toBeNull();
+  });
+
+  it('uses the matching project name when the summary has no repository name', () => {
+    const summary = { ...liveSession('idle'), cwd: '/tmp/projects/alpha/packages/app' };
+    render(
+      <SessionView
+        summary={summary}
+        detail={undefined}
+        projects={[{ name: 'alpha', path: '/tmp/projects/alpha' }]}
+        {...props()}
+      />,
+    );
+
+    expect(screen.getByText('alpha')).toBeTruthy();
+    expect(screen.queryByText(/\/tmp\/projects/)).toBeNull();
+  });
+
+  it('falls back to the working directory basename', () => {
+    const summary = { ...liveSession('idle'), cwd: '/tmp/elsewhere/beta' };
+    render(<SessionView summary={summary} detail={undefined} {...props()} />);
+
+    expect(screen.getByText('beta')).toBeTruthy();
+  });
+});

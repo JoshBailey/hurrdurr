@@ -2315,10 +2315,6 @@ button.subagent-panel-row[aria-expanded='true'] {
   color: var(--success);
   font-weight: 800;
 }
-.working-tree-toolbar .workspace-path-missing,
-.working-tree-toolbar .workspace-details {
-  margin-top: 7px;
-}
 .workspace-copy-error {
   margin: 8px 12px;
   color: var(--danger);

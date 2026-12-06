@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import type {
   ContextUsage,
+  ProjectInfo,
   PromptAttachment,
   SessionDetail,
   SessionSummary,
@@ -11,6 +12,7 @@ import { ConfirmDialog } from './ConfirmDialog';
 import { PromptComposer } from './PromptComposer';
 import { RenameSessionDialog } from './RenameSessionDialog';
 import { SessionDiffView } from './SessionDiffView';
+import { repositoryName } from './session-names';
 import { SubagentPanel } from './SubagentPanel';
 import { TaskPanel } from './TaskPanel';
 import { Transcript } from './Transcript';
@@ -98,6 +100,7 @@ export function SessionView({
   summary,
   detail,
   busy,
+  projects = [],
   desktop = false,
   initialDraft = '',
   onDraftChange,
@@ -111,6 +114,7 @@ export function SessionView({
   summary: SessionSummary;
   detail?: SessionDetail;
   busy: boolean;
+  projects?: ProjectInfo[];
   desktop?: boolean;
   initialDraft?: string;
   onDraftChange?: (draft: string) => void;
@@ -216,10 +220,7 @@ export function SessionView({
         )}
         <button className="session-title" type="button" onClick={() => void onRefresh()}>
           <strong>{summary.name}</strong>
-          <span>
-            {summary.cwd || 'Unknown directory'}
-            {summary.workspaceLabel ? ` · ${summary.workspaceLabel}` : ''}
-          </span>
+          <span>{repositoryName(summary, projects)}</span>
         </button>
         {isLive && (
           <button
