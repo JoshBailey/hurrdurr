@@ -115,6 +115,28 @@ describe('SessionDiffView toolbar', () => {
     await waitFor(() => expect(mocks.sessionDiff).toHaveBeenCalledTimes(2));
   });
 
+  it('does not reload when the parent re-renders with an equivalent summary', async () => {
+    mocks.sessionDiff.mockResolvedValue(diff());
+    const { rerender } = renderView();
+
+    expect(await screen.findByText('1 file changed')).toBeTruthy();
+    expect(mocks.sessionDiff).toHaveBeenCalledTimes(1);
+
+    // Bootstrap polling rebuilds summary objects on every transcript event, so an
+    // equivalent object must not restart the diff request and flash the toolbar.
+    rerender(
+      <SessionDiffView
+        session={session()}
+        refreshRevision="1"
+        onChanged={vi.fn().mockResolvedValue(undefined)}
+        onDeleted={vi.fn()}
+      />,
+    );
+
+    expect(mocks.sessionDiff).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('1 file changed')).toBeTruthy();
+  });
+
   it('shows only the workspace path in the toolbar', async () => {
     mocks.sessionDiff.mockResolvedValue(diff());
     renderView();
@@ -237,6 +259,13 @@ describe('SessionDiffView refresh indicator', () => {
     const summary = document.querySelector('.working-tree-summary');
     expect(summary?.textContent).toBe('1 file changed+1−1');
     expect(screen.queryByText(/Refreshing/)).toBeNull();
+    // A background reload must not flash the workspace controls into their disabled style.
+    expect(
+      (screen.getByRole('button', { name: 'Archive workspace' }) as HTMLButtonElement).disabled,
+    ).toBe(false);
+    expect(
+      (screen.getByRole('button', { name: 'Delete workspace' }) as HTMLButtonElement).disabled,
+    ).toBe(false);
 
     await act(async () => {
       resolveSecond?.(diff());

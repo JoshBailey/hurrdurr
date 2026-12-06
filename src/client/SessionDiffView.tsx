@@ -91,12 +91,17 @@ export function SessionDiffView({
     }
   }, []);
 
+  // Bootstrap polling hands back a freshly built summary object on every transcript event,
+  // even when nothing about this session changed. Reloading on the summary's content instead
+  // of its object identity keeps the toolbar from re-fetching (and briefly disabling its
+  // actions) every few seconds while another session is writing.
+  const sessionSignature = JSON.stringify(session);
   useEffect(() => {
     void load();
     return () => {
       requestId.current += 1;
     };
-  }, [load, refreshRevision, session]);
+  }, [load, refreshRevision, sessionSignature]);
 
   useEffect(
     () => () => {
@@ -206,7 +211,7 @@ export function SessionDiffView({
               className="secondary-button"
               type="button"
               onClick={() => void archive()}
-              disabled={actionBusy || loading}
+              disabled={actionBusy}
             >
               Archive workspace
             </button>
@@ -215,7 +220,7 @@ export function SessionDiffView({
             className="secondary-button danger-button"
             type="button"
             onClick={() => void remove()}
-            disabled={actionBusy || loading}
+            disabled={actionBusy}
           >
             Delete workspace
           </button>
