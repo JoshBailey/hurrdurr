@@ -221,9 +221,16 @@ export function subscribe(
   onSessionsChanged: () => void,
   onTranscriptChanged: (path: string) => void,
   onConnectionChange?: (connected: boolean) => void,
+  onOpen?: () => void,
 ): () => void {
   const source = new EventSource('/api/events');
-  source.onopen = () => onConnectionChange?.(true);
+  source.onopen = () => {
+    onConnectionChange?.(true);
+    // The server re-baselines silently on every connection: its first revision poll
+    // emits nothing, so a page that was suspended across a status change would keep the
+    // stale snapshot it froze with. Re-read state on every open, including the first.
+    onOpen?.();
+  };
   // Fired both when the tailnet connection drops and while the browser retries it; the
   // stream reconnects on its own, so this only needs to drive a "not connected" notice.
   source.onerror = () => onConnectionChange?.(false);

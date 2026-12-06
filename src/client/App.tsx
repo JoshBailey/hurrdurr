@@ -226,9 +226,25 @@ export default function App() {
           void refreshBootstrap().catch(() => undefined);
         },
         setStreamConnected,
+        () => {
+          void refreshAll().catch(reportError);
+        },
       ),
     [refreshAll, refreshBootstrap, refreshDetail, reportError, setStreamConnected],
   );
+
+  // A suspended phone resumes the page without replaying what it missed: the event stream
+  // was dropped (and re-baselines silently on reconnect), and transcript changes that
+  // happened meanwhile are gone. Re-read state whenever the page becomes visible again,
+  // otherwise a session that settled while the app was backgrounded stays "working" and
+  // its composer stays in stop mode.
+  useEffect(() => {
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') void refreshAll().catch(reportError);
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => document.removeEventListener('visibilitychange', onVisibilityChange);
+  }, [refreshAll, reportError]);
 
   useEffect(() => {
     if (!newOpen) return;

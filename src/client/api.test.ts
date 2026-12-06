@@ -156,6 +156,21 @@ describe('subscribe', () => {
     source.onopen!();
     expect(onConnectionChange).toHaveBeenLastCalledWith(true);
   });
+
+  it('asks the caller to re-read state whenever the stream opens', () => {
+    vi.stubGlobal('EventSource', FakeEventSource);
+    const onOpen = vi.fn();
+    subscribe(vi.fn(), vi.fn(), vi.fn(), onOpen);
+    const source = FakeEventSource.instances[0]!;
+
+    expect(onOpen).not.toHaveBeenCalled();
+    source.onopen!();
+    // The server's first poll after a connection is silent, so every open — including a
+    // reconnect after the page was suspended — must make the client fetch its own state.
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    source.onopen!();
+    expect(onOpen).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe('connection failures', () => {

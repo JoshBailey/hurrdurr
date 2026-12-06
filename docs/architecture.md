@@ -226,7 +226,8 @@ only place mutation policy lives.
 6. **Live updates** — `SessionFileWatcher` (chokidar, `.jsonl`, depth 2, 100ms debounce,
    `awaitWriteFinish`) → `invalidateHistory()` and SSE `transcript-changed`; SSE also polls
    `liveRevision()` every 2s and emits `sessions-changed` when the tuple
-   `[paneId, status, turn, path]` changes. The first poll never emits.
+   `[paneId, status, turn, path]` changes. The first poll never emits, so the page re-reads
+   state itself when the stream opens or the page becomes visible again.
 7. **Session diff** — `liveDiff` requires the workspace worktree to be the pane's cwd
    (realpath compare), then `readSessionDiff`; `historyDiff` uses the archived branch tree.
 8. **Host file fetch** — Markdown link → `resolveFileLink` → `GET /api/files?path=&cwd=` →
@@ -295,7 +296,10 @@ Error envelope is always `{error:{code,message}}`. Every mutating live request c
 2. `openSession` pushes history, clears `detail`, fetches detail, and applies the result
    only if the selection is still current.
 3. One `EventSource`: `sessions-changed` → `refreshAll()`; `transcript-changed` →
-   `refreshDetail(current)` when the path matches; bootstrap refresh on every event.
+   `refreshDetail(current)` when the path matches; bootstrap refresh on every event. Every
+   stream open (including a reconnect) and every return to a visible page also refresh:
+   the server's first poll after a connection only re-baselines, so a suspended mobile
+   page would otherwise keep the status it froze with.
 4. `popstate` re-reads the URL. `key={selected.id}` remounts `SessionView`, which seeds its
    draft from a `Map` held in a ref so drafts survive session switches.
 5. A dropped stream raises the "not connected" notice only after 5s down; a fetch rejection
@@ -377,7 +381,9 @@ dist/client/                          # Vite build output served in production
 - The watcher emits `watch-error`, not `error`: emitting reserved `error` with no listener
   would crash the process.
 - `liveRevision()` starts from `''` so the first poll is silent; a revision change is
-  `[paneId, status, turn, path]`, not transcript content.
+  `[paneId, status, turn, path]`, not transcript content. That applies to every connection,
+  including a reconnect: a page suspended across a status change must refresh on `ready` /
+  `visibilitychange`, because no event will replay the transition.
 - Herdr `snapshot()` filters on exact `agent === 'pi'`; `isPiAgent` is only a later
   refinement, so a pane exposing just `display_agent` never reaches it.
 - An empty `pi.session` label is falsy and treated as absent.

@@ -105,7 +105,7 @@ beforeEach(() => {
       archived: false,
     },
   });
-  mocks.subscribe.mockReturnValue(vi.fn());
+  mocks.subscribe.mockReset().mockReturnValue(vi.fn());
 });
 
 afterEach(() => {
@@ -328,6 +328,55 @@ describe('App session location', () => {
 
     await waitFor(() => expect(mocks.liveDetail).toHaveBeenCalledTimes(2));
     expect(await screen.findByRole('button', { name: 'Back to sessions' })).toBeTruthy();
+  });
+});
+
+describe('App live status refresh', () => {
+  const workingData: BootstrapData = {
+    ...bootstrapData,
+    liveSessions: [{ ...liveSession, status: 'working' }],
+  };
+  const doneData: BootstrapData = {
+    ...bootstrapData,
+    liveSessions: [{ ...liveSession, status: 'done' }],
+  };
+
+  it('re-reads session status when the event stream opens again', async () => {
+    let onOpen: (() => void) | undefined;
+    mocks.subscribe.mockImplementation(
+      (
+        _sessions: () => void,
+        _transcript: (path: string) => void,
+        _connection?: (connected: boolean) => void,
+        open?: () => void,
+      ) => {
+        onOpen = open;
+        return vi.fn();
+      },
+    );
+    mocks.bootstrap.mockResolvedValueOnce(workingData).mockResolvedValue(doneData);
+
+    render(<App />);
+    expect(await screen.findByText('Working')).toBeTruthy();
+
+    // A reconnect after the page was suspended re-baselines silently on the server, so
+    // the client has to fetch the state it missed.
+    await act(async () => onOpen?.());
+
+    expect(await screen.findByText('Done')).toBeTruthy();
+  });
+
+  it('re-reads session status when the page becomes visible again', async () => {
+    mocks.bootstrap.mockResolvedValueOnce(workingData).mockResolvedValue(doneData);
+
+    render(<App />);
+    expect(await screen.findByText('Working')).toBeTruthy();
+
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+
+    expect(await screen.findByText('Done')).toBeTruthy();
   });
 });
 
