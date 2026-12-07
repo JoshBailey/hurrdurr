@@ -3,6 +3,7 @@ import { useEffect, useId, useState } from 'react';
 import type { ReactNode } from 'react';
 
 import { resolveFileLink } from '../shared/file-links';
+import { runCommandTitle } from '../shared/run-commands';
 import type { BashItem, DisplayContent, ToolItem } from '../shared/types';
 import { workspaceRelativePath } from '../shared/workspace-paths';
 import { DiffPatch } from './DiffPatch';
@@ -195,7 +196,12 @@ function presentTool(tool: ToolItem, cwd?: string): Presentation {
   }
 
   if (name === 'bash' && typeof args.command === 'string') {
-    return { kind: 'bash', action: 'Run', target: args.command, consumed: new Set(['command']) };
+    return {
+      kind: 'bash',
+      action: 'Run',
+      target: runCommandTitle(args.command),
+      consumed: new Set(['command']),
+    };
   }
 
   if (SEARCH_TOOLS.has(name)) {
@@ -680,6 +686,7 @@ function StandardToolCard({ tool, cwd }: { tool: ToolItem; cwd?: string }) {
 export function BashCard({ item }: { item: BashItem }) {
   const [expanded, setExpanded] = useState(false);
   const bodyId = useId();
+  const title = runCommandTitle(item.command);
   const failed = item.cancelled || (item.exitCode !== undefined && item.exitCode !== 0);
   const status = item.cancelled
     ? 'Cancelled'
@@ -691,11 +698,11 @@ export function BashCard({ item }: { item: BashItem }) {
   return (
     <article
       className={`tool-call ${failed ? 'error' : item.exitCode === undefined ? 'running' : 'completed'}${!expanded ? ' is-collapsed' : ''}`}
-      aria-label={`Run ${item.command}`}
+      aria-label={`Run ${title}`}
     >
       <CollapsibleToolHeader
         action="Run"
-        target={item.command}
+        target={title}
         status={status}
         expanded={expanded}
         controls={bodyId}

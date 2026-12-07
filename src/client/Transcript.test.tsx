@@ -633,6 +633,36 @@ describe('Transcript tool titles', () => {
 
     expect(screen.getByRole('article', { name: 'Read /tmp/a.ts' })).toBeDefined();
   });
+
+  it('hides the leading absolute cd wrapper from run titles', () => {
+    render(
+      <Transcript
+        cwd={workspace}
+        items={[
+          makeTool('bash', { command: `cd ${workspace} && npm test` }),
+          {
+            id: 'bash-run',
+            type: 'bash',
+            command: `cd ${workspace} && npm run build`,
+            output: '',
+            cancelled: false,
+            truncated: false,
+            timestamp: 1,
+          },
+        ]}
+      />,
+    );
+
+    expect(screen.getByRole('article', { name: 'Run npm test' })).toBeDefined();
+    expect(screen.getByRole('article', { name: 'Run npm run build' })).toBeDefined();
+    expect(screen.queryByText(new RegExp(workspace))).toBeNull();
+  });
+
+  it('keeps relative cd prefixes in run titles', () => {
+    render(<Transcript items={[makeTool('bash', { command: 'cd packages/app && npm test' })]} />);
+
+    expect(screen.getByRole('article', { name: 'Run cd packages/app && npm test' })).toBeDefined();
+  });
 });
 
 describe('Transcript file links', () => {
