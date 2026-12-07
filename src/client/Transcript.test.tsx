@@ -599,6 +599,42 @@ describe('Transcript tools', () => {
   });
 });
 
+describe('Transcript tool titles', () => {
+  const workspace = '/home/user/worktrees/project';
+
+  it('shows absolute tool targets relative to the workspace', () => {
+    render(
+      <Transcript
+        cwd={workspace}
+        items={[
+          makeTool('read', { path: `${workspace}/src/app.ts`, offset: 10, limit: 3 }),
+          makeTool('edit', {
+            path: `${workspace}/src/a.ts`,
+            oldText: 'const value = 1;\n',
+            newText: 'const value = 2;\n',
+          }),
+          makeTool('write', { path: `${workspace}/notes.md`, content: '# Notes' }),
+          makeTool('grep', { pattern: 'TODO', path: '/home/user/shared/lib.ts' }),
+        ]}
+      />,
+    );
+
+    expect(screen.getByRole('article', { name: 'Read src/app.ts:10–12' })).toBeDefined();
+    expect(screen.getByRole('article', { name: 'Edit src/a.ts' })).toBeDefined();
+    expect(screen.getByRole('article', { name: 'Write notes.md' })).toBeDefined();
+    expect(
+      screen.getByRole('article', { name: 'Search TODO in ../../shared/lib.ts' }),
+    ).toBeDefined();
+    expect(screen.queryByText(new RegExp(workspace))).toBeNull();
+  });
+
+  it('keeps absolute tool targets when no workspace is known', () => {
+    render(<Transcript items={[makeTool('read', { path: '/tmp/a.ts' })]} />);
+
+    expect(screen.getByRole('article', { name: 'Read /tmp/a.ts' })).toBeDefined();
+  });
+});
+
 describe('Transcript file links', () => {
   const project = '/home/user/project';
 

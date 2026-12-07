@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 
 import { resolveFileLink } from '../shared/file-links';
 import type { BashItem, DisplayContent, ToolItem } from '../shared/types';
+import { workspaceRelativePath } from '../shared/workspace-paths';
 import { DiffPatch } from './DiffPatch';
 import { ImageViewer } from './ImageViewer';
 import { JsonBlock } from './JsonBlock';
@@ -92,7 +93,12 @@ function readEditPairs(tool: ToolItem): EditPair[] | undefined {
     : undefined;
 }
 
-function presentTool(tool: ToolItem): Presentation {
+/**
+ * Builds the card title. File targets are shown relative to the session workspace
+ * (`cwd`) because Pi reports them as absolute host paths; the body and file links keep
+ * the original path.
+ */
+function presentTool(tool: ToolItem, cwd?: string): Presentation {
   const name = tool.name.toLowerCase();
   const args = tool.arguments;
 
@@ -161,7 +167,7 @@ function presentTool(tool: ToolItem): Presentation {
   if (name === 'read' && typeof args.path === 'string') {
     const offset = positiveInteger(args.offset);
     const limit = positiveInteger(args.limit);
-    let target = args.path;
+    let target = workspaceRelativePath(args.path, cwd);
     if (offset) target += `:${offset}`;
     if (limit) target += offset ? `–${offset + limit - 1}` : `:1–${limit}`;
     const consumed = new Set(['path']);
@@ -174,7 +180,7 @@ function presentTool(tool: ToolItem): Presentation {
     return {
       kind: 'edit',
       action: 'Edit',
-      target: args.path,
+      target: workspaceRelativePath(args.path, cwd),
       consumed: new Set(['path', 'edits', 'oldText', 'newText']),
     };
   }
@@ -183,7 +189,7 @@ function presentTool(tool: ToolItem): Presentation {
     return {
       kind: 'write',
       action: 'Write',
-      target: args.path,
+      target: workspaceRelativePath(args.path, cwd),
       consumed: new Set(['path', 'content']),
     };
   }
@@ -200,7 +206,7 @@ function presentTool(tool: ToolItem): Presentation {
     if (target !== undefined) {
       const consumed = new Set<string>(targetKey ? [targetKey] : ['queries']);
       if (typeof args.path === 'string') {
-        target += ` in ${args.path}`;
+        target += ` in ${workspaceRelativePath(args.path, cwd)}`;
         consumed.add('path');
       }
       return { kind: 'search', action: 'Search', target, consumed };
@@ -579,7 +585,7 @@ export function ToolCard({ tool, cwd }: { tool: ToolItem; cwd?: string }) {
 }
 
 function StandardToolCard({ tool, cwd }: { tool: ToolItem; cwd?: string }) {
-  const presentation = presentTool(tool);
+  const presentation = presentTool(tool, cwd);
   const { kind, action, target } = presentation;
   // Any tool can return image blocks, not just `read`: codemode's `image()`, MCP screenshot
   // tools, and extensions attach them to their tool result. An image is the payload, so the
