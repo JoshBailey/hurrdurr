@@ -297,15 +297,24 @@ Error envelope is always `{error:{code,message}}`. Every mutating live request c
    only if the selection is still current.
 3. One `EventSource`: `sessions-changed` → `refreshAll()`; `transcript-changed` →
    `refreshDetail(current)` when the path matches; bootstrap refresh on every event. Every
-   stream open (including a reconnect) and every return to a visible page also refresh:
-   the server's first poll after a connection only re-baselines, so a suspended mobile
-   page would otherwise keep the status it froze with.
-4. `popstate` re-reads the URL. `key={selected.id}` remounts `SessionView`, which seeds its
+   stream open (including a reconnect), every return to a visible page, bfcache `pageshow`,
+   and network recovery also refresh: the server's first poll after a connection only
+   re-baselines, so a suspended mobile page would otherwise keep the state it froze with.
+   Those resume refreshes retry while the page is visible because a waking phone often
+   becomes visible before Tailscale reconnects.
+4. `refreshBootstrap` reconciles the selection against fresh data. The selected session is
+   followed by pane ID, then by session ID or JSONL path, so a live session that ended
+   while the page was asleep moves to History (with its Resume action) instead of keeping
+   a dead pane and stale status. If neither list contains it, the selection and the
+   `?session=` parameter are dropped so the fresh list is visible. Bootstrap stamps
+   `serverTime` before reading state; replies that started earlier are discarded so a slow
+   stale read cannot clobber a newer one or clear a just-created selection.
+5. `popstate` re-reads the URL. `key={selected.id}` remounts `SessionView`, which seeds its
    draft from a `Map` held in a ref so drafts survive session switches.
-5. A dropped stream raises the "not connected" notice only after 5s down; a fetch rejection
+6. A dropped stream raises the "not connected" notice only after 5s down; a fetch rejection
    maps to `server_unreachable` (or `device_offline` when `navigator.onLine === false`) and
    bypasses the generic error toast.
-6. Mutations call `api.*`, then `refreshAll()`. Close returns to the list; archive/delete
+7. Mutations call `api.*`, then `refreshAll()`. Close returns to the list; archive/delete
    refresh the detail. The History list archives through the same
    `archiveWorkspaceWithConfirm` helper as the diff view, so both paths share the
    ignored-file confirmation.
@@ -383,7 +392,15 @@ dist/client/                          # Vite build output served in production
 - `liveRevision()` starts from `''` so the first poll is silent; a revision change is
   `[paneId, status, turn, path]`, not transcript content. That applies to every connection,
   including a reconnect: a page suspended across a status change must refresh on `ready` /
-  `visibilitychange`, because no event will replay the transition.
+  `visibilitychange`, because no event will replay the transition. A resume refresh can
+  fail while the tailnet is still coming back, so it retries instead of leaving the frozen
+  list on screen.
+- `BootstrapData.serverTime` is stamped before the state reads, not after. Concurrent
+  bootstraps can finish out of order, and the client drops replies whose start precedes
+  the last applied read; stamping at completion would rank stale, slow reads as newest.
+- A selected session that disappears from both live and history is intentionally dropped
+  rather than kept on screen. Matching by pane ID first, then session ID/path, lets an
+  ended session follow into History instead of looking active.
 - Herdr `snapshot()` filters on exact `agent === 'pi'`; `isPiAgent` is only a later
   refinement, so a pane exposing just `display_agent` never reaches it.
 - An empty `pi.session` label is falsy and treated as absent.

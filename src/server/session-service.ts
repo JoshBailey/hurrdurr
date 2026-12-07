@@ -128,6 +128,10 @@ export class SessionService {
   }
 
   async bootstrap(): Promise<BootstrapData> {
+    // Stamp before reading: concurrent bootstraps can finish out of order, and clients use
+    // this to keep an older read from overwriting a newer one. Stamping at completion
+    // would rank a slow, stale read above a fast, fresh one.
+    const serverTime = new Date().toISOString();
     const [projects, live, historical] = await Promise.all([
       this.projects(),
       this.liveSessions(),
@@ -155,7 +159,7 @@ export class SessionService {
       projects,
       liveSessions,
       historicalSessions,
-      serverTime: new Date().toISOString(),
+      serverTime,
     };
   }
 

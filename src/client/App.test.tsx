@@ -59,6 +59,18 @@ const bootstrapData: BootstrapData = {
   serverTime: '2026-01-01T00:00:00.000Z',
 };
 
+const endedSession: SessionSummary = {
+  id: 'history:ended',
+  kind: 'history',
+  path: '/tmp/session.jsonl',
+  name: 'Refresh test',
+  cwd: '/tmp/project',
+  preview: 'Still here',
+  messageCount: 1,
+  modified: '2026-01-01T00:00:00.000Z',
+  mapping: 'mapped',
+};
+
 const sessionDetail: SessionDetail = {
   summary: liveSession,
   items: [],
@@ -377,6 +389,99 @@ describe('App live status refresh', () => {
     });
 
     expect(await screen.findByText('Done')).toBeTruthy();
+  });
+
+  it('retries the resume refresh while the tailnet reconnects', async () => {
+    vi.useFakeTimers();
+    try {
+      mocks.bootstrap
+        .mockResolvedValueOnce(bootstrapData)
+        .mockRejectedValueOnce(new ApiError('off the tailnet', 'server_unreachable', 0))
+        .mockResolvedValue(doneData);
+
+      render(<App />);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(screen.getByText('Refresh test')).toBeTruthy();
+
+      // A phone can become visible before Tailscale is back; one failed read must not
+      // leave the frozen list on screen until the user taps Retry.
+      await act(async () => {
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1000);
+      });
+
+      expect(screen.getByText('Done')).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('App resumed selection', () => {
+  it('follows a live session into History when its pane ended while suspended', async () => {
+    window.history.replaceState({}, '', '/?session=live%3At99');
+    mocks.bootstrap.mockResolvedValueOnce(bootstrapData).mockResolvedValue({
+      ...bootstrapData,
+      liveSessions: [],
+      historicalSessions: [endedSession],
+    });
+    mocks.historyDetail.mockResolvedValue({ ...sessionDetail, summary: endedSession });
+
+    render(<App />);
+    expect(await screen.findByRole('button', { name: 'End session' })).toBeTruthy();
+
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+
+    expect(await screen.findByRole('button', { name: 'Resume' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'End session' })).toBeNull();
+    expect(mocks.historyDetail).toHaveBeenCalledWith('/tmp/session.jsonl');
+  });
+
+  it('returns to the session list when the selected session no longer exists', async () => {
+    window.history.replaceState({}, '', '/?session=live%3At99');
+    mocks.bootstrap.mockResolvedValueOnce(bootstrapData).mockResolvedValue({
+      ...bootstrapData,
+      liveSessions: [],
+    });
+
+    render(<App />);
+    expect(await screen.findByRole('button', { name: 'End session' })).toBeTruthy();
+
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+
+    expect(await screen.findByRole('button', { name: 'New Session' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'End session' })).toBeNull();
+    expect(new URL(window.location.href).searchParams.get('session')).toBeNull();
+  });
+
+  it('ignores an older bootstrap reply that would drop the selection', async () => {
+    window.history.replaceState({}, '', '/?session=live%3At99');
+    const fresh: BootstrapData = { ...bootstrapData, serverTime: '2026-01-01T00:00:10.000Z' };
+    const stale: BootstrapData = {
+      ...bootstrapData,
+      liveSessions: [],
+      serverTime: '2026-01-01T00:00:05.000Z',
+    };
+    mocks.bootstrap.mockResolvedValueOnce(fresh).mockResolvedValue(stale);
+
+    render(<App />);
+    expect(await screen.findByRole('button', { name: 'End session' })).toBeTruthy();
+
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await waitFor(() => expect(mocks.bootstrap).toHaveBeenCalledTimes(2));
+
+    expect(screen.getByRole('button', { name: 'End session' })).toBeTruthy();
+    expect(new URL(window.location.href).searchParams.get('session')).toBe('live:t99');
   });
 });
 
