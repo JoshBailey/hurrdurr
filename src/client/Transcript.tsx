@@ -1,3 +1,6 @@
+import { memo } from 'react';
+
+import { transcriptImageUrl } from '../shared/images';
 import type { DisplayContent, MessageItem, TranscriptItem } from '../shared/types';
 import { Markdown } from './Markdown';
 import { isDedicatedSubagentItem } from './SubagentPanel';
@@ -11,8 +14,10 @@ function Content({ content, cwd }: { content: DisplayContent[]; cwd?: string }) 
       <img
         className="message-image"
         key={index}
-        src={`data:${block.mimeType};base64,${block.data}`}
+        src={transcriptImageUrl(block.imageId)}
         alt="Session attachment"
+        loading="lazy"
+        decoding="async"
       />
     ) : (
       <Markdown key={index} text={block.text} cwd={cwd} />
@@ -20,7 +25,9 @@ function Content({ content, cwd }: { content: DisplayContent[]; cwd?: string }) 
   );
 }
 
-function MessageCard({ item, cwd }: { item: MessageItem; cwd?: string }) {
+// Items keep their identity across refreshes (see transcript-items.ts), so memoizing here
+// is what stops a live session from re-parsing every Markdown block on each update.
+const MessageCard = memo(function MessageCard({ item, cwd }: { item: MessageItem; cwd?: string }) {
   const label =
     item.role === 'user'
       ? 'You'
@@ -42,7 +49,7 @@ function MessageCard({ item, cwd }: { item: MessageItem; cwd?: string }) {
       {item.errorMessage && <p className="error-text">{item.errorMessage}</p>}
     </article>
   );
-}
+});
 
 export function Transcript({ items, cwd }: { items: TranscriptItem[]; cwd?: string }) {
   if (!items.length) {

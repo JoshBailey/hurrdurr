@@ -72,7 +72,8 @@ export interface TextContent {
 
 export interface ImageContent {
   type: 'image';
-  data: string;
+  /** Content-addressed ID; the client loads the bytes from `/api/images/:imageId`. */
+  imageId: string;
   mimeType: string;
 }
 

@@ -566,6 +566,83 @@ describe('local file endpoint', () => {
     expect(bootstrap.headers['content-security-policy']).toContain("default-src 'self'");
   });
 
+  it('serves transcript images by digest so payloads stay small', async () => {
+    const bytes = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13]);
+    // A user message carrying an inline image, as Pi stores screenshots and attachments.
+    await writeFile(
+      sessionPath,
+      `${JSON.stringify({ type: 'session', version: 3, id: 'fixture', timestamp: '2026-01-01T00:00:00.000Z', cwd: projectPath })}\n${JSON.stringify(
+        {
+          type: 'message',
+          id: 'shot',
+          parentId: null,
+          timestamp: '2026-01-01T00:00:01.000Z',
+          message: {
+            role: 'user',
+            content: [{ type: 'image', mimeType: 'image/png', data: bytes.toString('base64') }],
+            timestamp: 1,
+          },
+        },
+      )}\n`,
+    );
+
+    const detail = await app.inject({
+      method: 'GET',
+      url: `/api/sessions/history?path=${encodeURIComponent(sessionPath)}`,
+    });
+    expect(detail.statusCode).toBe(200);
+    const imageId = detail.json().items[0].content[0].imageId as string;
+    expect(imageId).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    // The base64 bytes must not travel with the transcript itself.
+    expect(detail.body).not.toContain(bytes.toString('base64'));
+
+    const image = await app.inject({ method: 'GET', url: `/api/images/${imageId}` });
+    expect(image.statusCode).toBe(200);
+    expect(image.headers['content-type']).toBe('image/png');
+    expect(image.headers['cache-control']).toBe('private, max-age=31536000, immutable');
+    expect(image.headers['cross-origin-resource-policy']).toBe('same-origin');
+    expect(image.rawPayload).toEqual(bytes);
+
+    const missing = await app.inject({ method: 'GET', url: `/api/images/${'a'.repeat(43)}` });
+    expect(missing.statusCode).toBe(404);
+    expect(missing.json()).toMatchObject({ error: { code: 'image_not_found' } });
+
+    const malformed = await app.inject({ method: 'GET', url: '/api/images/not-a-digest' });
+    expect(malformed.statusCode).toBe(400);
+    // Path traversal never reaches the route; either way it is not served.
+    const traversal = await app.inject({ method: 'GET', url: '/api/images/../../etc/passwd' });
+    expect(traversal.statusCode).toBeGreaterThanOrEqual(400);
+  });
+
+  it('compresses large JSON responses when the client accepts it', async () => {
+    const long = 'A transcript message that is long enough to be worth compressing. '.repeat(80);
+    await writeFile(
+      sessionPath,
+      `${JSON.stringify({ type: 'session', version: 3, id: 'fixture', timestamp: '2026-01-01T00:00:00.000Z', cwd: projectPath })}\n${JSON.stringify(
+        {
+          type: 'message',
+          id: 'long',
+          parentId: null,
+          timestamp: '2026-01-01T00:00:01.000Z',
+          message: { role: 'user', content: long, timestamp: 1 },
+        },
+      )}\n`,
+    );
+    const url = `/api/sessions/history?path=${encodeURIComponent(sessionPath)}`;
+
+    const compressed = await app.inject({
+      method: 'GET',
+      url,
+      headers: { 'accept-encoding': 'gzip' },
+    });
+    expect(compressed.statusCode).toBe(200);
+    expect(compressed.headers['content-encoding']).toBe('gzip');
+
+    const plain = await app.inject({ method: 'GET', url });
+    expect(plain.headers['content-encoding']).toBeUndefined();
+    expect(plain.body.length).toBeGreaterThan(4096);
+  });
+
   it('resolves relative paths against the session working directory', async () => {
     await mkdir(join(projectPath, 'docs'), { recursive: true });
     await writeFile(join(projectPath, 'docs', 'notes.md'), '# Notes\n');

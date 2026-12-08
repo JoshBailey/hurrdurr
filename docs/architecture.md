@@ -49,7 +49,8 @@ Authoritative sources of truth:
 | Worktree, branch, baseline       | `$HURRDURR_STATE_DIR/workspaces/<key>.json`    |
 | Project list                     | immediate child directories of `PROJECTS_ROOT` |
 
-Short-lived caches only: 1s history list (`PiSessionStore.listHistory`) and 60s model
+Short-lived caches only: 1s history list (`PiSessionStore.listHistory`, revalidated per
+session directory by file `stat`), a content-addressed image cache, and a 60s model
 catalog. Everything else re-reads live state on demand — usually more than once per
 mutation on purpose.
 
@@ -83,6 +84,7 @@ mutation on purpose.
 | `src/server/git-diff.ts`           | Baseline-relative session patch including untracked files.                             |
 | `src/server/prompt-attachments.ts` | Decode/stage prompt attachments, format prompt text with paths.                        |
 | `src/server/local-files.ts`        | Read-only allowlisted file reads for `/api/files`.                                     |
+| `src/server/transcript-images.ts`  | Content-addressed store for images embedded in Pi JSONL; serves `/api/images/:id`.     |
 | `src/server/pi-models.ts`          | Parse `pi --list-models --offline` table; TTL cache.                                   |
 | `src/server/file-watcher.ts`       | chokidar watcher over `piSessionsDir`; emits `changed` / `watch-error`.                |
 | `src/server/status-monitor.ts`     | Backend status polling that pushes notices when a session stops working.               |
@@ -91,6 +93,7 @@ mutation on purpose.
 | `src/shared/types.ts`              | API and transcript contracts shared by server and client.                              |
 | `src/shared/attachments.ts`        | Attachment and prompt-body limits shared by server schema and composer.                |
 | `src/shared/file-links.ts`         | Path/link classification shared by `/api/files` and Markdown rendering.                |
+| `src/shared/images.ts`             | Transcript image ID pattern and `/api/images/:id` URL builder.                         |
 | `src/shared/notifications.ts`      | Settled-status rules, transition tracker, and notice text shared by server and client. |
 
 ### `app.ts` — HTTP surface
@@ -246,6 +249,7 @@ only place mutation policy lives.
 | DELETE | `/api/push/subscriptions`                      | `push.removeSubscription()`                            |
 | POST   | `/api/push/test`                               | `push.send(testNotice())`; 409 with no subscribers     |
 | GET    | `/api/files?path&cwd`                          | `files.read()`                                         |
+| GET    | `/api/images/:imageId`                         | `images.read()`; immutable caching                     |
 | GET    | `/api/models`                                  | `models.list()` (never fails)                          |
 | GET    | `/api/sessions/live/:paneId?expectedPath`      | `service.liveDetail()`                                 |
 | GET    | `/api/sessions/history?path`                   | `service.historyDetail()`                              |
@@ -364,6 +368,7 @@ $HURRDURR_STATE_DIR/                  # default ~/.local/state/hurrdurr
   workspaces/<key>.json               # SessionWorkspace metadata (0600)
   worktrees/<key>/                    # git worktree on hurrdurr/session-<key>
   attachments/prompt-*/…              # staged prompt attachments (not GC'd)
+  images/<sha256-base64url>           # transcript images extracted from Pi JSONL
 dist/client/                          # Vite build output served in production
 ```
 
@@ -406,6 +411,15 @@ dist/client/                          # Vite build output served in production
 - An empty `pi.session` label is falsy and treated as absent.
 - `/api/files` deliberately overrides `no-store` with `private, max-age=60`; its CSP
   `sandbox` is the one handler-level CSP the global hook respects.
+- Transcript payloads never carry image bytes: `projectTranscript` replaces every image
+  block with a digest ID, and `/api/images/:id` serves the stored bytes with
+  `immutable` caching. The served content type is sniffed from the bytes and limited to
+  raster formats, so an SVG block in JSONL can never be served as script-bearing markup.
+- API responses are compressed (`br`/`gzip`, 1 KiB threshold). `text/event-stream` is
+  excluded by the plugin's default content-type filter, so the SSE stream stays unbuffered.
+- History summaries are cached per session directory and revalidated with a `stat`
+  fingerprint (path, mtime, size). Only a directory whose files changed is re-parsed;
+  re-reading every session on each bootstrap was the dominant backend cost.
 - Relative paths are valid for `/api/files` when `cwd` is supplied; the schema checks
   control characters, not absoluteness.
 - `POST .../stop` accepts an empty body; `close` and workspace delete require literally

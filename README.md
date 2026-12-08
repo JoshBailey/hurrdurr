@@ -84,6 +84,13 @@ at 1440×900 and mobile screenshots at 390×844.
   during the turn; failed submissions remove their newly staged files.
 - The service worker caches only application-shell assets. `/api/` responses and
   transcripts are never added to Cache Storage.
+- Screenshots and attachments that Pi stores inline as base64 are extracted to
+  `HURRDURR_STATE_DIR/images` under a digest of their bytes, so a transcript
+  response carries a reference instead of megabytes of image data. The browser
+  fetches each image from `/api/images/<digest>` and may cache it forever;
+  non-raster formats are never stored, so a stray SVG block cannot be served as
+  script-bearing markup. Deleting that directory is safe: it is repopulated from
+  Pi's JSONL the next time a transcript is read.
 - Session notifications use Web Push. The backend watches live status and POSTs
   an encrypted message to the browser's push service, so alerts still arrive
   while the app is backgrounded, locked, or closed. Consequences: the VAPID
@@ -137,17 +144,17 @@ Environment variables are documented in `.env.example`. The backend does not
 load `.env` automatically; export variables or supply them through the generated
 systemd unit.
 
-| Variable                | Default                                       | Purpose                                                 |
-| ----------------------- | --------------------------------------------- | ------------------------------------------------------- |
-| `HERDR_BIN`             | `herdr-core`                                  | Herdr Core executable                                   |
-| `HOST`                  | `127.0.0.1`                                   | Backend listen address; keep loopback-only              |
-| `PORT`                  | `8787`                                        | Backend port                                            |
-| `PROJECTS_ROOT`         | `~/projects`                                  | Only immediate children can host new sessions           |
-| `HURRDURR_FILE_ROOTS`   | the system temporary directory                | Extra directories the read-only file endpoint may serve |
-| `PI_AGENT_DIR`          | `~/.pi/agent`                                 | Pi configuration and session storage                    |
-| `HURRDURR_STATE_DIR`    | `${XDG_STATE_HOME:-~/.local/state}/hurrdurr`  | Workspace metadata and worktrees                        |
-| `PUBLIC_ORIGIN`         | unset                                         | Optional HTTPS origin allowed for mutations             |
-| `HURRDURR_PUSH_SUBJECT` | `PUBLIC_ORIGIN`, else `mailto:hurrdurr@$USER` | VAPID contact address sent to the browser push service  |
+| Variable                | Default                                       | Purpose                                                  |
+| ----------------------- | --------------------------------------------- | -------------------------------------------------------- |
+| `HERDR_BIN`             | `herdr-core`                                  | Herdr Core executable                                    |
+| `HOST`                  | `127.0.0.1`                                   | Backend listen address; keep loopback-only               |
+| `PORT`                  | `8787`                                        | Backend port                                             |
+| `PROJECTS_ROOT`         | `~/projects`                                  | Only immediate children can host new sessions            |
+| `HURRDURR_FILE_ROOTS`   | the system temporary directory                | Extra directories the read-only file endpoint may serve  |
+| `PI_AGENT_DIR`          | `~/.pi/agent`                                 | Pi configuration and session storage                     |
+| `HURRDURR_STATE_DIR`    | `${XDG_STATE_HOME:-~/.local/state}/hurrdurr`  | Workspaces, attachments, and extracted transcript images |
+| `PUBLIC_ORIGIN`         | unset                                         | Optional HTTPS origin allowed for mutations              |
+| `HURRDURR_PUSH_SUBJECT` | `PUBLIC_ORIGIN`, else `mailto:hurrdurr@$USER` | VAPID contact address sent to the browser push service   |
 
 ### Session workspaces
 

@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 
+import fastifyCompress from '@fastify/compress';
 import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify';
 import { z, ZodError } from 'zod';
@@ -13,6 +14,7 @@ import {
   PROMPT_BODY_LIMIT_BYTES,
 } from '../shared/attachments';
 import { MAX_FILE_PATH_LENGTH } from '../shared/file-links';
+import { TRANSCRIPT_IMAGE_ID_PATTERN } from '../shared/images';
 import { testNotice } from '../shared/notifications';
 import type { ServerEvent } from '../shared/types';
 import type { AppConfig } from './config';
@@ -28,6 +30,7 @@ import { PushService, type PushSender } from './push-service';
 import { SessionService } from './session-service';
 import { SessionWorkspaceStore } from './session-workspaces';
 import { StatusMonitor } from './status-monitor';
+import { TranscriptImageStore } from './transcript-images';
 
 const targetSchema = z.object({ expectedPath: z.string().max(4096).optional() });
 // Pi resolves fuzzy patterns such as `sonnet` or `provider/id`. Reject values that
@@ -96,6 +99,7 @@ const deleteWorkspaceSchema = resumeSchema.extend({
   discard: z.boolean().optional(),
 });
 const paneParamsSchema = z.object({ paneId: z.string().min(1).max(100) });
+const imageParamsSchema = z.object({ imageId: z.string().regex(TRANSCRIPT_IMAGE_ID_PATTERN) });
 // Push endpoints are capability URLs handed out by the browser's push service; anything
 // that is not HTTPS could never deliver, so reject it instead of storing dead state.
 const pushEndpointSchema = z
@@ -162,7 +166,13 @@ export interface AppDependencies {
 
 export async function buildApp(config: AppConfig, dependencies: AppDependencies = {}) {
   const app = Fastify({ logger: true, bodyLimit: 256 * 1024 });
-  const store = new PiSessionStore(config.piSessionsDir);
+  // Transcripts and bootstrap payloads are large JSON documents; over a tailnet, and
+  // especially over cellular, sending them uncompressed dominated load times. Binary and
+  // image responses are excluded by the plugin's default content-type filter, and the SSE
+  // stream is explicitly not compressed because it must not be buffered.
+  await app.register(fastifyCompress, { global: true, threshold: 1024, encodings: ['br', 'gzip'] });
+  const images = new TranscriptImageStore(resolve(config.stateDir, 'images'));
+  const store = new PiSessionStore(config.piSessionsDir, images);
   const herdr = new HerdrClient(
     config.herdrBin,
     (id) => store.sessionPathForId(id),
@@ -260,6 +270,21 @@ export async function buildApp(config: AppConfig, dependencies: AppDependencies 
       // Overrides the API-wide `no-store` for repeat views of the same screenshot.
       .header('Cache-Control', 'private, max-age=60');
     return reply.send(file.data);
+  });
+  // Transcript images live in Pi's JSONL as base64. Serving them from their own
+  // content-addressed URL keeps the transcript payload small and lets the browser cache
+  // each image forever instead of re-downloading it with every refresh.
+  app.get('/api/images/:imageId', async (request, reply) => {
+    const { imageId } = imageParamsSchema.parse(request.params);
+    const image = await images.read(imageId);
+    if (!image) throw new ServiceError(404, 'image_not_found', 'Transcript image not found.');
+    reply
+      .header('Content-Type', image.contentType)
+      .header('Content-Length', image.data.byteLength)
+      .header('Cross-Origin-Resource-Policy', 'same-origin')
+      // The ID is a digest of the bytes, so a client may keep it indefinitely.
+      .header('Cache-Control', 'private, max-age=31536000, immutable');
+    return reply.send(image.data);
   });
   app.get('/api/models', async () => {
     try {

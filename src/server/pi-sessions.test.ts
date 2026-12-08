@@ -1,8 +1,18 @@
-import type { FileEntry, SessionInfo } from '@earendil-works/pi-coding-agent';
-import { describe, expect, it } from 'vitest';
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { SessionManager, type FileEntry, type SessionInfo } from '@earendil-works/pi-coding-agent';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { SessionSummary, ToolItem } from '../shared/types';
-import { projectContextUsage, projectTranscript, toHistorySummary } from './pi-sessions';
+import {
+  PiSessionStore,
+  projectContextUsage,
+  projectTranscript,
+  toHistorySummary,
+} from './pi-sessions';
+import { imageIdFor, type ProjectedImage } from './transcript-images';
 
 const summary: SessionSummary = {
   id: 'history:test',
@@ -172,6 +182,7 @@ describe('projectTranscript', () => {
   });
 
   it('projects image blocks from tool results and displayable custom messages', () => {
+    const images: ProjectedImage[] = [];
     const result = projectTranscript(
       [
         entry({ type: 'session', version: 3, id: 'session', cwd: '/tmp/project' }),
@@ -221,18 +232,30 @@ describe('projectTranscript', () => {
         }),
       ],
       summary,
+      (image) => images.push(image),
     );
 
+    // The payload carries a reference; the bytes are handed to the image store instead.
     expect(result.items.find((item) => item.type === 'tool')).toMatchObject({
       name: 'codemode',
       result: [
         { type: 'text', text: 'Script completed\n[Image saved to /tmp/one.png]' },
-        { type: 'image', data: 'AAA', mimeType: 'image/png' },
+        { type: 'image', imageId: imageIdFor(Buffer.from('AAA', 'base64')), mimeType: 'image/png' },
       ],
     });
+    expect(images).toEqual([
+      { id: imageIdFor(Buffer.from('AAA', 'base64')), mimeType: 'image/png', data: 'AAA' },
+      { id: imageIdFor(Buffer.from('BBB', 'base64')), mimeType: 'image/jpeg', data: 'BBB' },
+    ]);
     expect(result.items.find((item) => item.id === 'custom-image')).toMatchObject({
       role: 'custom',
-      content: [{ type: 'image', data: 'BBB', mimeType: 'image/jpeg' }],
+      content: [
+        {
+          type: 'image',
+          imageId: imageIdFor(Buffer.from('BBB', 'base64')),
+          mimeType: 'image/jpeg',
+        },
+      ],
     });
   });
 
@@ -379,5 +402,87 @@ Build a useful mobile interface.`),
       sessionInfo('<skill name="hidden">body</skill>Prompt', 'Chosen name'),
     );
     expect(result.name).toBe('Chosen name');
+  });
+});
+
+describe('PiSessionStore history scanning', () => {
+  let root: string;
+  let sessionsDir: string;
+
+  /** Mirrors Pi's own directory naming so its cwd filter keeps these sessions. */
+  function sessionDirFor(cwd: string): string {
+    return `--${cwd.replace(/^[/\\]/, '').replace(/[/\\:]/g, '-')}--`;
+  }
+
+  async function writeSession(cwd: string, id: string, text: string): Promise<string> {
+    const directory = join(sessionsDir, sessionDirFor(cwd));
+    await mkdir(directory, { recursive: true });
+    const path = join(directory, `2026-01-01T00-00-00-000Z_${id}.jsonl`);
+    await writeFile(
+      path,
+      `${JSON.stringify({ type: 'session', version: 3, id, timestamp: '2026-01-01T00:00:00.000Z', cwd })}\n${JSON.stringify(
+        {
+          type: 'message',
+          id: `${id}-m1`,
+          parentId: null,
+          timestamp: '2026-01-01T00:00:01.000Z',
+          message: { role: 'user', content: text, timestamp: 1 },
+        },
+      )}\n`,
+    );
+    return path;
+  }
+
+  beforeEach(async () => {
+    root = await mkdtemp(join(tmpdir(), 'hurrdurr-store-'));
+    sessionsDir = join(root, 'sessions');
+    await mkdir(sessionsDir, { recursive: true });
+  });
+
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    await rm(root, { recursive: true, force: true });
+  });
+
+  it('reuses directory summaries until one of its files changes', async () => {
+    const first = await writeSession(join(root, 'projects', 'one'), 'a', 'First project');
+    await writeSession(join(root, 'projects', 'two'), 'b', 'Second project');
+    const listAll = vi.spyOn(SessionManager, 'listAll');
+    const store = new PiSessionStore(sessionsDir);
+
+    const initial = await store.listHistory();
+    expect(initial.map((item) => item.name).sort()).toEqual(['First project', 'Second project']);
+    expect(listAll).toHaveBeenCalledTimes(2);
+
+    // A write anywhere invalidates the assembled result, but an unchanged directory must
+    // not be re-parsed: that scan is what made every bootstrap re-read the whole history.
+    store.invalidateHistory();
+    const cached = await store.listHistory();
+    expect(cached).toEqual(initial);
+    expect(listAll).toHaveBeenCalledTimes(2);
+
+    // Appending to one session re-reads only that session's directory.
+    await writeFile(
+      first,
+      `${JSON.stringify({ type: 'session_info', id: 'info', parentId: 'a-m1', timestamp: '2026-01-01T00:00:02.000Z', name: 'Renamed project' })}\n`,
+      { flag: 'a' },
+    );
+    store.invalidateHistory();
+    const refreshed = await store.listHistory();
+    expect(listAll).toHaveBeenCalledTimes(3);
+    expect(refreshed.find((item) => item.path === first)?.name).toBe('Renamed project');
+  });
+
+  it('shares one read between concurrent requests for the same transcript', async () => {
+    const path = await writeSession(join(root, 'projects', 'one'), 'a', 'Shared transcript');
+    const store = new PiSessionStore(sessionsDir);
+    const summary = (await store.listHistory()).find((item) => item.path === path)!;
+
+    const [first, second] = await Promise.all([
+      store.read(path, summary),
+      store.read(path, summary),
+    ]);
+
+    expect(first).toBe(second);
   });
 });

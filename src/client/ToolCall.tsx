@@ -1,8 +1,9 @@
 import { diffLines } from 'diff';
-import { useEffect, useId, useState } from 'react';
+import { memo, useEffect, useId, useState } from 'react';
 import type { ReactNode } from 'react';
 
 import { resolveFileLink } from '../shared/file-links';
+import { transcriptImageUrl } from '../shared/images';
 import { runCommandTitle } from '../shared/run-commands';
 import type { BashItem, DisplayContent, ToolItem } from '../shared/types';
 import { workspaceRelativePath } from '../shared/workspace-paths';
@@ -469,7 +470,7 @@ function ToolResult({ content, label = 'Result' }: { content: DisplayContent[]; 
             </ToolSection>
           );
         }
-        const src = `data:${block.mimeType};base64,${block.data}`;
+        const src = transcriptImageUrl(block.imageId);
         const alt = 'Tool result attachment';
         return (
           <ToolSection label={blockLabel} key={index}>
@@ -480,7 +481,13 @@ function ToolResult({ content, label = 'Result' }: { content: DisplayContent[]; 
               aria-haspopup="dialog"
               onClick={() => setSelectedImage({ src, alt })}
             >
-              <img className="message-image tool-result-image" src={src} alt={alt} />
+              <img
+                className="message-image tool-result-image"
+                src={src}
+                alt={alt}
+                loading="lazy"
+                decoding="async"
+              />
             </button>
           </ToolSection>
         );
@@ -585,10 +592,13 @@ function CollapsibleToolHeader({
   );
 }
 
-export function ToolCard({ tool, cwd }: { tool: ToolItem; cwd?: string }) {
+// Memoized so a transcript refresh only re-renders the tool cards that changed: an
+// unchanged item keeps its identity (see transcript-items.ts), which skips the diff,
+// JSON tree, and Markdown work inside the card.
+export const ToolCard = memo(function ToolCard({ tool, cwd }: { tool: ToolItem; cwd?: string }) {
   if (isSubagentActionTool(tool)) return <SubagentActionCard tool={tool} />;
   return <StandardToolCard tool={tool} cwd={cwd} />;
-}
+});
 
 function StandardToolCard({ tool, cwd }: { tool: ToolItem; cwd?: string }) {
   const presentation = presentTool(tool, cwd);
@@ -683,7 +693,7 @@ function StandardToolCard({ tool, cwd }: { tool: ToolItem; cwd?: string }) {
   );
 }
 
-export function BashCard({ item }: { item: BashItem }) {
+export const BashCard = memo(function BashCard({ item }: { item: BashItem }) {
   const [expanded, setExpanded] = useState(false);
   const bodyId = useId();
   const title = runCommandTitle(item.command);
@@ -724,4 +734,4 @@ export function BashCard({ item }: { item: BashItem }) {
       )}
     </article>
   );
-}
+});

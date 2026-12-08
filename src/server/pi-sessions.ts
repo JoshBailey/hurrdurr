@@ -27,6 +27,7 @@ import type {
   UsageTotals,
 } from '../shared/types';
 import { ServiceError } from './errors';
+import { imageIdFor, type ProjectedImage, type TranscriptImageStore } from './transcript-images';
 
 interface UsageLike {
   input?: number;
@@ -131,7 +132,10 @@ function addUsage(target: UsageTotals, usage?: UsageLike): void {
   target.cost += usage.cost?.total ?? 0;
 }
 
-function displayContent(content: unknown): DisplayContent[] {
+/** Collects the inline image bytes that the projection replaced with a reference. */
+export type ProjectedImageSink = (image: ProjectedImage) => void;
+
+function displayContent(content: unknown, onImage?: ProjectedImageSink): DisplayContent[] {
   if (typeof content === 'string') return [{ type: 'text', text: content }];
   if (!Array.isArray(content)) return [];
   return content.flatMap((block): DisplayContent[] => {
@@ -145,7 +149,11 @@ function displayContent(content: unknown): DisplayContent[] {
       typeof value.data === 'string' &&
       typeof value.mimeType === 'string'
     ) {
-      return [{ type: 'image', data: value.data, mimeType: value.mimeType }];
+      // Inline base64 dominates large transcripts, so the payload carries only the ID and
+      // the bytes travel through their own cacheable endpoint; see transcript-images.ts.
+      const imageId = imageIdFor(Buffer.from(value.data, 'base64'));
+      onImage?.({ id: imageId, mimeType: value.mimeType, data: value.data });
+      return [{ type: 'image', imageId, mimeType: value.mimeType }];
     }
     return [];
   });
@@ -265,6 +273,7 @@ function messageItem(
   role: MessageItem['role'],
   content: unknown,
   message?: MessageLike,
+  onImage?: ProjectedImageSink,
 ): MessageItem {
   const errorMessage =
     message?.stopReason === 'error'
@@ -274,7 +283,7 @@ function messageItem(
     id: entry.id,
     type: 'message',
     role,
-    content: displayContent(content),
+    content: displayContent(content, onImage),
     timestamp: message?.timestamp ?? Date.parse(entry.timestamp),
     ...(message?.stopReason ? { stopReason: message.stopReason } : {}),
     ...(errorMessage ? { errorMessage } : {}),
@@ -286,6 +295,7 @@ function messageItem(
 export function projectTranscript(
   fileEntries: FileEntry[],
   summary: SessionSummary,
+  onImage?: ProjectedImageSink,
 ): Pick<SessionDetail, 'items' | 'stats'> {
   const entries = fileEntries.filter((entry): entry is SessionEntry => entry.type !== 'session');
   const items: TranscriptItem[] = [];
@@ -310,22 +320,28 @@ export function projectTranscript(
     }
     if (entry.type === 'compaction') {
       addUsage(usage, entry.usage);
-      items.push(messageItem(entry, 'compaction', entry.summary));
+      items.push(messageItem(entry, 'compaction', entry.summary, undefined, onImage));
       continue;
     }
     if (entry.type === 'branch_summary') {
       addUsage(usage, entry.usage);
-      items.push(messageItem(entry, 'branchSummary', entry.summary));
+      items.push(messageItem(entry, 'branchSummary', entry.summary, undefined, onImage));
       continue;
     }
     if (entry.type === 'custom_message') {
       if (shouldProjectCustomMessage(entry.display, entry.customType)) {
         items.push(
-          messageItem(entry, 'custom', entry.content, {
-            customType: entry.customType,
-            details: entry.details,
-            timestamp: Date.parse(entry.timestamp),
-          }),
+          messageItem(
+            entry,
+            'custom',
+            entry.content,
+            {
+              customType: entry.customType,
+              details: entry.details,
+              timestamp: Date.parse(entry.timestamp),
+            },
+            onImage,
+          ),
         );
       }
       continue;
@@ -335,12 +351,12 @@ export function projectTranscript(
     const message = entry.message as unknown as MessageLike;
     if (message.role === 'system') continue;
     if (message.role === 'user') {
-      items.push(messageItem(entry, 'user', message.content, message));
+      items.push(messageItem(entry, 'user', message.content, message, onImage));
       continue;
     }
     if (message.role === 'custom') {
       if (shouldProjectCustomMessage(message.display, message.customType)) {
-        items.push(messageItem(entry, 'custom', message.content, message));
+        items.push(messageItem(entry, 'custom', message.content, message, onImage));
       }
       continue;
     }
@@ -369,7 +385,7 @@ export function projectTranscript(
         timestamp: message.timestamp ?? Date.parse(entry.timestamp),
         status: 'completed' as const,
       };
-      tool.result = displayContent(message.content);
+      tool.result = displayContent(message.content, onImage);
       tool.details = message.details;
       tool.isError = message.isError;
       tool.status = message.isError ? 'error' : 'completed';
@@ -384,9 +400,9 @@ export function projectTranscript(
     addUsage(usage, message.usage);
     if (message.provider && message.model) assistantModel = `${message.provider}/${message.model}`;
     const content = Array.isArray(message.content) ? message.content : [];
-    const text = displayContent(content);
+    const text = displayContent(content, onImage);
     if (text.length || message.stopReason === 'error' || message.errorMessage) {
-      items.push(messageItem(entry, 'assistant', text, message));
+      items.push(messageItem(entry, 'assistant', text, message, onImage));
     }
 
     for (const block of content) {
@@ -419,12 +435,23 @@ export function projectTranscript(
   return { items, stats };
 }
 
+interface DirectorySessions {
+  /** `stat` fingerprint of every file in the directory, in listing order. */
+  signature: string;
+  sessions: SessionSummary[];
+}
+
 export class PiSessionStore {
   private historyCache?: { expires: number; data: SessionSummary[] };
   private historyInFlight?: Promise<SessionSummary[]>;
   private modelRuntime?: Promise<ModelRuntime>;
+  private readonly directoryCache = new Map<string, DirectorySessions>();
+  private readonly reads = new Map<string, Promise<SessionDetail>>();
 
-  constructor(readonly sessionsDir: string) {}
+  constructor(
+    readonly sessionsDir: string,
+    private readonly images?: TranscriptImageStore,
+  ) {}
 
   private async contextWindow(model: string | undefined): Promise<number | undefined> {
     const separator = model?.indexOf('/') ?? -1;
@@ -444,7 +471,12 @@ export class PiSessionStore {
     }
   }
 
-  /** Pi can append metadata such as a session name between bootstrap reads. */
+  /**
+   * Pi can append metadata such as a session name between bootstrap reads.
+   *
+   * Only the assembled result is dropped: the per-directory cache revalidates itself from
+   * file stats, so a write to one session does not force every stored session to be re-parsed.
+   */
   invalidateHistory(): void {
     this.historyCache = undefined;
   }
@@ -466,20 +498,54 @@ export class PiSessionStore {
 
   private async loadHistory(): Promise<SessionSummary[]> {
     try {
-      const directories = await readdir(this.sessionsDir, { withFileTypes: true });
+      const entries = await readdir(this.sessionsDir, { withFileTypes: true });
+      const directories = entries
+        .filter((entry) => entry.isDirectory() || entry.isSymbolicLink())
+        .map((entry) => resolve(this.sessionsDir, entry.name));
+      // Pi never deletes session directories under this root, but pruning keeps a removed
+      // directory from holding its summaries in memory forever.
+      for (const cached of this.directoryCache.keys()) {
+        if (!directories.includes(cached)) this.directoryCache.delete(cached);
+      }
       const groups = await Promise.all(
-        directories
-          .filter((entry) => entry.isDirectory() || entry.isSymbolicLink())
-          .map((entry) => SessionManager.listAll(resolve(this.sessionsDir, entry.name))),
+        directories.map((directory) => this.directorySessions(directory)),
       );
-      return groups
-        .flat()
-        .map(toHistorySummary)
-        .sort((a, b) => b.modified.localeCompare(a.modified));
+      return groups.flat().sort((a, b) => b.modified.localeCompare(a.modified));
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
       throw error;
     }
+  }
+
+  /**
+   * Summaries for one session directory, reused while its files are untouched.
+   *
+   * `SessionManager.listAll` streams and parses every line of every session file to derive
+   * names, previews, and message counts. Pi only ever appends, so a `stat` fingerprint of the
+   * directory is enough to prove the previous result is still current. Without this, a single
+   * write anywhere under the session root re-parsed the entire (100+ MB) history.
+   */
+  private async directorySessions(directory: string): Promise<SessionSummary[]> {
+    let files: string[];
+    try {
+      files = (await readdir(directory)).filter((file) => file.endsWith('.jsonl')).sort();
+    } catch {
+      return [];
+    }
+    const signature = (
+      await Promise.all(
+        files.map(async (file) => {
+          const path = resolve(directory, file);
+          const info = await stat(path).catch(() => undefined);
+          return info ? `${path}:${info.mtimeMs}:${info.size}` : `${path}:missing`;
+        }),
+      )
+    ).join('|');
+    const cached = this.directoryCache.get(directory);
+    if (cached?.signature === signature) return cached.sessions;
+    const sessions = (await SessionManager.listAll(directory)).map(toHistorySummary);
+    this.directoryCache.set(directory, { signature, sessions });
+    return sessions;
   }
 
   async validatePath(path: string): Promise<string> {
@@ -537,6 +603,22 @@ export class PiSessionStore {
   }
 
   async read(path: string, summary?: SessionSummary): Promise<SessionDetail> {
+    // Several devices routinely open the same session at once (a resume wakes every
+    // installed PWA), and a large transcript costs 100 ms plus megabytes of JSON to build.
+    // Sharing the in-flight read keeps that from happening once per device.
+    const key = `${path}\u0000${summary?.id ?? ''}\u0000${summary?.modified ?? ''}`;
+    const inFlight = this.reads.get(key);
+    if (inFlight) return inFlight;
+    const pending = this.readSession(path, summary);
+    this.reads.set(key, pending);
+    try {
+      return await pending;
+    } finally {
+      this.reads.delete(key);
+    }
+  }
+
+  private async readSession(path: string, summary?: SessionSummary): Promise<SessionDetail> {
     const actualSummary = summary ?? (await this.summary(path));
     let content: string;
     try {
@@ -560,7 +642,11 @@ export class PiSessionStore {
       }
     }
     const fileEntries = parseSessionEntries(validLines.join('\n'));
-    const projected = projectTranscript(fileEntries, actualSummary);
+    const images: ProjectedImage[] = [];
+    const projected = projectTranscript(fileEntries, actualSummary, (image) => images.push(image));
+    // Store the bytes the projection replaced with an ID before answering, so the client can
+    // load every image it is about to be told about.
+    if (this.images && images.length > 0) await this.images.persist(images);
     const contextWindow = await this.contextWindow(projected.stats.model);
     const contextUsage = contextWindow
       ? projectContextUsage(fileEntries, contextWindow)

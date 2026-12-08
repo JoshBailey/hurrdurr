@@ -209,7 +209,7 @@ describe('Transcript tools', () => {
           makeTool(
             'read',
             { path: 'diagram.png' },
-            { result: [{ type: 'image', mimeType: 'image/png', data: 'image-data' }] },
+            { result: [{ type: 'image', mimeType: 'image/png', imageId: 'image-data' }] },
           ),
         ]}
       />,
@@ -217,6 +217,12 @@ describe('Transcript tools', () => {
 
     const toggle = screen.getByRole('button', { name: 'Read diagram.png: Hide details' });
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    // Image bytes are fetched from their own cacheable URL and decoded lazily, so a long
+    // transcript neither ships nor decodes megabytes of base64 up front.
+    const thumbnail = screen.getByRole('img', { name: 'Tool result attachment' });
+    expect(thumbnail.getAttribute('src')).toBe('/api/images/image-data');
+    expect(thumbnail.getAttribute('loading')).toBe('lazy');
+    expect(thumbnail.getAttribute('decoding')).toBe('async');
     fireEvent.click(screen.getByRole('button', { name: 'Open image full screen' }));
 
     const viewer = screen.getByRole('dialog', { name: 'Tool result attachment' });
@@ -256,14 +262,14 @@ describe('Transcript tools', () => {
                   type: 'text',
                   text: '[Image saved to /tmp/pi-codemode/one.png (image/png, 12 KB)]',
                 },
-                { type: 'image', mimeType: 'image/png', data: 'generated-image' },
+                { type: 'image', mimeType: 'image/png', imageId: 'generated-image' },
               ],
             },
           ),
           makeTool(
             'fetch_content',
             { url: 'https://example.com/chart.png' },
-            { result: [{ type: 'image', mimeType: 'image/png', data: 'fetched-image' }] },
+            { result: [{ type: 'image', mimeType: 'image/png', imageId: 'fetched-image' }] },
           ),
         ]}
       />,
@@ -299,7 +305,7 @@ describe('Transcript tools', () => {
           {
             ...runningRead,
             status: 'completed',
-            result: [{ type: 'image', mimeType: 'image/png', data: 'image-data' }],
+            result: [{ type: 'image', mimeType: 'image/png', imageId: 'image-data' }],
           },
         ]}
       />,

@@ -1,3 +1,4 @@
+import { transcriptImageUrl } from '../shared/images';
 import type { DisplayContent } from '../shared/types';
 import { Markdown } from './Markdown';
 
@@ -68,8 +69,10 @@ export function UserContent({ content, cwd }: { content: DisplayContent[]; cwd?:
           <img
             className="message-image"
             key={blockIndex}
-            src={`data:${block.mimeType};base64,${block.data}`}
+            src={transcriptImageUrl(block.imageId)}
             alt="Session attachment"
+            loading="lazy"
+            decoding="async"
           />
         ) : (
           <div key={blockIndex}>
