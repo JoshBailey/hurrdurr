@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import type {
   BootstrapData,
@@ -8,10 +8,12 @@ import type {
   SessionSummary,
 } from '../shared/types';
 import { OPEN_SESSION_EVENT } from '../shared/notifications';
-import { api, isConnectionError, subscribe } from './api';
+import { api, isAbortError, isConnectionError, subscribe } from './api';
 import { NewSessionDialog } from './NewSessionDialog';
+import { RefreshScheduler } from './refresh-scheduler';
 import { SessionHome } from './SessionHome';
 import { SessionView } from './SessionView';
+import { withStableItems } from './transcript-items';
 import { useMediaQuery } from './useMediaQuery';
 import { useSessionNotifications } from './useNotifications';
 import { archiveWorkspaceWithConfirm } from './workspace-actions';
@@ -67,9 +69,41 @@ function resumeRetryDelay(attempt: number): number {
   return Math.min(1000 * 2 ** (attempt - 1), 15_000);
 }
 
+/**
+ * A working Pi session appends to its JSONL continuously, so the watcher reports changes
+ * many times per second. Wait for a write burst to settle, then refresh at most once per
+ * interval; refetching the transcript per event was the largest source of load.
+ */
+const TRANSCRIPT_SETTLE_MS = 250;
+const DETAIL_REFRESH_INTERVAL_MS = 1000;
+/** Session-list refreshes only move names, counts, and statuses, so they can lag further. */
+const BOOTSTRAP_REFRESH_INTERVAL_MS = 3000;
+
+/**
+ * Fields of a session summary that change what the transcript view renders around the
+ * messages. `modified` and `messageCount` change on every append, so comparing them would
+ * refetch the transcript on every session-list refresh.
+ */
+function detailSignature(session: SessionSummary): string {
+  return JSON.stringify([
+    session.id,
+    session.kind,
+    session.paneId,
+    session.path,
+    session.sessionId,
+    session.name,
+    session.status,
+    session.cwd,
+  ]);
+}
+
 export default function App() {
   const desktop = useMediaQuery('(min-width: 1200px)');
   const [data, setData] = useState<BootstrapData | undefined>(undefined);
+  // Deep links, notification clicks, and Back all resolve a session ID against the latest
+  // list. Reading it through a ref keeps those handlers correct even when the event arrives
+  // before the bootstrap that populated state has finished its render.
+  const dataRef = useRef<BootstrapData | undefined>(undefined);
   const [selected, setSelected] = useState<SessionSummary | undefined>(undefined);
   const [detail, setDetail] = useState<SessionDetail | undefined>(undefined);
   const [initializing, setInitializing] = useState(true);
@@ -81,6 +115,12 @@ export default function App() {
   // almost always means Tailscale is disconnected rather than that Hurrdurr is broken.
   const [unreachable, setUnreachable] = useState(false);
   const selectedRef = useRef<SessionSummary | undefined>(undefined);
+  // Tracks which summary the loaded transcript belongs to, so a session-list refresh can
+  // tell "nothing the view cares about changed" from "this session started or settled"
+  // without refetching the transcript every time Pi writes.
+  const detailSignatureRef = useRef<string | undefined>(undefined);
+  const detailRequest = useRef<AbortController | undefined>(undefined);
+  const bootstrapRequest = useRef<Promise<BootstrapData> | undefined>(undefined);
   const draftsRef = useRef(new Map<string, string>());
   const reconnectTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   // Resume refreshes can arrive before the tailnet is back, so they retry; concurrent
@@ -126,7 +166,13 @@ export default function App() {
   const openSession = useCallback(
     async (session: SessionSummary, navigate = true) => {
       if (navigate) updateLocationSession(session.id);
+      // A transcript for the session being left is no longer wanted.
+      detailRequest.current?.abort();
       selectedRef.current = session;
+      // Claim the summary before the read starts: a session-list refresh that lands while
+      // this transcript is still loading must not treat it as missing and start a second,
+      // competing read of the same (possibly very large) file.
+      detailSignatureRef.current = detailSignature(session);
       setSelected(session);
       setDetail(undefined);
       setError(undefined);
@@ -138,6 +184,8 @@ export default function App() {
         if (selectedRef.current?.id === session.id) setDetail(next);
         setUnreachable(false);
       } catch (cause) {
+        // Release the claim so the next session-list refresh retries the transcript.
+        if (selectedRef.current?.id === session.id) detailSignatureRef.current = undefined;
         reportError(cause);
       }
     },
@@ -145,9 +193,43 @@ export default function App() {
   );
 
   const clearSelection = useCallback(() => {
+    detailRequest.current?.abort();
+    detailSignatureRef.current = undefined;
     selectedRef.current = undefined;
     setSelected(undefined);
     setDetail(undefined);
+  }, []);
+
+  const refreshDetail = useCallback(async (session: SessionSummary) => {
+    // A newer request supersedes an older one: without this a slow transcript response
+    // could land after a fresh one and repaint content the user already moved past.
+    detailRequest.current?.abort();
+    const controller = new AbortController();
+    detailRequest.current = controller;
+    // Claim the summary while its read is in flight so a concurrent session-list refresh
+    // does not supersede it with a second read of the same transcript.
+    detailSignatureRef.current = detailSignature(session);
+    try {
+      const next =
+        session.kind === 'live'
+          ? await api.liveDetail(session, controller.signal)
+          : await api.historyDetail(session.path!, controller.signal);
+      if (detailRequest.current !== controller) return;
+      if (
+        selectedRef.current?.id === session.id ||
+        selectedRef.current?.paneId === session.paneId
+      ) {
+        // Reuse unchanged items so memoized cards do not re-render (and re-parse Markdown)
+        // on every refresh.
+        setDetail((previous) => withStableItems(previous, next));
+      }
+    } catch (cause) {
+      if (isAbortError(cause)) return;
+      if (detailRequest.current === controller) detailSignatureRef.current = undefined;
+      throw cause;
+    } finally {
+      if (detailRequest.current === controller) detailRequest.current = undefined;
+    }
   }, []);
 
   const reconcileSelection = useCallback(
@@ -165,8 +247,14 @@ export default function App() {
       }
       selectedRef.current = updated;
       setSelected(updated);
+      // Transcript content arrives through its own debounced event. Refetch it here only
+      // when the session's identity, status, or name changed — the parts the view renders
+      // around the messages, including whether the composer accepts a prompt.
+      if (detailSignatureRef.current !== detailSignature(updated)) {
+        void refreshDetail(updated).catch(reportError);
+      }
     },
-    [clearSelection],
+    [clearSelection, refreshDetail, reportError],
   );
 
   const applyBootstrap = useCallback(
@@ -177,6 +265,7 @@ export default function App() {
       const applied = appliedServerTime.current;
       if (applied && next.serverTime < applied) return false;
       appliedServerTime.current = next.serverTime;
+      dataRef.current = next;
       setData(next);
       setUnreachable(false);
       reconcileSelection(next);
@@ -185,21 +274,23 @@ export default function App() {
     [reconcileSelection],
   );
 
-  const refreshBootstrap = useCallback(async () => {
-    const next = await api.bootstrap();
-    applyBootstrap(next);
-    return next;
+  const refreshBootstrap = useCallback(async (): Promise<BootstrapData> => {
+    // Several sources can ask for state at once (stream revision, transcript writes, a
+    // resume). Sharing one request keeps a burst from turning into one scan per trigger.
+    const inFlight = bootstrapRequest.current;
+    if (inFlight) return inFlight;
+    const pending = (async () => {
+      try {
+        const next = await api.bootstrap();
+        applyBootstrap(next);
+        return next;
+      } finally {
+        bootstrapRequest.current = undefined;
+      }
+    })();
+    bootstrapRequest.current = pending;
+    return pending;
   }, [applyBootstrap]);
-
-  const refreshDetail = useCallback(async (session: SessionSummary) => {
-    const next =
-      session.kind === 'live'
-        ? await api.liveDetail(session)
-        : await api.historyDetail(session.path!);
-    if (selectedRef.current?.id === session.id || selectedRef.current?.paneId === session.paneId) {
-      setDetail(next);
-    }
-  }, []);
 
   const refreshAll = useCallback(async () => {
     // Bootstrap first: it reconciles the selection, and fetching detail for the old copy
@@ -260,20 +351,22 @@ export default function App() {
         return;
       }
       if (selectedRef.current?.id === sessionId) return;
-      const session = data ? findSession(data, sessionId) : undefined;
+      const latest = dataRef.current;
+      const session = latest ? findSession(latest, sessionId) : undefined;
       if (session) void openSession(session, false);
       else clearSelection();
     };
     window.addEventListener('popstate', followHistory);
     return () => window.removeEventListener('popstate', followHistory);
-  }, [clearSelection, data, openSession]);
+  }, [clearSelection, openSession]);
 
   // A notification click asks the app to show that session. The service worker posts a
   // message (it cannot touch the DOM), while the page-constructor fallback fires an
   // event, so both paths land here.
   useEffect(() => {
     const open = (sessionId: string) => {
-      const session = data ? findSession(data, sessionId) : undefined;
+      const latest = dataRef.current;
+      const session = latest ? findSession(latest, sessionId) : undefined;
       if (!session) {
         // The session may have ended since the notice appeared; a reload resolves the
         // deep link against fresh state instead of leaving a stale selection.
@@ -299,34 +392,61 @@ export default function App() {
       window.removeEventListener(OPEN_SESSION_EVENT, onOpenEvent);
       serviceWorker?.removeEventListener('message', onWorkerMessage);
     };
-  }, [data, openSession]);
+  }, [openSession]);
+
+  // Event-driven refreshes are coalesced: Pi writes its transcript continuously while it
+  // works, and the stream also reports changes to sessions nobody is looking at.
+  const bootstrapRefreshes = useMemo(
+    () =>
+      new RefreshScheduler({
+        minIntervalMs: BOOTSTRAP_REFRESH_INTERVAL_MS,
+        run: async () => {
+          await refreshBootstrap();
+        },
+        onError: reportError,
+      }),
+    [refreshBootstrap, reportError],
+  );
+  const detailRefreshes = useMemo(
+    () =>
+      new RefreshScheduler({
+        minIntervalMs: DETAIL_REFRESH_INTERVAL_MS,
+        run: async () => {
+          const current = selectedRef.current;
+          if (current) await refreshDetail(current);
+        },
+        onError: reportError,
+      }),
+    [refreshDetail, reportError],
+  );
+  useEffect(
+    () => () => {
+      bootstrapRefreshes.cancel();
+      detailRefreshes.cancel();
+      detailRequest.current?.abort();
+    },
+    [bootstrapRefreshes, detailRefreshes],
+  );
 
   useEffect(
     () =>
       subscribe(
         () => {
-          void refreshAll().catch(reportError);
+          // The poll only proves something changed; the session list plus the reconciled
+          // selection decide whether the transcript itself needs another read.
+          bootstrapRefreshes.request();
         },
         (path) => {
           const current = selectedRef.current;
-          if (current?.path === path) {
-            void refreshDetail(current).catch(reportError);
-          }
-          void refreshBootstrap().catch(() => undefined);
+          if (current?.path === path) detailRefreshes.request(TRANSCRIPT_SETTLE_MS);
+          bootstrapRefreshes.request(TRANSCRIPT_SETTLE_MS);
         },
         setStreamConnected,
         () => {
           void refreshAfterResume();
         },
       ),
-    [
-      refreshAfterResume,
-      refreshAll,
-      refreshBootstrap,
-      refreshDetail,
-      reportError,
-      setStreamConnected,
-    ],
+    [bootstrapRefreshes, detailRefreshes, refreshAfterResume, reportError, setStreamConnected],
   );
 
   // A suspended phone resumes the page without replaying what it missed: the event stream

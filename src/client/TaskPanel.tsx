@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 
 import type { ToolItem, TranscriptItem } from '../shared/types';
 
@@ -189,7 +189,7 @@ function projectTasks(items: TranscriptItem[]): SessionTask[] {
 }
 
 export function TaskPanel({ items }: { items: TranscriptItem[] }) {
-  const tasks = projectTasks(items);
+  const tasks = useMemo(() => projectTasks(items), [items]);
   const panelRef = useRef<HTMLElement>(null);
   const stateRevision = tasks.map((task) => `${task.key}:${task.status}`).join('\n');
 

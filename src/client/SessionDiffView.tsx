@@ -94,8 +94,20 @@ export function SessionDiffView({
   // Bootstrap polling hands back a freshly built summary object on every transcript event,
   // even when nothing about this session changed. Reloading on the summary's content instead
   // of its object identity keeps the toolbar from re-fetching (and briefly disabling its
-  // actions) every few seconds while another session is writing.
-  const sessionSignature = JSON.stringify(session);
+  // actions) every few seconds while another session is writing. `modified`, `messageCount`,
+  // and `preview` move on every append, so they are excluded: `refreshRevision` covers the
+  // changes that actually alter the working tree, and reloading a git diff per write was
+  // pure waste.
+  const sessionSignature = JSON.stringify([
+    session.id,
+    session.kind,
+    session.paneId,
+    session.path,
+    session.sessionId,
+    session.name,
+    session.workspace?.archived,
+    session.repositoryName,
+  ]);
   useEffect(() => {
     void load();
     return () => {

@@ -88,7 +88,7 @@ describe('TaskPanel', () => {
     expect(screen.queryByRole('img', { name: 'In progress' })).toBeNull();
 
     items[1] = { ...items[1], status: 'completed' } as ToolItem;
-    rerender(<TaskPanel items={items} />);
+    rerender(<TaskPanel items={[...items]} />);
     const panel = screen.getByRole('region', { name: 'Session tasks' });
     const inProgressIcon = within(panel).getByRole('img', { name: 'In progress' });
     expect(inProgressIcon.querySelector('.status-dot')).not.toBeNull();
@@ -102,7 +102,7 @@ describe('TaskPanel', () => {
       ...items[1],
       arguments: { taskId: '42', status: 'completed' },
     } as ToolItem;
-    rerender(<TaskPanel items={items} />);
+    rerender(<TaskPanel items={[...items]} />);
     expect(screen.getByRole('img', { name: 'Completed' })).toBeDefined();
     expect(screen.queryByRole('img', { name: 'In progress' })).toBeNull();
   });

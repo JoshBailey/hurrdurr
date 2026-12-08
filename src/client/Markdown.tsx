@@ -1,4 +1,4 @@
-import { createContext, useContext, useRef, useState, type ReactNode } from 'react';
+import { createContext, memo, useContext, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import rehypeHighlight from 'rehype-highlight';
@@ -217,8 +217,11 @@ const MARKDOWN_COMPONENTS: Components = {
  * `cwd` is the session working directory used to resolve relative links such as
  * `docs/screenshots/list.png`. Remote URLs are untouched; host paths go through
  * `/api/files`, and anything unservable becomes a path chip.
+ *
+ * Memoized on `text` and `cwd`: a transcript refresh re-renders the whole list, and
+ * remark/rehype/highlight.js parsing is the most expensive part of that render.
  */
-export function Markdown({ text, cwd }: { text: string; cwd?: string }) {
+export const Markdown = memo(function Markdown({ text, cwd }: { text: string; cwd?: string }) {
   return (
     <MarkdownCwd.Provider value={cwd}>
       <div className="markdown">
@@ -259,4 +262,4 @@ export function Markdown({ text, cwd }: { text: string; cwd?: string }) {
       </div>
     </MarkdownCwd.Provider>
   );
-}
+});

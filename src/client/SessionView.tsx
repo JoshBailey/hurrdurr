@@ -138,11 +138,14 @@ export function SessionView({
   const canPrompt =
     isLive &&
     (summary.status === 'idle' || summary.status === 'done' || summary.status === 'error');
+  // A completed `edit` or `write` is the clearest signal that the working tree moved, so the
+  // Changes pane reloads then. Anything else (a bash command creating files, for example)
+  // shows up on the next explicit refresh or when the pane is reopened.
   const successfulEditRevision =
     detail?.items
       .flatMap((item) =>
         item.type === 'tool' &&
-        item.name.toLowerCase() === 'edit' &&
+        (item.name.toLowerCase() === 'edit' || item.name.toLowerCase() === 'write') &&
         item.status === 'completed' &&
         !item.isError
           ? [item.callId]

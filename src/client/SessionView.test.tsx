@@ -303,17 +303,23 @@ describe('SessionView task area', () => {
     expect(within(subagents).getByRole('img', { name: 'Running' })).toBeTruthy();
     expect(within(tasks).getByRole('img', { name: 'Pending' })).toBeTruthy();
 
-    detail.items.push({
-      id: 'tool-update',
-      type: 'tool',
-      callId: 'call-update',
-      name: 'TaskUpdate',
-      arguments: { taskId: '42', status: 'in_progress' },
-      timestamp: 2,
-      status: 'completed',
-      result: [{ type: 'text', text: 'Updated task #42 status' }],
-    });
-    rerender(<SessionView summary={summary} detail={{ ...detail }} {...props()} />);
+    const withUpdate: SessionDetail = {
+      ...detail,
+      items: [
+        ...detail.items,
+        {
+          id: 'tool-update',
+          type: 'tool',
+          callId: 'call-update',
+          name: 'TaskUpdate',
+          arguments: { taskId: '42', status: 'in_progress' },
+          timestamp: 2,
+          status: 'completed',
+          result: [{ type: 'text', text: 'Updated task #42 status' }],
+        },
+      ],
+    };
+    rerender(<SessionView summary={summary} detail={withUpdate} {...props()} />);
     expect(screen.getByRole('img', { name: 'In progress' })).toBeTruthy();
     expect(screen.queryByRole('img', { name: 'Pending' })).toBeNull();
     expect(screen.getAllByText('Improve task activity')).toHaveLength(1);
@@ -347,8 +353,8 @@ describe('SessionView session changes', () => {
     expect(mocks.workingTreeDiff).toHaveBeenCalledWith(summary);
   });
 
-  it('refreshes the diff when the live session is refreshed', async () => {
-    mocks.workingTreeDiff.mockClear();
+  it('refreshes the diff when the session identity changes', async () => {
+    mocks.workingTreeDiff.mockReset();
     mocks.workingTreeDiff
       .mockResolvedValueOnce({
         patch: '+const revision = 1;',
@@ -360,7 +366,7 @@ describe('SessionView session changes', () => {
         truncated: false,
         workspace,
       });
-    const summary = liveSession('idle');
+    const summary = liveSession('working');
     const viewProps = props();
     const { rerender } = render(
       <SessionView summary={summary} detail={undefined} desktop {...viewProps} />,
@@ -368,9 +374,11 @@ describe('SessionView session changes', () => {
 
     expect(await screen.findByText('+const revision = 1;')).toBeTruthy();
 
+    // Following a session that ended into History, or a resume that moved it to a new
+    // pane, changes its identity — that always reloads.
     rerender(
       <SessionView
-        summary={{ ...summary, modified: '2026-01-01T00:01:00.000Z' }}
+        summary={{ ...summary, id: 'live:t100', paneId: 't100' }}
         detail={undefined}
         desktop
         {...viewProps}
@@ -380,6 +388,40 @@ describe('SessionView session changes', () => {
     expect(await screen.findByText('+const revision = 2;')).toBeTruthy();
     expect(screen.queryByText('+const revision = 1;')).toBeNull();
     expect(mocks.workingTreeDiff).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not reload the diff for a write that only bumps the modification time', async () => {
+    mocks.workingTreeDiff.mockReset();
+    mocks.workingTreeDiff.mockResolvedValue({
+      patch: '+const revision = 1;',
+      truncated: false,
+      workspace,
+    });
+    const summary = liveSession('working');
+    const viewProps = props();
+    const { rerender } = render(
+      <SessionView summary={summary} detail={undefined} desktop {...viewProps} />,
+    );
+
+    expect(await screen.findByText('+const revision = 1;')).toBeTruthy();
+
+    // Every append moves `modified`, `messageCount`, and `preview`; reloading a git diff
+    // for each one turned a working session into a stream of diff requests.
+    rerender(
+      <SessionView
+        summary={{
+          ...summary,
+          modified: '2026-01-01T00:01:00.000Z',
+          messageCount: summary.messageCount + 4,
+          preview: 'A newer message',
+        }}
+        detail={undefined}
+        desktop
+        {...viewProps}
+      />,
+    );
+
+    expect(mocks.workingTreeDiff).toHaveBeenCalledTimes(1);
   });
 
   it('refreshes the diff when an edit succeeds, but not when one fails', async () => {

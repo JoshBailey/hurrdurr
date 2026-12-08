@@ -59,6 +59,19 @@ export function isConnectionError(error: unknown): boolean {
   );
 }
 
+/** True for a request the app cancelled because a newer one superseded it. */
+export function isAbortError(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    (error as { name?: unknown }).name === 'AbortError'
+  );
+}
+
+function signalInit(signal?: AbortSignal): RequestInit | undefined {
+  return signal ? { signal } : undefined;
+}
+
 async function fetchResponse(path: string, init?: RequestInit): Promise<Response> {
   try {
     return await fetch(path, {
@@ -124,17 +137,21 @@ export interface PushSubscriptionBody {
 }
 
 export const api = {
-  bootstrap: () => request<BootstrapData>('/api/bootstrap'),
+  bootstrap: (signal?: AbortSignal) => request<BootstrapData>('/api/bootstrap', signalInit(signal)),
   models: () => request<{ models: ModelInfo[] }>('/api/models'),
-  liveDetail: (session: SessionSummary) => {
+  liveDetail: (session: SessionSummary, signal?: AbortSignal) => {
     if (!session.paneId) throw new ApiError('Live session has no pane ID.', 'invalid_session', 400);
     const query = session.path ? `?expectedPath=${encodeURIComponent(session.path)}` : '';
     return request<SessionDetail>(
       `/api/sessions/live/${encodeURIComponent(session.paneId)}${query}`,
+      signalInit(signal),
     );
   },
-  historyDetail: (path: string) =>
-    request<SessionDetail>(`/api/sessions/history?path=${encodeURIComponent(path)}`),
+  historyDetail: (path: string, signal?: AbortSignal) =>
+    request<SessionDetail>(
+      `/api/sessions/history?path=${encodeURIComponent(path)}`,
+      signalInit(signal),
+    ),
   sessionDiff: (session: SessionSummary) => {
     if (session.kind === 'history') {
       if (!session.path) throw new ApiError('History session has no path.', 'invalid_session', 400);

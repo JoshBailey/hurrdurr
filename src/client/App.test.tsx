@@ -223,6 +223,114 @@ describe('App history pane workspaces', () => {
   });
 });
 
+describe('App live refresh traffic', () => {
+  interface StreamHandlers {
+    onSessionsChanged: () => void;
+    onTranscriptChanged: (path: string) => void;
+  }
+
+  function streamHandlers(): StreamHandlers {
+    const call = mocks.subscribe.mock.calls.at(-1);
+    expect(call).toBeDefined();
+    return {
+      onSessionsChanged: call![0] as () => void,
+      onTranscriptChanged: call![1] as (path: string) => void,
+    };
+  }
+
+  async function settle(ms: number): Promise<void> {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, ms));
+    });
+  }
+
+  it('collapses a burst of transcript writes into one transcript read', async () => {
+    window.history.replaceState({}, '', '/?session=live%3At99');
+    render(<App />);
+    expect(await screen.findByRole('button', { name: 'End session' })).toBeTruthy();
+    expect(mocks.liveDetail).toHaveBeenCalledTimes(1);
+    const { onTranscriptChanged } = streamHandlers();
+
+    // Pi appends continuously while it works; every append wakes the watcher.
+    for (let index = 0; index < 25; index += 1) onTranscriptChanged('/tmp/session.jsonl');
+    await settle(500);
+
+    expect(mocks.liveDetail).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not re-read the transcript when another session writes', async () => {
+    window.history.replaceState({}, '', '/?session=live%3At99');
+    render(<App />);
+    expect(await screen.findByRole('button', { name: 'End session' })).toBeTruthy();
+    const { onTranscriptChanged } = streamHandlers();
+
+    onTranscriptChanged('/tmp/some-other-session.jsonl');
+    await settle(400);
+
+    expect(mocks.liveDetail).toHaveBeenCalledTimes(1);
+    // The session list still refreshes so names and statuses stay current.
+    expect(mocks.bootstrap).toHaveBeenCalledTimes(2);
+  });
+
+  it('leaves the transcript alone when a session poll reports nothing new', async () => {
+    window.history.replaceState({}, '', '/?session=live%3At99');
+    render(<App />);
+    expect(await screen.findByRole('button', { name: 'End session' })).toBeTruthy();
+    const { onSessionsChanged } = streamHandlers();
+
+    onSessionsChanged();
+    await settle(300);
+
+    expect(mocks.bootstrap).toHaveBeenCalledTimes(2);
+    expect(mocks.liveDetail).toHaveBeenCalledTimes(1);
+  });
+
+  it('re-reads the transcript when the selected session settles', async () => {
+    window.history.replaceState({}, '', '/?session=live%3At99');
+    render(<App />);
+    expect(await screen.findByRole('button', { name: 'End session' })).toBeTruthy();
+    const { onSessionsChanged } = streamHandlers();
+    // The composer only accepts a prompt while the session is idle, done, or failed.
+    mocks.bootstrap.mockResolvedValue({
+      ...bootstrapData,
+      liveSessions: [{ ...liveSession, status: 'working' }],
+    });
+
+    onSessionsChanged();
+    await settle(300);
+
+    // The status is part of what the view renders around the transcript, so it refreshes.
+    expect(mocks.liveDetail).toHaveBeenCalledTimes(2);
+    expect(await screen.findByRole('status', { name: 'Pi is working' })).toBeTruthy();
+  });
+
+  it('aborts a transcript request that a newer one supersedes', async () => {
+    window.history.replaceState({}, '', '/?session=live%3At99');
+    render(<App />);
+    expect(await screen.findByRole('button', { name: 'End session' })).toBeTruthy();
+    const { onTranscriptChanged } = streamHandlers();
+
+    const signals: (AbortSignal | undefined)[] = [];
+    mocks.liveDetail.mockImplementationOnce(
+      (_session: SessionSummary, signal?: AbortSignal) =>
+        new Promise<SessionDetail>(() => {
+          signals.push(signal);
+        }),
+    );
+
+    onTranscriptChanged('/tmp/session.jsonl');
+    await settle(500);
+    expect(signals).toHaveLength(1);
+
+    // An explicit refresh supersedes the pending read instead of racing it.
+    fireEvent.click(screen.getByRole('button', { name: /Refresh test/ }));
+    await settle(100);
+
+    expect(signals[0]?.aborted).toBe(true);
+    expect(mocks.liveDetail).toHaveBeenCalledTimes(3);
+  });
+});
+
 describe('App session location', () => {
   it('restores the session identified by the URL after a refresh', async () => {
     window.history.replaceState({}, '', '/?session=live%3At99');
@@ -440,7 +548,7 @@ describe('App resumed selection', () => {
 
     expect(await screen.findByRole('button', { name: 'Resume' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'End session' })).toBeNull();
-    expect(mocks.historyDetail).toHaveBeenCalledWith('/tmp/session.jsonl');
+    expect(mocks.historyDetail).toHaveBeenCalledWith('/tmp/session.jsonl', expect.anything());
   });
 
   it('returns to the session list when the selected session no longer exists', async () => {
