@@ -83,4 +83,61 @@ describe('NewSessionDialog', () => {
 
     expect(onCreate).toHaveBeenCalledWith({ cwd: '/tmp/alpha' });
   });
+
+  it('highlights the project field until a project is selected', () => {
+    render(
+      <NewSessionDialog projects={projects} busy={false} onCancel={vi.fn()} onCreate={vi.fn()} />,
+    );
+
+    const projectSelect = screen.getByRole('combobox', { name: 'Project' });
+    expect(projectSelect.className).toContain('field-highlight');
+
+    fireEvent.change(projectSelect, { target: { value: '/tmp/alpha' } });
+    expect(projectSelect.className).not.toContain('field-highlight');
+  });
+
+  it('keeps the model override collapsed under advanced options', () => {
+    render(
+      <NewSessionDialog projects={projects} busy={false} onCancel={vi.fn()} onCreate={vi.fn()} />,
+    );
+
+    const advanced = screen.getByText('Advanced options').closest('details') as HTMLDetailsElement;
+    expect(advanced.open).toBe(false);
+    expect(advanced.contains(screen.getByLabelText(/^Model\b/))).toBe(true);
+  });
+
+  it('moves to the next field on Enter instead of submitting', () => {
+    const onCreate = vi.fn();
+    render(
+      <NewSessionDialog projects={projects} busy={false} onCancel={vi.fn()} onCreate={onCreate} />,
+    );
+
+    const projectSelect = screen.getByRole('combobox', { name: 'Project' });
+    fireEvent.change(projectSelect, { target: { value: '/tmp/alpha' } });
+    projectSelect.focus();
+
+    fireEvent.keyDown(projectSelect, { key: 'Enter' });
+    expect(document.activeElement).toBe(screen.getByLabelText(/^Display name/));
+    expect(onCreate).not.toHaveBeenCalled();
+
+    const initialPrompt = screen.getByLabelText(/^Initial prompt/);
+    expect(document.activeElement).not.toBe(initialPrompt);
+    fireEvent.keyDown(screen.getByLabelText(/^Display name/), { key: 'Enter' });
+    expect(document.activeElement).toBe(initialPrompt);
+    expect(onCreate).not.toHaveBeenCalled();
+  });
+
+  it('leaves Enter in the prompt textarea alone', () => {
+    const onCreate = vi.fn();
+    render(
+      <NewSessionDialog projects={projects} busy={false} onCancel={vi.fn()} onCreate={onCreate} />,
+    );
+
+    fireEvent.change(screen.getByRole('combobox', { name: 'Project' }), {
+      target: { value: '/tmp/alpha' },
+    });
+    fireEvent.keyDown(screen.getByLabelText(/^Initial prompt/), { key: 'Enter' });
+
+    expect(onCreate).not.toHaveBeenCalled();
+  });
 });

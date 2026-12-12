@@ -2701,8 +2701,7 @@ button.subagent-panel-row[aria-expanded='true'] {
   margin: 0 0 5px;
   font-size: 23px;
 }
-.dialog-description,
-.form-note {
+.dialog-description {
   color: var(--muted);
   font-size: 12px;
   line-height: 1.5;
@@ -2734,10 +2733,50 @@ button.subagent-panel-row[aria-expanded='true'] {
 .dialog textarea {
   resize: vertical;
 }
+/* Draws the eye to the one field that blocks submission. */
+.dialog select.field-highlight {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, var(--surface));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+.field-label {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
 .optional {
   color: var(--muted);
   font-size: 10px;
   font-weight: 400;
+}
+.advanced-options {
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+}
+.advanced-options > summary {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 650;
+  list-style: none;
+}
+.advanced-options > summary::-webkit-details-marker {
+  display: none;
+}
+.advanced-options > summary::before {
+  content: '▸';
+  font-size: 10px;
+}
+.advanced-options[open] > summary::before {
+  content: '▾';
+}
+.advanced-options-body {
+  display: grid;
+  gap: 15px;
+  margin-top: 12px;
 }
 .dialog-actions {
   display: grid;
