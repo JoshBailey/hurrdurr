@@ -6,12 +6,12 @@ import { promisify } from 'node:util';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { SessionSummary } from '../shared/types';
+import type { ModelInfo, SessionSummary } from '../shared/types';
 import type { HerdrAgent, HerdrSnapshot } from './herdr';
 import { HerdrClient } from './herdr';
 import { PiSessionStore } from './pi-sessions';
 import { PromptAttachmentStore } from './prompt-attachments';
-import { SessionService } from './session-service';
+import { SessionService, type ModelCatalog } from './session-service';
 import { SessionWorkspaceStore } from './session-workspaces';
 
 const exec = promisify(execFile);
@@ -19,6 +19,10 @@ const tempDirs: string[] = [];
 afterEach(async () => {
   await Promise.all(tempDirs.splice(0).map((path) => rm(path, { recursive: true, force: true })));
 });
+
+function catalog(models: ModelInfo[] = []): ModelCatalog {
+  return { list: vi.fn().mockResolvedValue(models) };
+}
 
 function agent(status: HerdrAgent['agent_status']): HerdrAgent {
   return {
@@ -62,6 +66,7 @@ function serviceWith(status: HerdrAgent['agent_status'], mapped = true, attachme
       herdr,
       store,
       new SessionWorkspaceStore('/unused'),
+      catalog(),
       new PromptAttachmentStore(attachmentRoot),
     ),
     herdr,
@@ -171,6 +176,112 @@ describe('SessionService rename', () => {
   });
 });
 
+describe('SessionService changeModel', () => {
+  const models: ModelInfo[] = [
+    { provider: 'openrouter', id: 'anthropic/claude-sonnet-5' },
+    { provider: 'openai', id: 'gpt-test' },
+  ];
+
+  function serviceForChange(status: HerdrAgent['agent_status'] = 'idle') {
+    const snapshot: HerdrSnapshot = {
+      version: '0.9.5',
+      protocol: 22,
+      agents: [agent(status)],
+      workspaces: [],
+    };
+    const herdr = {
+      snapshot: vi.fn().mockResolvedValue(snapshot),
+      prompt: vi.fn().mockResolvedValue(undefined),
+    } as unknown as HerdrClient;
+    return {
+      service: new SessionService(
+        '/projects',
+        herdr,
+        new PiSessionStore('/sessions'),
+        new SessionWorkspaceStore('/unused'),
+        catalog(models),
+      ),
+      herdr,
+    };
+  }
+
+  it('sends the model before the effort so Pi clamps against the new model', async () => {
+    const { service, herdr } = serviceForChange('idle');
+
+    await service.changeModel('w1:p1', {
+      model: 'openrouter/anthropic/claude-sonnet-5',
+      thinkingLevel: 'high',
+    });
+
+    expect(vi.mocked(herdr.prompt).mock.calls).toEqual([
+      ['w1:p1', '/model openrouter/anthropic/claude-sonnet-5'],
+      ['w1:p1', '/thinking high'],
+    ]);
+  });
+
+  it('changes only the effort when no model is given', async () => {
+    const { service, herdr } = serviceForChange('done');
+
+    await service.changeModel('w1:p1', { thinkingLevel: 'xhigh' });
+
+    expect(herdr.prompt).toHaveBeenCalledOnce();
+    expect(herdr.prompt).toHaveBeenCalledWith('w1:p1', '/thinking xhigh');
+  });
+
+  it('rejects a model that Pi would have to resolve with its own picker', async () => {
+    const { service, herdr } = serviceForChange('idle');
+
+    await expect(service.changeModel('w1:p1', { model: 'sonnet' })).rejects.toMatchObject({
+      code: 'unknown_model',
+    });
+    expect(herdr.prompt).not.toHaveBeenCalled();
+  });
+
+  it('rejects a change while Pi is working or blocked', async () => {
+    for (const status of ['working', 'blocked'] as const) {
+      const { service, herdr } = serviceForChange(status);
+      await expect(service.changeModel('w1:p1', { thinkingLevel: 'low' })).rejects.toMatchObject({
+        code: 'agent_not_idle',
+      });
+      expect(herdr.prompt).not.toHaveBeenCalled();
+    }
+  });
+
+  it('rejects an empty change', async () => {
+    const { service, herdr } = serviceForChange('idle');
+
+    await expect(service.changeModel('w1:p1', {})).rejects.toMatchObject({
+      code: 'invalid_model_change',
+    });
+    expect(herdr.prompt).not.toHaveBeenCalled();
+  });
+
+  it('refuses to send a model it cannot verify against the catalog', async () => {
+    const snapshot: HerdrSnapshot = {
+      version: '0.9.5',
+      protocol: 22,
+      agents: [agent('idle')],
+      workspaces: [],
+    };
+    const herdr = {
+      snapshot: vi.fn().mockResolvedValue(snapshot),
+      prompt: vi.fn().mockResolvedValue(undefined),
+    } as unknown as HerdrClient;
+    const service = new SessionService(
+      '/projects',
+      herdr,
+      new PiSessionStore('/sessions'),
+      new SessionWorkspaceStore('/unused'),
+      { list: vi.fn().mockRejectedValue(new Error('pi missing')) },
+    );
+
+    await expect(
+      service.changeModel('w1:p1', { model: 'openrouter/anthropic/claude-sonnet-5' }),
+    ).rejects.toMatchObject({ code: 'model_catalog_unavailable' });
+    expect(herdr.prompt).not.toHaveBeenCalled();
+  });
+});
+
 describe('bootstrap repository labels', () => {
   it('uses managed workspace metadata instead of opaque worktree directory names', async () => {
     const root = await mkdtemp(join(tmpdir(), 'hurrdurr-repository-label-'));
@@ -208,7 +319,7 @@ describe('bootstrap repository labels', () => {
       workspaces: [],
     };
     const herdr = { snapshot: vi.fn().mockResolvedValue(snapshot) } as unknown as HerdrClient;
-    const service = new SessionService(root, herdr, store, workspaces);
+    const service = new SessionService(root, herdr, store, workspaces, catalog());
 
     const bootstrap = await service.bootstrap();
 
@@ -256,7 +367,7 @@ describe('bootstrap repository labels', () => {
     const workspaces = {
       get: vi.fn().mockResolvedValue(undefined),
     } as unknown as SessionWorkspaceStore;
-    const service = new SessionService(root, herdr, store, workspaces);
+    const service = new SessionService(root, herdr, store, workspaces, catalog());
 
     const bootstrap = await service.bootstrap();
 
@@ -286,6 +397,7 @@ describe('project boundaries', () => {
       herdr,
       new PiSessionStore('/sessions'),
       new SessionWorkspaceStore(join(root, 'state')),
+      catalog(),
     );
 
     await service.create({ cwd: join(root, 'one') });
@@ -320,7 +432,13 @@ describe('live mutation guards', () => {
       startSession: vi.fn(),
     } as unknown as HerdrClient;
     return {
-      service: new SessionService('/projects', herdr, store, workspaces as SessionWorkspaceStore),
+      service: new SessionService(
+        '/projects',
+        herdr,
+        store,
+        workspaces as SessionWorkspaceStore,
+        catalog(),
+      ),
       herdr,
     };
   }
@@ -406,10 +524,16 @@ describe('live mutation guards', () => {
         return { paneId: 'w1:p9' };
       }),
     } as unknown as HerdrClient;
-    const service = new SessionService('/projects', herdr, new PiSessionStore(sessions), {
-      activate: vi.fn(async () => ({})),
-      cwd: () => project,
-    } as unknown as SessionWorkspaceStore);
+    const service = new SessionService(
+      '/projects',
+      herdr,
+      new PiSessionStore(sessions),
+      {
+        activate: vi.fn(async () => ({})),
+        cwd: () => project,
+      } as unknown as SessionWorkspaceStore,
+      catalog(),
+    );
 
     const results = await Promise.allSettled([
       service.resume(sessionPath),

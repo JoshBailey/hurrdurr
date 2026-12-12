@@ -122,6 +122,28 @@ describe('HerdrClient.rename', () => {
   });
 });
 
+describe('HerdrClient environment', () => {
+  it('drops the calling terminal identity so sends paste raw text', async () => {
+    const log = join(binDir, 'terminal-env.json');
+    const binary = await fakeBinary(
+      'environment',
+      `require('node:fs').writeFileSync(${JSON.stringify(log)}, JSON.stringify({ terminal: process.env.HC_TERMINAL_ID ?? null, scope: process.env.HC_SCOPE ?? null }));\nprocess.stdout.write(JSON.stringify({ ok: true }) + '\\n');`,
+    );
+    const previous = { ...process.env };
+    process.env.HC_TERMINAL_ID = 't99';
+    process.env.HC_SCOPE = 'scope-1';
+    try {
+      await new HerdrClient(binary).run(['send', 't1', '/model', '--json']);
+    } finally {
+      process.env = previous;
+    }
+
+    // A Herdr-aware Core wraps the text as `<hc from=…>` when it recognizes the caller,
+    // which would turn Pi's slash commands into ordinary chat messages.
+    expect(JSON.parse(await readFile(log, 'utf8'))).toEqual({ terminal: null, scope: null });
+  });
+});
+
 describe('HerdrClient /proc identity discovery', () => {
   const FOREGROUND_PID = 4242;
 

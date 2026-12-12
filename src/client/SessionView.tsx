@@ -1,13 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 
 import type {
+  ChangeSessionModelInput,
   ContextUsage,
+  ModelInfo,
   ProjectInfo,
   PromptAttachment,
   SessionDetail,
   SessionSummary,
 } from '../shared/types';
 import { api } from './api';
+import { ChangeModelDialog } from './ChangeModelDialog';
 import { ConfirmDialog } from './ConfirmDialog';
 import { PromptComposer } from './PromptComposer';
 import { RenameSessionDialog } from './RenameSessionDialog';
@@ -48,14 +51,58 @@ function ContextMeter({ usage }: { usage: ContextUsage }) {
   );
 }
 
-function Stats({ detail }: { detail?: SessionDetail }) {
+function Stats({
+  detail,
+  isLive,
+  canChangeModel,
+  changeModelHint,
+  onChangeModel,
+}: {
+  detail?: SessionDetail;
+  isLive: boolean;
+  canChangeModel: boolean;
+  changeModelHint: string;
+  onChangeModel: () => void;
+}) {
   if (!detail) return null;
   const { model, thinkingLevel, usage, contextUsage } = detail.stats;
+  // One chip keeps the model and its effort together the way Pi reports them, and keeps
+  // the stats bar compact on a phone.
+  const modelLabel = `${model ?? 'Default model'}${thinkingLevel ? `:${thinkingLevel}` : ''}`;
   const usageDescription = `${usage.totalTokens.toLocaleString()} cumulative processed tokens: ${usage.input.toLocaleString()} input + ${usage.output.toLocaleString()} output + ${usage.cacheRead.toLocaleString()} cache reads + ${usage.cacheWrite.toLocaleString()} cache writes. Cached context is counted on each model call.`;
   return (
     <div className="stats-bar">
-      <span title={model}>{model ?? 'Default model'}</span>
-      {thinkingLevel && <span>{thinkingLevel}</span>}
+      {isLive ? (
+        <button
+          className="stats-button model-stat"
+          type="button"
+          onClick={onChangeModel}
+          disabled={!canChangeModel}
+          aria-label={`Change model and effort (currently ${modelLabel})`}
+          title={`${modelLabel} · ${changeModelHint}`}
+        >
+          <span className="model-stat-label">
+            <bdi>{modelLabel}</bdi>
+          </span>
+          <svg
+            className="model-stat-icon"
+            aria-hidden="true"
+            viewBox="0 0 16 16"
+            width="10"
+            height="10"
+            focusable="false"
+          >
+            <path
+              d="M11.7 1.9a1.4 1.4 0 0 1 2 2l-.9.9-2-2 .9-.9Zm-2.3 2.3 2 2-6.5 6.5-2.7.7.7-2.7 6.5-6.5Z"
+              fill="currentColor"
+            />
+          </svg>
+        </button>
+      ) : (
+        <span className="model-stat-line" title={modelLabel}>
+          <bdi>{modelLabel}</bdi>
+        </span>
+      )}
       {contextUsage && <ContextMeter usage={contextUsage} />}
       <span title={usageDescription}>
         {number.format(usage.input)}/{number.format(usage.output)} tok
@@ -129,6 +176,8 @@ export function SessionView({
   const [actionBusy, setActionBusy] = useState(false);
   const [showCloseDialog, setShowCloseDialog] = useState(false);
   const [showRenameDialog, setShowRenameDialog] = useState(false);
+  const [showModelDialog, setShowModelDialog] = useState(false);
+  const [modelOptions, setModelOptions] = useState<ModelInfo[]>([]);
   const [view, setView] = useState<'transcript' | 'changes'>('transcript');
   const [showScrollToLatest, setShowScrollToLatest] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -138,6 +187,14 @@ export function SessionView({
   const canPrompt =
     isLive &&
     (summary.status === 'idle' || summary.status === 'done' || summary.status === 'error');
+  const canChangeModel = isLive && canPrompt && !actionBusy;
+  const changeModelHint = !isLive
+    ? 'Only live sessions can change their model.'
+    : summary.status === 'blocked'
+      ? 'Resolve the pending dialog before changing the model.'
+      : canPrompt
+        ? 'Change model and effort'
+        : `Pi is ${summary.status ?? 'busy'}; wait for it to finish before changing its model.`;
   // A completed `edit` or `write` is the clearest signal that the working tree moved, so the
   // Changes pane reloads then. Anything else (a bash command creating files, for example)
   // shows up on the next explicit refresh or when the pane is reopened.
@@ -168,6 +225,22 @@ export function SessionView({
       setShowScrollToLatest(element.scrollHeight - element.scrollTop - element.clientHeight >= 100);
     }
   }, [detail, showSideBySide, view]);
+
+  useEffect(() => {
+    if (!showModelDialog) return;
+    let cancelled = false;
+    void api
+      .models()
+      .then((result) => {
+        if (!cancelled) setModelOptions(result.models);
+      })
+      // The picker still accepts typed IDs when the catalog is unavailable; the server
+      // rejects any ID it cannot verify, so an empty list is a hint, not a blocker.
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [showModelDialog]);
 
   const scrollToLatest = () => {
     const element = scrollRef.current;
@@ -205,6 +278,10 @@ export function SessionView({
   const rename = async (name: string) => {
     const renamed = await run(() => api.rename(summary, name));
     if (renamed) setShowRenameDialog(false);
+  };
+  const changeModel = async (input: ChangeSessionModelInput) => {
+    const applied = await run(() => api.changeModel(summary, input));
+    if (applied) setShowModelDialog(false);
   };
   const canRename = isLive && summary.status !== 'blocked' && summary.status !== 'unknown';
 
@@ -264,7 +341,13 @@ export function SessionView({
           </button>
         )}
       </header>
-      <Stats detail={detail} />
+      <Stats
+        detail={detail}
+        isLive={isLive}
+        canChangeModel={canChangeModel}
+        changeModelHint={changeModelHint}
+        onChangeModel={() => setShowModelDialog(true)}
+      />
       {!desktop && (
         <div className="segmented session-view-switch" role="group" aria-label="Session content">
           <button
@@ -380,6 +463,16 @@ export function SessionView({
           busy={actionBusy}
           onCancel={() => setShowRenameDialog(false)}
           onRename={(name) => void rename(name)}
+        />
+      )}
+      {showModelDialog && (
+        <ChangeModelDialog
+          models={modelOptions}
+          currentModel={detail?.stats.model}
+          currentThinkingLevel={detail?.stats.thinkingLevel}
+          busy={actionBusy}
+          onCancel={() => setShowModelDialog(false)}
+          onApply={(input) => void changeModel(input)}
         />
       )}
       {showCloseDialog && (

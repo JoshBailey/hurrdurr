@@ -4,7 +4,9 @@ import { basename, dirname, resolve } from 'node:path';
 
 import type {
   BootstrapData,
+  ChangeSessionModelInput,
   CreateSessionInput,
+  ModelInfo,
   ProjectInfo,
   PromptAttachment,
   SessionDetail,
@@ -35,12 +37,18 @@ const ALLOWED_KEYS = new Set([
   'space',
 ]);
 
+/** The selectable Pi models on this machine; `PiModelCatalog` is the real implementation. */
+export interface ModelCatalog {
+  list(): Promise<ModelInfo[]>;
+}
+
 export class SessionService {
   constructor(
     readonly projectsRoot: string,
     private readonly herdr: HerdrClient,
     private readonly store: PiSessionStore,
     private readonly workspaces: SessionWorkspaceStore,
+    private readonly models: ModelCatalog,
     private readonly attachments = new PromptAttachmentStore(),
   ) {}
 
@@ -457,6 +465,54 @@ export class SessionService {
       'agent_not_idle',
       `Pi is ${agent.agent_status}; prompts are accepted only while idle, done, or after an error.`,
     );
+  }
+
+  /**
+   * Switches a live session's model and/or thinking level through Pi's own `/model` and
+   * `/thinking` commands, so the change is recorded in the JSONL branch like an
+   * interactive one. Both commands are typed into Pi's editor, so a blocked approval
+   * dialog or a running turn must be rejected first.
+   */
+  async changeModel(
+    paneId: string,
+    input: ChangeSessionModelInput,
+    expectedPath?: string,
+  ): Promise<void> {
+    const model = input.model?.trim();
+    const thinkingLevel = input.thinkingLevel;
+    assertCondition(
+      Boolean(model || thinkingLevel),
+      400,
+      'invalid_model_change',
+      'Choose a model or a thinking level.',
+    );
+    const agent = await this.resolveTarget(paneId, expectedPath);
+    this.assertCanPrompt(agent);
+    if (model) {
+      // Pi only selects a model when the argument resolves exactly; otherwise it opens its
+      // own interactive picker, which this PWA cannot drive and which would leave the
+      // terminal waiting for input. The catalog is the same machine-local list the picker
+      // offers, so an exact match here is what Pi will select there.
+      const available = await this.models.list().catch(() => {
+        throw new ServiceError(
+          503,
+          'model_catalog_unavailable',
+          'The Pi model catalog is unavailable. Try again, or change the model in the terminal.',
+        );
+      });
+      assertCondition(
+        available.some((candidate) => `${candidate.provider}/${candidate.id}` === model),
+        400,
+        'unknown_model',
+        'Choose a model from the Pi catalog on this machine.',
+      );
+      await this.herdr.prompt(agent.pane_id, `/model ${model}`);
+    }
+    if (thinkingLevel) {
+      // Sent after the model so the requested effort is not clamped by the old model's
+      // capabilities; Pi still clamps it to the new model's supported levels.
+      await this.herdr.prompt(agent.pane_id, `/thinking ${thinkingLevel}`);
+    }
   }
 
   async prompt(

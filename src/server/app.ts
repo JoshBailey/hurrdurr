@@ -16,7 +16,7 @@ import {
 import { MAX_FILE_PATH_LENGTH } from '../shared/file-links';
 import { TRANSCRIPT_IMAGE_ID_PATTERN } from '../shared/images';
 import { testNotice } from '../shared/notifications';
-import type { ServerEvent } from '../shared/types';
+import { THINKING_LEVELS, type ServerEvent } from '../shared/types';
 import type { AppConfig } from './config';
 import { ServiceError } from './errors';
 import { SessionFileWatcher } from './file-watcher';
@@ -80,6 +80,14 @@ const promptSchema = targetSchema
     }
   });
 const keysSchema = targetSchema.extend({ keys: z.array(z.string().max(20)).min(1).max(4) });
+const changeModelSchema = targetSchema
+  .extend({
+    model: modelPattern.optional(),
+    thinkingLevel: z.enum(THINKING_LEVELS).optional(),
+  })
+  .refine((input) => Boolean(input.model || input.thinkingLevel), {
+    message: 'Choose a model or a thinking level.',
+  });
 const renameSchema = targetSchema.extend({
   name: z
     .string()
@@ -178,11 +186,13 @@ export async function buildApp(config: AppConfig, dependencies: AppDependencies 
     (id) => store.sessionPathForId(id),
     resolve(config.piAgentDir, 'bin', 'pi'),
   );
+  const models = new PiModelCatalog(resolve(config.piAgentDir, 'bin', 'pi'));
   const service = new SessionService(
     config.projectsRoot,
     herdr,
     store,
     new SessionWorkspaceStore(config.stateDir),
+    models,
     new PromptAttachmentStore(resolve(config.stateDir, 'attachments')),
   );
   const files = new LocalFileService(config.fileRoots);
@@ -195,7 +205,6 @@ export async function buildApp(config: AppConfig, dependencies: AppDependencies 
   watcher.on('watch-error', (error: unknown) => {
     app.log.error({ err: error }, 'Pi session file watcher failed to observe a change');
   });
-  const models = new PiModelCatalog(resolve(config.piAgentDir, 'bin', 'pi'));
   const push = await PushService.open(config.stateDir, config.pushSubject, {
     ...(dependencies.sendPush ? { send: dependencies.sendPush } : {}),
     warning: (message) => app.log.warn(message),
@@ -347,6 +356,12 @@ export async function buildApp(config: AppConfig, dependencies: AppDependencies 
     const { paneId } = paneParamsSchema.parse(request.params);
     const { name, expectedPath } = renameSchema.parse(request.body);
     await service.rename(paneId, name, expectedPath);
+    return { ok: true };
+  });
+  app.post('/api/sessions/live/:paneId/model', async (request) => {
+    const { paneId } = paneParamsSchema.parse(request.params);
+    const { model, thinkingLevel, expectedPath } = changeModelSchema.parse(request.body);
+    await service.changeModel(paneId, { model, thinkingLevel }, expectedPath);
     return { ok: true };
   });
   app.post('/api/sessions/live/:paneId/stop', async (request) => {

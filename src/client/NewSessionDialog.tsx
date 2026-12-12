@@ -7,6 +7,7 @@ import {
 } from 'react';
 
 import type { ModelInfo, ProjectInfo } from '../shared/types';
+import { ModelPicker } from './ModelPicker';
 
 export function NewSessionDialog({
   projects,
@@ -135,34 +136,8 @@ export function NewSessionDialog({
           <details className="advanced-options">
             <summary>Advanced options</summary>
             <div className="advanced-options-body">
-              <label>
-                <span className="field-label">
-                  Model{' '}
-                  <span className="optional" aria-hidden="true">
-                    optional
-                  </span>
-                </span>
-                <input
-                  value={model}
-                  onChange={(event) => setModel(event.target.value)}
-                  list="pi-model-suggestions"
-                  maxLength={200}
-                  placeholder="Pi default"
-                  autoComplete="off"
-                  spellCheck={false}
-                />
-              </label>
+              <ModelPicker models={models} model={model} onModelChange={setModel} optional />
             </div>
-            {models.length > 0 && (
-              <datalist id="pi-model-suggestions">
-                {models.map((option) => (
-                  <option
-                    value={`${option.provider}/${option.id}`}
-                    key={`${option.provider}/${option.id}`}
-                  />
-                ))}
-              </datalist>
-            )}
           </details>
           <div className="dialog-actions">
             <button className="secondary-button" type="button" onClick={onCancel} disabled={busy}>

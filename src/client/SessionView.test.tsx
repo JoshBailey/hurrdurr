@@ -12,6 +12,8 @@ const mocks = vi.hoisted(() => ({
   stop: vi.fn(),
   close: vi.fn(),
   rename: vi.fn(),
+  models: vi.fn(),
+  changeModel: vi.fn(),
   workingTreeDiff: vi.fn(),
   archiveWorkspace: vi.fn(),
   deleteWorkspace: vi.fn(),
@@ -28,6 +30,8 @@ vi.mock('./api', async (importOriginal) => {
       stop: mocks.stop,
       close: mocks.close,
       rename: mocks.rename,
+      models: mocks.models,
+      changeModel: mocks.changeModel,
       keys: vi.fn(),
     },
   };
@@ -120,6 +124,128 @@ describe('SessionView stats', () => {
 
     expect(screen.getByText('Ctx ?/200K')).toBeTruthy();
     expect(screen.queryByRole('progressbar', { name: 'Context window consumption' })).toBeNull();
+  });
+
+  function changeableDetail(summary: SessionSummary): SessionDetail {
+    return {
+      summary,
+      items: [],
+      stats: {
+        model: 'openai/gpt-test',
+        thinkingLevel: 'medium',
+        usage: {
+          input: 0,
+          output: 0,
+          cacheRead: 0,
+          cacheWrite: 0,
+          reasoning: 0,
+          totalTokens: 0,
+          cost: 0,
+        },
+      },
+    };
+  }
+
+  it('changes the model and effort from the stats badge', async () => {
+    const summary = liveSession('idle');
+    const onChanged = vi.fn().mockResolvedValue(undefined);
+    mocks.models.mockResolvedValue({
+      models: [
+        { provider: 'openai', id: 'gpt-test' },
+        { provider: 'openrouter', id: 'anthropic/claude-sonnet-5' },
+      ],
+    });
+    mocks.changeModel.mockResolvedValue({ ok: true });
+
+    render(
+      <SessionView
+        summary={summary}
+        detail={changeableDetail(summary)}
+        {...props()}
+        onChanged={onChanged}
+      />,
+    );
+
+    const badge = screen.getByRole('button', {
+      name: 'Change model and effort (currently openai/gpt-test:medium)',
+    });
+    // Model and effort share one chip, and the pencil marks it as editable. The <bdi>
+    // keeps the id left-to-right while CSS truncates the provider prefix first.
+    expect(badge.textContent).toBe('openai/gpt-test:medium');
+    expect(badge.querySelector('bdi')?.textContent).toBe('openai/gpt-test:medium');
+    expect(badge.querySelector('svg')).not.toBeNull();
+
+    fireEvent.click(badge);
+
+    const modelInput = screen.getByLabelText(/^Model\b/) as HTMLInputElement;
+    expect(modelInput.value).toBe('openai/gpt-test');
+    const effort = screen.getByLabelText('Effort') as HTMLSelectElement;
+    expect(effort.value).toBe('medium');
+
+    await waitFor(() => {
+      expect([...document.querySelectorAll('#pi-model-suggestions option')]).toHaveLength(2);
+    });
+
+    fireEvent.change(modelInput, {
+      target: { value: 'openrouter/anthropic/claude-sonnet-5' },
+    });
+    fireEvent.change(effort, { target: { value: 'high' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+
+    await waitFor(() => {
+      expect(mocks.changeModel).toHaveBeenCalledWith(summary, {
+        model: 'openrouter/anthropic/claude-sonnet-5',
+        thinkingLevel: 'high',
+      });
+    });
+    await waitFor(() => expect(onChanged).toHaveBeenCalled());
+    expect(screen.queryByRole('dialog', { name: 'Change model' })).toBeNull();
+  });
+
+  it('keeps the current model when only the effort changes', async () => {
+    const summary = liveSession('idle');
+    mocks.models.mockResolvedValue({ models: [] });
+    mocks.changeModel.mockResolvedValue({ ok: true });
+
+    render(<SessionView summary={summary} detail={changeableDetail(summary)} {...props()} />);
+
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'Change model and effort (currently openai/gpt-test:medium)',
+      }),
+    );
+    fireEvent.change(screen.getByLabelText(/^Model\b/), { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+
+    await waitFor(() => {
+      expect(mocks.changeModel).toHaveBeenCalledWith(summary, { thinkingLevel: 'medium' });
+    });
+  });
+
+  it('disables the badge while Pi is working or for historical sessions', () => {
+    const working = liveSession('working');
+    const { unmount } = render(
+      <SessionView summary={working} detail={changeableDetail(working)} {...props()} />,
+    );
+    expect(
+      (
+        screen.getByRole('button', {
+          name: 'Change model and effort (currently openai/gpt-test:medium)',
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true);
+    unmount();
+
+    const history: SessionSummary = {
+      ...liveSession('idle'),
+      id: 'history:abc',
+      kind: 'history',
+      paneId: undefined,
+      status: undefined,
+    };
+    render(<SessionView summary={history} detail={changeableDetail(history)} {...props()} />);
+    expect(screen.queryByRole('button', { name: /Change model/ })).toBeNull();
+    expect(screen.getByText('openai/gpt-test:medium')).toBeTruthy();
   });
 });
 

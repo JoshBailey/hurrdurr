@@ -146,6 +146,23 @@ and deletion guards.
   supported images. After asynchronous staging, Core state is resolved and
   checked again before `send`; failure removes newly staged files. Successful
   uploads remain available for the turn.
+- Model and effort: Pi's `/model <provider/id>` selects a model only when the argument
+  resolves exactly; any other input opens Pi's interactive picker, which the PWA cannot
+  drive and which would leave the terminal waiting for input. Hurrdurr therefore checks
+  the submitted value against `pi --list-models --offline` first, then sends `/model`
+  and, when requested, `/thinking <level>` in that order so Pi clamps the effort against
+  the new model. Both commands are typed into the editor, so only the settled
+  `idle`, `done`, and `error` states are accepted. A verified smoke test against Pi
+  1.5.2 showed the exact-ID command appending `model_change`, `/thinking low` appending
+  `thinking_level_change`, and the footer reflecting both.
+  - Pi creates a session's JSONL on its first message. A change on a brand-new session is
+    applied in Pi (the footer updates) but stays invisible to Hurrdurr's JSONL-derived
+    stats, and the session remains unmapped, until that first message persists the file;
+    the buffered `model_change`/`thinking_level_change` records then appear at the top.
+  - `herdr-core send` wraps the text as `<hc from=…>` when the calling process exports
+    `HC_TERMINAL_ID`, which delivers it as a chat message instead of a slash command.
+    The systemd service has no such identity; the adapter also strips `HC_TERMINAL_ID`
+    and `HC_SCOPE` so a backend started inside a Herdr terminal behaves the same.
 - Stop: use `interrupt`; this aborts the turn without closing the terminal.
 - Approvals and pre-persistence fallback: read the visible terminal and send
   only allowlisted logical keys. Fallback keys are accepted for blocked dialogs
@@ -155,8 +172,11 @@ and deletion guards.
   up the session worktree or branch.
 
 Real acceptance checks created a test Pi, submitted a local `/name` command,
-closed it, and resumed/closed an inactive historical session. No existing user
-session was mutated. Fake-Core API tests cover approval keys, origin rejection,
+closed it, and resumed/closed an inactive historical session. A separate
+smoke test created a uniquely named test terminal, changed its model and thinking
+level with raw `send`, verified the JSONL entries, then killed it and removed its
+temporary directory and session file. No existing user session was mutated.
+Fake-Core API tests cover approval keys, origin rejection,
 invalid paths, working-state prompt rejection, and close confirmation.
 
 ## Local file links

@@ -14,6 +14,9 @@ rather than mirroring the whole terminal.
 - Review session-specific Git changes for managed live and historical sessions,
   including commits, staged, unstaged, and untracked files relative to the
   session's original baseline.
+- Change a live session's model and reasoning effort from the model badge in its
+  stats bar, using the same catalog picker as new sessions. Changes go through Pi's
+  own `/model` and `/thinking` commands, so they persist on the session branch.
 - Rename a live session from its header. The name is saved with the Pi session
   through Pi's `/name` command and mirrored to the Herdr Core terminal label.
 - Send prompts while Pi is idle, done, or recovering from an error; draft the next prompt while Pi is busy.

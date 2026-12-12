@@ -151,6 +151,22 @@ export interface CreateSessionInput {
 }
 
 /**
+ * Pi thinking levels, ordered from the least to the most reasoning work. Pi clamps them
+ * to what the selected model supports, so the UI offers the full set.
+ */
+export const THINKING_LEVELS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const;
+export type ThinkingLevel = (typeof THINKING_LEVELS)[number];
+
+/**
+ * A live-session model/effort change. Both fields are optional because the dialog may
+ * change either one, but at least one must be present.
+ */
+export interface ChangeSessionModelInput {
+  model?: string;
+  thinkingLevel?: ThinkingLevel;
+}
+
+/**
  * One selectable Pi model. `provider` and `id` mirror the identifiers accepted by
  * Pi's `--model provider/id` flag.
  */

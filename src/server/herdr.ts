@@ -191,6 +191,20 @@ async function discoverPiIdentity(
   return { paths, ids };
 }
 
+/**
+ * Herdr identifies the calling terminal from `HC_TERMINAL_ID`, and `send` from a known
+ * terminal delivers a `<hc from=…>` message instead of pasting into the target. Hurrdurr
+ * is a remote client, not a terminal: its sends must always paste raw text, because Pi's
+ * slash commands (`/name`, `/model`, `/thinking`) are only commands when the editor
+ * receives them verbatim. Dropping the caller identity also keeps a backend started from
+ * a Herdr pane (`npm run dev`) behaving like the systemd service. Production inherits
+ * neither variable, so this changes nothing there.
+ */
+function herdrEnvironment(): NodeJS.ProcessEnv {
+  const { HC_TERMINAL_ID: _terminalId, HC_SCOPE: _scope, ...environment } = process.env;
+  return environment;
+}
+
 export class HerdrClient {
   constructor(
     private readonly binary = 'herdr-core',
@@ -206,7 +220,7 @@ export class HerdrClient {
       const child = spawn(this.binary, args, {
         shell: false,
         windowsHide: true,
-        env: process.env,
+        env: herdrEnvironment(),
       });
       let stdout = '';
       let stderr = '';

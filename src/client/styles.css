@@ -706,12 +706,76 @@ summary:focus-visible,
   border-radius: 6px;
   background: var(--surface);
 }
-.stats-bar span:first-child {
+.stats-bar > span:first-child {
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--text);
+}
+/* Model ids put the provider first and the version last. Truncate the start so the
+   informative tail (family, version, effort) survives: the RTL paragraph direction moves
+   the ellipsis to the left, while <bdi> keeps the id itself rendered left-to-right. */
+.stats-bar .model-stat-line,
+.stats-bar .model-stat-label {
+  direction: rtl;
+  text-align: left;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.stats-bar .model-stat-line > bdi,
+.stats-bar .model-stat-label > bdi {
+  direction: ltr;
+}
+.stats-bar .model-stat-line {
+  flex: 0 1 auto;
+  max-width: 100%;
+  color: var(--text);
+}
+.stats-bar .stats-button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  padding: 3px 7px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+/* The chip stays compact; an invisible overlay gives it a finger-sized touch target
+   without extending the page or the bar's scrollable area. */
+.stats-bar .stats-button::after {
+  content: '';
+  position: absolute;
+  inset: -7px 0;
+}
+.stats-bar .model-stat-label {
+  /* Must shrink inside the chip so a long model id ellipsizes instead of spilling.
+     The label is nested inside the chip, so it must not repeat the chip's tactile
+     bottom shadow: that second line under the text reads as a scrollbar. */
+  flex: 0 1 auto;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.stats-bar .model-stat-icon {
+  flex: none;
+  opacity: 0.65;
+}
+.stats-bar .stats-button:hover:not(:disabled) {
+  background: var(--surface-raised);
+}
+.stats-bar .stats-button:disabled {
+  cursor: default;
+  opacity: 0.75;
 }
 .context-stat {
   flex: none;
@@ -2701,7 +2765,8 @@ button.subagent-panel-row[aria-expanded='true'] {
   margin: 0 0 5px;
   font-size: 23px;
 }
-.dialog-description {
+.dialog-description,
+.form-note {
   color: var(--muted);
   font-size: 12px;
   line-height: 1.5;
@@ -2919,6 +2984,7 @@ button.subagent-panel-row[aria-expanded='true'] {
 .segmented button,
 .scroll-latest-button,
 .stats-bar span,
+.stats-bar .stats-button,
 .copy-button,
 .image-viewer-control,
 .key-grid button,

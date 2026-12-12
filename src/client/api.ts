@@ -1,5 +1,6 @@
 import type {
   BootstrapData,
+  ChangeSessionModelInput,
   CreateSessionInput,
   ModelInfo,
   MutationResult,
@@ -258,6 +259,11 @@ export const api = {
     request<MutationResult>(
       `/api/sessions/live/${encodeURIComponent(session.paneId ?? '')}/name`,
       post({ name, expectedPath: session.path }),
+    ),
+  changeModel: (session: SessionSummary, input: ChangeSessionModelInput) =>
+    request<MutationResult>(
+      `/api/sessions/live/${encodeURIComponent(session.paneId ?? '')}/model`,
+      post({ ...input, expectedPath: session.path }),
     ),
   stop: (session: SessionSummary) =>
     request<MutationResult>(

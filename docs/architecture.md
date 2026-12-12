@@ -178,9 +178,16 @@ only place mutation policy lives.
 - `serializeSessionMutation(key)` chains mutations per canonical session path so two
   concurrent resumes cannot both observe "not live" and start duplicate panes.
 - Guards: prompts only in `idle|done|error`; rename rejected in `blocked|unknown` (typing
-  `/name` into an approval dialog would select an option); approval keys only when
-  `blocked` or unmapped and only from a small allowlist; stop/close unconditional; close
-  and workspace delete require `confirm: true` in the body.
+  `/name` into an approval dialog would select an option); model/effort changes use the
+  same `idle|done|error` gate because `/model` and `/thinking` are also typed into the
+  editor; approval keys only when `blocked` or unmapped and only from a small allowlist;
+  stop/close unconditional; close and workspace delete require `confirm: true` in the body.
+- `changeModel()` re-reads live state, requires at least one of `model`/`thinkingLevel`,
+  verifies the model against `PiModelCatalog` as an exact `provider/id`, then sends
+  `/model <provider/id>` followed by `/thinking <level>`. The catalog check matters: Pi
+  opens its own interactive picker for anything but an exact match, and the PWA cannot
+  drive that picker. The model is sent first so Pi clamps the requested effort against the
+  new model's capabilities rather than the old one's.
 - `create()` = validate project boundary → `workspaces.create` → `startSession` (optional
   `--name`, `--model`) → optional initial prompt; any start failure rolls the workspace
   back. `resume()` = canonical path → serialized → reject if any pane already reports the
@@ -264,6 +271,7 @@ only place mutation policy lives.
 | POST   | `/api/sessions/resume`                         | `service.resume()` (201)                               |
 | POST   | `/api/sessions/live/:paneId/prompt`            | `service.prompt()`                                     |
 | POST   | `/api/sessions/live/:paneId/name`              | `service.rename()`                                     |
+| POST   | `/api/sessions/live/:paneId/model`             | `service.changeModel()`                                |
 | POST   | `/api/sessions/live/:paneId/stop`              | `service.stop()`                                       |
 | POST   | `/api/sessions/live/:paneId/keys`              | `service.approvalKeys()`                               |
 | POST   | `/api/sessions/live/:paneId/close`             | `service.close()`                                      |
@@ -281,6 +289,8 @@ Error envelope is always `{error:{code,message}}`. Every mutating live request c
 | `api.ts`                 | Typed fetch wrappers, `ApiError`, connection classification, `subscribe()`.      |
 | `SessionHome.tsx`        | Live/history list, tabs, search, status badges, resume/archive card actions.     |
 | `SessionView.tsx`        | Session header, stats/context meter, approval panel, transcript/changes tabs.    |
+| `ModelPicker.tsx`        | Shared model field + effort select for new and running sessions.                 |
+| `ChangeModelDialog.tsx`  | Live-session model/effort change form, submitted through the API.                |
 | `PromptComposer.tsx`     | Draft, attachments (5 × 10 MiB, 20 MiB total), paste, Enter-to-send, stop.       |
 | `Transcript.tsx`         | Item dispatch and message cards; drops items owned by pinned panels.             |
 | `ToolCall.tsx`           | Tool card classification, collapse rules, diff/JSON/image result bodies.         |
@@ -441,6 +451,12 @@ dist/client/                          # Vite build output served in production
 - Assistant items only exist when text/image content exists, or the turn ended in an error.
 - Session names are applied twice: Pi `/name` (persisted) and a Core label (immediate UI).
   `hurrdurr.rename` outranks Pi's persisted name until the terminal ends.
+- `herdr-core` wraps `send` text as `<hc from=…>` when the caller exports
+  `HC_TERMINAL_ID`, which turns Pi slash commands into ordinary chat messages. The
+  adapter strips `HC_TERMINAL_ID` and `HC_SCOPE`, so a backend started from a Herdr pane
+  pastes raw text like the systemd service does.
+- Model/effort changes are slash commands, so their effect appears in the transcript only
+  after Pi appends `model_change` / `thinking_level_change` and the client refreshes.
 - `archive` is idempotent and refuses uncommitted or untracked work; ignored files need
   the explicit `discardIgnored` retry, which is why archival works on a worktree that ran
   a build or `npm ci`. `remove` is strict about unmerged commits.
@@ -489,6 +505,7 @@ dist/client/                          # Vite build output served in production
 | SSE events or polling cadence         | `server/app.ts` `/api/events`, `shared/types.ts` `ServerEvent`                                                         |
 | URL/selection/history behavior        | `client/App.tsx`                                                                                                       |
 | Composer or draft behavior            | `client/PromptComposer.tsx`, `client/SessionView.tsx`, `App.tsx`                                                       |
+| Model or effort picker                | `client/ModelPicker.tsx`, `client/ChangeModelDialog.tsx`, `server/session-service.ts` `changeModel`                    |
 | Tool card presentation                | `client/ToolCall.tsx` (`presentTool`, `COLLAPSIBLE_KINDS`)                                                             |
 | Markdown/link/image policy            | `shared/file-links.ts`, `client/Markdown.tsx`                                                                          |
 | Task or subagent panels               | `client/TaskPanel.tsx`, `client/SubagentPanel.tsx`                                                                     |

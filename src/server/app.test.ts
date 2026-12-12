@@ -152,6 +152,84 @@ describe('API integration with isolated Herdr Core', () => {
     ]);
   });
 
+  it('changes a live model and effort through Pi slash commands', async () => {
+    const argvLog = join(root, 'herdr-argv.jsonl');
+    process.env.FAKE_HERDR_ARGV_LOG = argvLog;
+    // `PI_AGENT_DIR` points at this temporary root, so the model catalog is a scripted
+    // `pi --list-models --offline` instead of the real Pi installation.
+    await mkdir(join(root, 'bin'), { recursive: true });
+    await writeFile(
+      join(root, 'bin', 'pi'),
+      [
+        '#!/bin/sh',
+        'echo "provider    model                       context  max-out  thinking  images"',
+        'echo "openrouter  anthropic/claude-sonnet-5  1M       128K     yes       yes"',
+        '',
+      ].join('\n'),
+      { mode: 0o755 },
+    );
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/sessions/live/w1%3Ap1/model',
+      payload: {
+        model: 'openrouter/anthropic/claude-sonnet-5',
+        thinkingLevel: 'high',
+        expectedPath: sessionPath,
+      },
+    });
+
+    expect(response.statusCode).toBe(200);
+    const sent = (await readFile(argvLog, 'utf8'))
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line) as string[])
+      .filter((args) => args[0] === 'send')
+      .map((args) => args[2]);
+    expect(sent).toEqual(['/model openrouter/anthropic/claude-sonnet-5', '/thinking high']);
+  });
+
+  it('rejects model changes that Pi cannot select exactly', async () => {
+    const argvLog = join(root, 'herdr-argv.jsonl');
+    process.env.FAKE_HERDR_ARGV_LOG = argvLog;
+    await mkdir(join(root, 'bin'), { recursive: true });
+    await writeFile(
+      join(root, 'bin', 'pi'),
+      [
+        '#!/bin/sh',
+        'echo "provider    model                       context  max-out  thinking  images"',
+        'echo "openrouter  anthropic/claude-sonnet-5  1M       128K     yes       yes"',
+        '',
+      ].join('\n'),
+      { mode: 0o755 },
+    );
+
+    const fuzzy = await app.inject({
+      method: 'POST',
+      url: '/api/sessions/live/w1%3Ap1/model',
+      payload: { model: 'sonnet', expectedPath: sessionPath },
+    });
+    expect(fuzzy.statusCode).toBe(400);
+    expect(fuzzy.json().error.code).toBe('unknown_model');
+
+    const unknownLevel = await app.inject({
+      method: 'POST',
+      url: '/api/sessions/live/w1%3Ap1/model',
+      payload: { thinkingLevel: 'enormous', expectedPath: sessionPath },
+    });
+    expect(unknownLevel.statusCode).toBe(400);
+    expect(unknownLevel.json().error.code).toBe('invalid_request');
+
+    process.env.FAKE_HERDR_STATUS = 'working';
+    const busy = await app.inject({
+      method: 'POST',
+      url: '/api/sessions/live/w1%3Ap1/model',
+      payload: { thinkingLevel: 'low', expectedPath: sessionPath },
+    });
+    expect(busy.statusCode).toBe(409);
+    expect(busy.json().error.code).toBe('agent_not_idle');
+  });
+
   it('shows an explicit rename label and rejects unsafe or invalid names', async () => {
     process.env.FAKE_HERDR_LABELS = JSON.stringify({ 'hurrdurr.rename': 'Renamed elsewhere' });
     const bootstrap = await app.inject({ method: 'GET', url: '/api/bootstrap' });
