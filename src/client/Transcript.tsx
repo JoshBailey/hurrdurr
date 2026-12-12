@@ -1,12 +1,32 @@
 import { memo } from 'react';
 
 import { transcriptImageUrl } from '../shared/images';
-import type { DisplayContent, MessageItem, TranscriptItem } from '../shared/types';
+import type {
+  DisplayContent,
+  ImageContent,
+  MessageItem,
+  TextContent,
+  TranscriptItem,
+} from '../shared/types';
 import { Markdown } from './Markdown';
 import { isDedicatedSubagentItem } from './SubagentPanel';
 import { isDedicatedTaskTool } from './TaskPanel';
 import { BashCard, ToolCard } from './ToolCall';
 import { UserContent } from './UserContent';
+
+/** Reasoning renders outside the response bubble; everything here sits inside it. */
+type BubbleBlock = TextContent | ImageContent;
+
+type AssistantSegment =
+  { kind: 'thinking'; text: string } | { kind: 'content'; blocks: BubbleBlock[] };
+
+function ThinkingText({ text, cwd }: { text: string; cwd?: string }) {
+  return (
+    <div className="message-thinking">
+      <Markdown text={text} cwd={cwd} />
+    </div>
+  );
+}
 
 function Content({ content, cwd }: { content: DisplayContent[]; cwd?: string }) {
   return content.map((block, index) =>
@@ -19,8 +39,46 @@ function Content({ content, cwd }: { content: DisplayContent[]; cwd?: string }) 
         loading="lazy"
         decoding="async"
       />
+    ) : block.type === 'thinking' ? (
+      <ThinkingText key={index} text={block.text} cwd={cwd} />
     ) : (
       <Markdown key={index} text={block.text} cwd={cwd} />
+    ),
+  );
+}
+
+/**
+ * Splits an assistant message into muted reasoning and response bubbles.
+ *
+ * Pi appends thinking blocks before the answer, but a model may interleave them, so the
+ * segments are emitted in content order instead of moving all reasoning to the top.
+ */
+function AssistantContent({ content, cwd }: { content: DisplayContent[]; cwd?: string }) {
+  const segments: AssistantSegment[] = [];
+  let pending: BubbleBlock[] = [];
+  const flush = () => {
+    if (!pending.length) return;
+    segments.push({ kind: 'content', blocks: pending });
+    pending = [];
+  };
+
+  for (const block of content) {
+    if (block.type === 'thinking') {
+      flush();
+      segments.push({ kind: 'thinking', text: block.text });
+      continue;
+    }
+    pending.push(block);
+  }
+  flush();
+
+  return segments.map((segment, index) =>
+    segment.kind === 'thinking' ? (
+      <ThinkingText key={index} text={segment.text} cwd={cwd} />
+    ) : (
+      <div className="assistant-content" key={index}>
+        <Content content={segment.blocks} cwd={cwd} />
+      </div>
     ),
   );
 }
@@ -43,6 +101,8 @@ const MessageCard = memo(function MessageCard({ item, cwd }: { item: MessageItem
       <div className="message-label">{label}</div>
       {item.role === 'user' ? (
         <UserContent content={item.content} cwd={cwd} />
+      ) : item.role === 'assistant' ? (
+        <AssistantContent content={item.content} cwd={cwd} />
       ) : (
         <Content content={item.content} cwd={cwd} />
       )}

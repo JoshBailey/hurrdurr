@@ -70,6 +70,11 @@ export interface TextContent {
   text: string;
 }
 
+export interface ThinkingContent {
+  type: 'thinking';
+  text: string;
+}
+
 export interface ImageContent {
   type: 'image';
   /** Content-addressed ID; the client loads the bytes from `/api/images/:imageId`. */
@@ -77,7 +82,7 @@ export interface ImageContent {
   mimeType: string;
 }
 
-export type DisplayContent = TextContent | ImageContent;
+export type DisplayContent = TextContent | ThinkingContent | ImageContent;
 
 export interface MessageItem {
   id: string;

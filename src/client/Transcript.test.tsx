@@ -671,6 +671,64 @@ describe('Transcript tool titles', () => {
   });
 });
 
+describe('Transcript assistant messages', () => {
+  it('renders reasoning as muted text outside the response bubble', () => {
+    const { container } = render(
+      <Transcript
+        items={[
+          {
+            id: 'assistant',
+            type: 'message',
+            role: 'assistant',
+            content: [
+              { type: 'thinking', text: 'Weigh the two options.' },
+              { type: 'text', text: 'The second option is safer.' },
+            ],
+            timestamp: 1,
+          },
+        ]}
+      />,
+    );
+
+    const thinking = container.querySelector('.message-thinking');
+    expect(thinking?.textContent).toBe('Weigh the two options.');
+    expect(thinking?.classList.contains('assistant-content')).toBe(false);
+    expect(thinking?.parentElement?.classList.contains('assistant-content')).toBe(false);
+
+    const bubble = container.querySelector('.assistant-content');
+    expect(bubble?.textContent).toBe('The second option is safer.');
+    expect(bubble?.querySelector('.message-thinking')).toBeNull();
+    expect(bubble?.parentElement?.classList.contains('assistant')).toBe(true);
+  });
+
+  it('keeps interleaved reasoning and response segments in content order', () => {
+    const { container } = render(
+      <Transcript
+        items={[
+          {
+            id: 'assistant',
+            type: 'message',
+            role: 'assistant',
+            content: [
+              { type: 'text', text: 'First.' },
+              { type: 'thinking', text: 'Reconsider.' },
+              { type: 'text', text: 'Second.' },
+            ],
+            timestamp: 1,
+          },
+        ]}
+      />,
+    );
+
+    const article = container.querySelector('.message.assistant');
+    const kinds = Array.from(article?.children ?? [])
+      .filter((child) => !child.classList.contains('message-label'))
+      .map((child) => (child.classList.contains('message-thinking') ? 'thinking' : 'bubble'));
+    expect(kinds).toEqual(['bubble', 'thinking', 'bubble']);
+    expect(article?.textContent).toBe('PiFirst.Reconsider.Second.');
+  });
+});
+
 describe('Transcript file links', () => {
   const project = '/home/user/project';
 

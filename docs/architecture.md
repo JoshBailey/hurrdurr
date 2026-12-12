@@ -150,8 +150,9 @@ mutation on purpose.
   because Pi is mid-append; mid-file corruption throws), then `activeBranch()` walks
   `parentId` from the last entry, then `projectTranscript()` emits `TranscriptItem[]`:
   assistant `toolCall` blocks become `ToolItem`s that later `toolResult` messages patch by
-  `callId`; bash components become `BashItem`s; thinking blocks, system messages, and most
-  hidden custom messages are dropped (subagent notifications are kept).
+  `callId`; bash components become `BashItem`s; thinking blocks become `thinking` display
+  blocks (redacted/blank ones are dropped); system messages and most hidden custom messages
+  are dropped (subagent notifications are kept).
 - Stats: `addUsage` sums components (falling back to legacy `totalTokens`), cost from
   `cost.total`; `projectContextUsage` estimates tokens and a percentage after the most
   recent compaction.
@@ -353,6 +354,8 @@ Error envelope is always `{error:{code,message}}`. Every mutating live request c
 
 - `message` → `MessageCard` (`You`, `Pi`, compaction, branch summary, custom type);
   user messages go through `UserContent` (fenced code, attached-file footer, skill blocks).
+  Assistant messages split into muted `.message-thinking` reasoning segments and a
+  left-aligned `.assistant-content` bubble that mirrors the user bubble.
 - `tool` → `SubagentActionCard` when it is a subagent control call, else `StandardToolCard`
   (`presentTool` derives kind/action/target; bash/read/search/fetch/generic are collapsible;
   images force expansion; diffs and JSON use `DiffPatch`/`JsonBlock`).

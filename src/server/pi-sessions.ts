@@ -140,9 +140,23 @@ function displayContent(content: unknown, onImage?: ProjectedImageSink): Display
   if (!Array.isArray(content)) return [];
   return content.flatMap((block): DisplayContent[] => {
     if (!block || typeof block !== 'object') return [];
-    const value = block as { type?: string; text?: unknown; data?: unknown; mimeType?: unknown };
+    const value = block as {
+      type?: string;
+      text?: unknown;
+      thinking?: unknown;
+      redacted?: unknown;
+      data?: unknown;
+      mimeType?: unknown;
+    };
     if (value.type === 'text' && typeof value.text === 'string') {
       return [{ type: 'text', text: value.text }];
+    }
+    if (value.type === 'thinking' && typeof value.thinking === 'string') {
+      // Redacted thinking keeps only an opaque signature and blank thinking blocks carry no
+      // readable reasoning, so both would render as empty muted paragraphs.
+      return value.redacted === true || !value.thinking.trim()
+        ? []
+        : [{ type: 'thinking', text: value.thinking }];
     }
     if (
       value.type === 'image' &&
@@ -271,9 +285,8 @@ export function projectContextUsage(
 function messageItem(
   entry: SessionEntry,
   role: MessageItem['role'],
-  content: unknown,
+  content: DisplayContent[],
   message?: MessageLike,
-  onImage?: ProjectedImageSink,
 ): MessageItem {
   const errorMessage =
     message?.stopReason === 'error'
@@ -283,7 +296,7 @@ function messageItem(
     id: entry.id,
     type: 'message',
     role,
-    content: displayContent(content, onImage),
+    content,
     timestamp: message?.timestamp ?? Date.parse(entry.timestamp),
     ...(message?.stopReason ? { stopReason: message.stopReason } : {}),
     ...(errorMessage ? { errorMessage } : {}),
@@ -320,28 +333,22 @@ export function projectTranscript(
     }
     if (entry.type === 'compaction') {
       addUsage(usage, entry.usage);
-      items.push(messageItem(entry, 'compaction', entry.summary, undefined, onImage));
+      items.push(messageItem(entry, 'compaction', displayContent(entry.summary, onImage)));
       continue;
     }
     if (entry.type === 'branch_summary') {
       addUsage(usage, entry.usage);
-      items.push(messageItem(entry, 'branchSummary', entry.summary, undefined, onImage));
+      items.push(messageItem(entry, 'branchSummary', displayContent(entry.summary, onImage)));
       continue;
     }
     if (entry.type === 'custom_message') {
       if (shouldProjectCustomMessage(entry.display, entry.customType)) {
         items.push(
-          messageItem(
-            entry,
-            'custom',
-            entry.content,
-            {
-              customType: entry.customType,
-              details: entry.details,
-              timestamp: Date.parse(entry.timestamp),
-            },
-            onImage,
-          ),
+          messageItem(entry, 'custom', displayContent(entry.content, onImage), {
+            customType: entry.customType,
+            details: entry.details,
+            timestamp: Date.parse(entry.timestamp),
+          }),
         );
       }
       continue;
@@ -351,12 +358,12 @@ export function projectTranscript(
     const message = entry.message as unknown as MessageLike;
     if (message.role === 'system') continue;
     if (message.role === 'user') {
-      items.push(messageItem(entry, 'user', message.content, message, onImage));
+      items.push(messageItem(entry, 'user', displayContent(message.content, onImage), message));
       continue;
     }
     if (message.role === 'custom') {
       if (shouldProjectCustomMessage(message.display, message.customType)) {
-        items.push(messageItem(entry, 'custom', message.content, message, onImage));
+        items.push(messageItem(entry, 'custom', displayContent(message.content, onImage), message));
       }
       continue;
     }
@@ -400,9 +407,9 @@ export function projectTranscript(
     addUsage(usage, message.usage);
     if (message.provider && message.model) assistantModel = `${message.provider}/${message.model}`;
     const content = Array.isArray(message.content) ? message.content : [];
-    const text = displayContent(content, onImage);
-    if (text.length || message.stopReason === 'error' || message.errorMessage) {
-      items.push(messageItem(entry, 'assistant', text, message, onImage));
+    const display = displayContent(content, onImage);
+    if (display.length || message.stopReason === 'error' || message.errorMessage) {
+      items.push(messageItem(entry, 'assistant', display, message));
     }
 
     for (const block of content) {

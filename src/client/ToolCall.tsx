@@ -463,7 +463,7 @@ function ToolResult({ content, label = 'Result' }: { content: DisplayContent[]; 
     <>
       {content.map((block, index) => {
         const blockLabel = content.length > 1 ? `${label} ${index + 1}` : label;
-        if (block.type === 'text') {
+        if (block.type !== 'image') {
           return (
             <ToolSection label={blockLabel} key={index}>
               <ToolText text={block.text} label={blockLabel} />

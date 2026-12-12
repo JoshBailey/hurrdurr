@@ -937,6 +937,9 @@ summary:focus-visible,
 .message.user {
   margin-left: 12vw;
 }
+.message.assistant {
+  margin-right: 12vw;
+}
 .message.user .user-content {
   background: var(--surface-raised);
   border: 1px solid var(--border-strong);
@@ -1040,8 +1043,26 @@ summary:focus-visible,
 .skill-invocation strong {
   font-weight: 750;
 }
-.message.assistant .markdown {
+.message.assistant .assistant-content {
+  background: var(--surface-raised);
+  border: 1px solid var(--border-strong);
+  border-radius: 18px 18px 18px 5px;
+  box-shadow: 0 2px 0 var(--border-strong);
+  color: var(--text);
+  padding: 10px 13px;
+}
+.message-thinking {
+  margin: 0 0 10px;
   padding: 0 2px;
+  color: var(--muted);
+  font-size: 14px;
+}
+.message-thinking:last-child {
+  margin-bottom: 0;
+}
+.message-thinking .markdown {
+  font-size: 14px;
+  line-height: 1.55;
 }
 .message.custom,
 .message.compaction,
@@ -3267,6 +3288,9 @@ button.subagent-panel-row[aria-expanded='true'] {
   }
   .desktop-transcript-panel .message.user {
     margin-left: min(12%, 80px);
+  }
+  .desktop-transcript-panel .message.assistant {
+    margin-right: min(12%, 80px);
   }
   .desktop-session-content > .working-tree-view {
     min-width: 0;

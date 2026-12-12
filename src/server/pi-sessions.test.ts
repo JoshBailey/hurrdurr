@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { SessionManager, type FileEntry, type SessionInfo } from '@earendil-works/pi-coding-agent';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { SessionSummary, ToolItem } from '../shared/types';
+import type { MessageItem, SessionSummary, ToolItem } from '../shared/types';
 import {
   PiSessionStore,
   projectContextUsage,
@@ -82,7 +82,8 @@ describe('projectTranscript', () => {
             model: 'gpt-test',
             content: [
               { type: 'text', text: 'Working' },
-              { type: 'thinking', thinking: 'not displayed' },
+              { type: 'thinking', thinking: 'Checking the file first.' },
+              { type: 'thinking', thinking: '', redacted: true },
               { type: 'toolCall', id: 'call-1', name: 'edit', arguments: { path: 'a.ts' } },
             ],
             usage: {
@@ -126,11 +127,16 @@ describe('projectTranscript', () => {
     );
 
     expect(result.items).toHaveLength(3);
+    const assistant = result.items[1] as MessageItem;
+    expect(assistant.role).toBe('assistant');
+    expect(assistant.content).toEqual([
+      { type: 'text', text: 'Working' },
+      { type: 'thinking', text: 'Checking the file first.' },
+    ]);
     const tool = result.items[2] as ToolItem;
     expect(tool.status).toBe('completed');
     expect(tool.result).toEqual([{ type: 'text', text: 'Done' }]);
     expect(tool.details).toEqual({ diff: '@@ diff' });
-    expect(result.items.some((item) => JSON.stringify(item).includes('not displayed'))).toBe(false);
     expect(result.stats).toMatchObject({
       model: 'openai/gpt-test',
       // Pi derives totals from components; the standalone legacy record has no components.
