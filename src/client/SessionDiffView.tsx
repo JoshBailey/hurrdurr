@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { SessionDiff, SessionSummary } from '../shared/types';
 import { api, ApiError } from './api';
 import { DiffPatch } from './DiffPatch';
-import { archiveWorkspaceWithConfirm, deleteWorkspaceWithConfirm } from './workspace-actions';
+import { archiveWorkspaceWithConfirm, deleteSessionWithConfirm } from './workspace-actions';
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : 'Could not load session changes.';
@@ -156,7 +156,7 @@ export function SessionDiffView({
     setError(undefined);
     setErrorCode(undefined);
     try {
-      if ((await deleteWorkspaceWithConfirm(session)) === 'cancelled') return;
+      if ((await deleteSessionWithConfirm(session)) === 'cancelled') return;
       onDeleted();
     } catch (cause) {
       setError(errorMessage(cause));
@@ -217,7 +217,7 @@ export function SessionDiffView({
             onClick={() => void remove()}
             disabled={actionBusy}
           >
-            Delete workspace
+            Delete session
           </button>
         </div>
       )}

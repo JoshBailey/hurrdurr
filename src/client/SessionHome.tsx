@@ -106,8 +106,8 @@ function SessionCard({
               type="button"
               onClick={onDelete}
               disabled={busy}
-              aria-label="Delete workspace"
-              title="Delete workspace"
+              aria-label="Delete session"
+              title="Delete session"
             >
               <DeleteIcon />
             </button>
@@ -216,11 +216,7 @@ export function SessionHome({
                 ? () => onArchive(session)
                 : undefined
             }
-            onDelete={
-              tab === 'history' && onDelete && session.workspace
-                ? () => onDelete(session)
-                : undefined
-            }
+            onDelete={tab === 'history' && onDelete ? () => onDelete(session) : undefined}
           />
         ))}
         {!filtered.length && (

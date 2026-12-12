@@ -16,7 +16,7 @@ const mocks = vi.hoisted(() => ({
   changeModel: vi.fn(),
   workingTreeDiff: vi.fn(),
   archiveWorkspace: vi.fn(),
-  deleteWorkspace: vi.fn(),
+  deleteSession: vi.fn(),
 }));
 vi.mock('./api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./api')>();
@@ -26,7 +26,7 @@ vi.mock('./api', async (importOriginal) => {
       prompt: mocks.prompt,
       sessionDiff: mocks.workingTreeDiff,
       archiveWorkspace: mocks.archiveWorkspace,
-      deleteWorkspace: mocks.deleteWorkspace,
+      deleteSession: mocks.deleteSession,
       stop: mocks.stop,
       close: mocks.close,
       rename: mocks.rename,
@@ -797,8 +797,8 @@ describe('SessionView session changes', () => {
   });
 
   it('requires a second confirmation before discarding unmerged commits', async () => {
-    mocks.deleteWorkspace.mockClear();
-    mocks.deleteWorkspace
+    mocks.deleteSession.mockClear();
+    mocks.deleteSession
       .mockRejectedValueOnce(new ApiError('Unmerged commits.', 'unmerged_session_changes', 409))
       .mockResolvedValueOnce({ ok: true });
     const summary: SessionSummary = {
@@ -811,11 +811,11 @@ describe('SessionView session changes', () => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
     render(<SessionView summary={summary} detail={undefined} desktop {...viewProps} />);
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Delete workspace' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete session' }));
 
     await waitFor(() => expect(viewProps.onClosed).toHaveBeenCalledOnce());
-    expect(mocks.deleteWorkspace).toHaveBeenNthCalledWith(1, summary, false);
-    expect(mocks.deleteWorkspace).toHaveBeenNthCalledWith(2, summary, true);
+    expect(mocks.deleteSession).toHaveBeenNthCalledWith(1, summary, false);
+    expect(mocks.deleteSession).toHaveBeenNthCalledWith(2, summary, true);
     expect(confirm).toHaveBeenCalledTimes(2);
     confirm.mockRestore();
   });

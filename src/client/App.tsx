@@ -16,7 +16,7 @@ import { SessionView } from './SessionView';
 import { withStableItems } from './transcript-items';
 import { useMediaQuery } from './useMediaQuery';
 import { useSessionNotifications } from './useNotifications';
-import { archiveWorkspaceWithConfirm, deleteWorkspaceWithConfirm } from './workspace-actions';
+import { archiveWorkspaceWithConfirm, deleteSessionWithConfirm } from './workspace-actions';
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : 'Something went wrong.';
@@ -617,13 +617,13 @@ export default function App() {
     }
   };
 
-  // Deletion keeps the Pi conversation but drops the workspace, so the card only needs a fresh
-  // bootstrap to lose its archive/delete controls. The detail view refreshes its own diff.
+  // Deletion removes the conversation and any managed workspace, so the card must be re-read:
+  // refreshAll drops the row entirely and reconciles a selection that pointed at it.
   const remove = async (session: SessionSummary) => {
     setBusy(true);
     setError(undefined);
     try {
-      if ((await deleteWorkspaceWithConfirm(session)) === 'cancelled') return;
+      if ((await deleteSessionWithConfirm(session)) === 'cancelled') return;
       await refreshAll();
     } catch (cause) {
       reportError(cause);

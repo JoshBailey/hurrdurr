@@ -147,16 +147,16 @@ describe('SessionHome card actions', () => {
     expect(actions).not.toBeNull();
     expect(
       [...(actions?.querySelectorAll('button') ?? [])].map((button) => button.ariaLabel),
-    ).toEqual(['Resume in Hurrdurr', 'Archive workspace', 'Delete workspace']);
+    ).toEqual(['Resume in Hurrdurr', 'Archive workspace', 'Delete session']);
   });
 
-  it('deletes a historical workspace straight from the history card', () => {
+  it('deletes a historical conversation straight from the history card', () => {
     const historical = session({ workspace: { archived: false } });
     renderHome(bootstrap({ historicalSessions: [historical] }));
     showHistory();
 
-    const remove = screen.getByRole('button', { name: 'Delete workspace' });
-    expect(remove.getAttribute('title')).toBe('Delete workspace');
+    const remove = screen.getByRole('button', { name: 'Delete session' });
+    expect(remove.getAttribute('title')).toBe('Delete session');
     expect(remove.textContent).toBe('');
 
     fireEvent.click(remove);
@@ -168,23 +168,34 @@ describe('SessionHome card actions', () => {
     renderHome(bootstrap({ historicalSessions: [historical] }));
     showHistory();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Delete workspace' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete session' }));
     expect(onDelete).toHaveBeenCalledWith(historical);
   });
 
-  it('offers no delete control without a managed workspace or on the live tab', () => {
+  it('deletes a legacy conversation without a managed workspace', () => {
+    const historical = session();
+    renderHome(bootstrap({ historicalSessions: [historical] }));
+    showHistory();
+
+    const actions = document.querySelector('.session-card-actions');
+    expect(
+      [...(actions?.querySelectorAll('button') ?? [])].map((button) => button.ariaLabel),
+    ).toEqual(['Resume in Hurrdurr', 'Delete session']);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete session' }));
+    expect(onDelete).toHaveBeenCalledWith(historical);
+  });
+
+  it('offers no delete control on the live tab', () => {
     renderHome(
       bootstrap({
-        historicalSessions: [session()],
         liveSessions: [
           session({ id: 'live:1', kind: 'live', status: 'idle', workspace: { archived: false } }),
         ],
       }),
     );
 
-    expect(screen.queryByRole('button', { name: 'Delete workspace' })).toBeNull();
-    showHistory();
-    expect(screen.queryByRole('button', { name: 'Delete workspace' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Delete session' })).toBeNull();
   });
 
   afterEach(() => onDelete.mockReset());

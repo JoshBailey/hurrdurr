@@ -158,6 +158,9 @@ mutation on purpose.
   recent compaction.
 - Path authorization: `validatePath` requires `.jsonl`, containment under the session
   root before and after `realpath`, and a regular file. `isSessionFile` is the boolean form.
+- `remove()` validates the path, unlinks the authoritative JSONL, recursively deletes the
+  sibling `<session-basename>/` artifacts directory without following a symlink, and drops
+  both the assembled and per-directory history caches.
 - `read()` on `ENOENT` returns an empty detail rather than throwing (file rotated).
 
 ### `session-service.ts` — orchestration and guards
@@ -182,7 +185,8 @@ only place mutation policy lives.
   `/name` into an approval dialog would select an option); model/effort changes use the
   same `idle|done|error` gate because `/model` and `/thinking` are also typed into the
   editor; approval keys only when `blocked` or unmapped and only from a small allowlist;
-  stop/close unconditional; close and workspace delete require `confirm: true` in the body.
+  stop/close unconditional; close, workspace archive, and session delete require
+  `confirm: true` in the body.
 - `changeModel()` re-reads live state, requires at least one of `model`/`thinkingLevel`,
   verifies the model against `PiModelCatalog` as an exact `provider/id`, then types
   `/model <provider/id>` followed by `/thinking <level>`. The catalog check matters: Pi
@@ -198,6 +202,9 @@ only place mutation policy lives.
   `--name`, `--model`) → optional initial prompt; any start failure rolls the workspace
   back. `resume()` = canonical path → serialized → reject if any pane already reports the
   path or id → `workspaces.activate` → `startSession` with `--session <path>`.
+  `deleteSession()` = canonical path → serialized → reject if any pane reports the
+  path or id → remove the managed workspace when one exists → `store.remove()` the
+  conversation, so the session stops appearing anywhere.
 
 ### `session-workspaces.ts` + `git.ts` + `git-diff.ts` — session Git
 
@@ -272,7 +279,7 @@ only place mutation policy lives.
 | GET    | `/api/sessions/live/:paneId/diff?expectedPath` | `service.liveDiff()`                                   |
 | GET    | `/api/sessions/history/diff?path`              | `service.historyDiff()`                                |
 | POST   | `/api/sessions/history/workspace/archive`      | `service.archiveWorkspace()`                           |
-| POST   | `/api/sessions/history/workspace/delete`       | `service.deleteWorkspace()`                            |
+| POST   | `/api/sessions/history/delete`                 | `service.deleteSession()`                              |
 | POST   | `/api/sessions`                                | `service.create()` (201)                               |
 | POST   | `/api/sessions/resume`                         | `service.resume()` (201)                               |
 | POST   | `/api/sessions/live/:paneId/prompt`            | `service.prompt()`                                     |
@@ -305,7 +312,7 @@ Error envelope is always `{error:{code,message}}`. Every mutating live request c
 | `TaskPanel.tsx`          | Replays task tools into pinned task progress.                                    |
 | `SubagentPanel.tsx`      | Replays subagent launches/notifications into pinned run/child progress.          |
 | `SubagentActionCard.tsx` | Card for subagent control tool calls (spawn/steer/validate...).                  |
-| `SessionDiffView.tsx`    | Fetches session diff, renders patch, archive/delete workspace actions.           |
+| `SessionDiffView.tsx`    | Fetches session diff, renders patch, archive/delete session actions.             |
 | `workspace-actions.ts`   | Shared archive confirmation flow, including the ignored-file retry.              |
 | `notifications.ts`       | Page-side delivery for a forwarded push, notice payload validation.              |
 | `push.ts`                | VAPID key decoding, subscription create/reuse/remove.                            |
@@ -346,7 +353,8 @@ Error envelope is always `{error:{code,message}}`. Every mutating live request c
 7. Mutations call `api.*`, then `refreshAll()`. Close returns to the list; archive/delete
    refresh the detail. The History list archives through the same
    `archiveWorkspaceWithConfirm` helper as the diff view, so both paths share the
-   ignored-file confirmation.
+   ignored-file confirmation. Delete uses `deleteSessionWithConfirm` in both places and
+   removes the conversation, so a successful delete drops the row from History entirely.
 
 ### Rendering pipeline
 
@@ -388,7 +396,8 @@ Error envelope is always `{error:{code,message}}`. Every mutating live request c
 
 ```
 ~/.pi/agent/
-  sessions/<project-slug>/*.jsonl     # Pi sessions; authoritative transcripts
+  sessions/<project-slug>/*.jsonl     # Pi sessions; authoritative transcripts (deletable)
+  sessions/<project-slug>/<basename>/ # per-session subagent artifacts (deleted with the JSONL)
   models.json                         # model catalog + context windows
   bin/pi                              # Pi binary used for the catalog
 $HURRDURR_STATE_DIR/                  # default ~/.local/state/hurrdurr
@@ -453,8 +462,8 @@ dist/client/                          # Vite build output served in production
   re-reading every session on each bootstrap was the dominant backend cost.
 - Relative paths are valid for `/api/files` when `cwd` is supplied; the schema checks
   control characters, not absoluteness.
-- `POST .../stop` accepts an empty body; `close` and workspace delete require literally
-  `confirm: true`.
+- `POST .../stop` accepts an empty body; `close`, workspace archive, and session delete
+  require literally `confirm: true`.
 - A `toolResult` without a prior `toolCall` becomes a synthetic completed tool; failed
   dedicated task/subagent tools intentionally stay in the transcript.
 - Assistant items only exist when text/image content exists, or the turn ended in an error.
@@ -557,4 +566,6 @@ dist/client/                          # Vite build output served in production
   never repository-wide changes misattributed to a session.
 - Approvals and questions come from the terminal fallback, not typed Pi objects.
 - No steering/follow-up queue while Pi is working; draft and send after it settles.
-- No time-based workspace cleanup; archive/delete are explicit.
+- No time-based cleanup; archive/delete are explicit. Session delete unlinks the Pi JSONL
+  and its sibling artifact directory (`<session-basename>/`, which holds subagent runs) and
+  invalidates both history caches, so the conversation cannot reappear.

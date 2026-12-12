@@ -302,17 +302,17 @@ export class SessionService {
     return { ...diff, workspace: workspaceInfo(workspace) };
   }
 
-  private async assertWorkspaceInactive(path: string, sessionId: string): Promise<void> {
+  private async assertInactive(
+    path: string,
+    sessionId: string,
+    code: string,
+    message: string,
+  ): Promise<void> {
     const snapshot = await this.herdr.snapshot();
     const live = snapshot.agents.some(
       (agent) => piSessionPath(agent) === path || piSessionId(agent) === sessionId,
     );
-    assertCondition(
-      !live,
-      409,
-      'workspace_active',
-      'Close the live session before changing its workspace.',
-    );
+    assertCondition(!live, 409, code, message);
   }
 
   async archiveWorkspace(path: string, discardIgnored = false) {
@@ -325,24 +325,37 @@ export class SessionService {
         'session_diff_unavailable',
         'No managed workspace exists.',
       );
-      await this.assertWorkspaceInactive(canonical, summary.sessionId);
+      await this.assertInactive(
+        canonical,
+        summary.sessionId,
+        'workspace_active',
+        'Close the live session before changing its workspace.',
+      );
       const workspace = await this.workspaces.archive(summary.sessionId, { discardIgnored });
       return { workspace: workspaceInfo(workspace) };
     });
   }
 
-  async deleteWorkspace(path: string, discard: boolean): Promise<void> {
+  /**
+   * Permanently deletes a historical session: its managed workspace when it has one, and then
+   * the Pi conversation itself. The workspace goes first because it can refuse dirty or unmerged
+   * work; that refusal must not leave the conversation deleted and the worktree orphaned. Once
+   * the workspace is gone, the JSONL can be unlinked and the session stops existing anywhere.
+   */
+  async deleteSession(path: string, discard: boolean): Promise<void> {
     const canonical = await this.store.validatePath(path);
     await this.serializeSessionMutation(canonical, async () => {
       const summary = await this.store.summary(canonical);
-      assertCondition(
-        summary.sessionId,
-        409,
-        'session_diff_unavailable',
-        'No managed workspace exists.',
+      const sessionId = summary.sessionId ?? basename(canonical, '.jsonl');
+      await this.assertInactive(
+        canonical,
+        sessionId,
+        'session_active',
+        'Close the live session before deleting it.',
       );
-      await this.assertWorkspaceInactive(canonical, summary.sessionId);
-      await this.workspaces.remove(summary.sessionId, discard);
+      const workspace = await this.workspaces.get(sessionId);
+      if (workspace) await this.workspaces.remove(sessionId, discard);
+      await this.store.remove(canonical);
     });
   }
 

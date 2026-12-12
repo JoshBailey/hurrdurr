@@ -7,7 +7,7 @@ import { api, ApiError } from './api';
  */
 export type ArchiveOutcome = 'archived' | 'cancelled';
 
-/** Outcome of a confirmed workspace deletion, mirroring `ArchiveOutcome`. */
+/** Outcome of a confirmed session deletion, mirroring `ArchiveOutcome`. */
 export type DeleteOutcome = 'deleted' | 'cancelled';
 
 /**
@@ -41,28 +41,34 @@ export async function archiveWorkspaceWithConfirm(
 }
 
 /**
- * Permanently deletes a historical session workspace, keeping the Pi conversation.
+ * Permanently deletes a historical session: the Pi conversation and, when present, its managed
+ * Git workspace. The session therefore disappears from history instead of lingering.
  *
  * The backend refuses to delete a branch with unmerged commits, so that refusal becomes a
  * second explicit confirmation instead of a dead end. Both card and detail views share this
  * flow so the wording and the discard escalation cannot drift apart.
  */
-export async function deleteWorkspaceWithConfirm(
+export async function deleteSessionWithConfirm(
   session: SessionSummary,
   confirm: (message: string) => boolean = window.confirm,
 ): Promise<DeleteOutcome> {
+  const workspaceNote = session.workspace
+    ? ' Its Git worktree and session branch will be removed too.'
+    : '';
   const first = confirm(
-    `Permanently delete the workspace for “${session.name}”? The Pi conversation will be kept, but this Git workspace will be removed.`,
+    `Permanently delete “${session.name}”? The Pi conversation will be removed${workspaceNote} This cannot be undone.`,
   );
   if (!first) return 'cancelled';
   try {
-    await api.deleteWorkspace(session, false);
+    await api.deleteSession(session, false);
     return 'deleted';
   } catch (cause) {
     if (!(cause instanceof ApiError) || cause.code !== 'unmerged_session_changes') throw cause;
-    const again = confirm('This session has unmerged commits. Permanently discard those commits?');
+    const again = confirm(
+      'This session has unmerged commits. Delete the conversation and permanently discard those commits?',
+    );
     if (!again) return 'cancelled';
-    await api.deleteWorkspace(session, true);
+    await api.deleteSession(session, true);
     return 'deleted';
   }
 }

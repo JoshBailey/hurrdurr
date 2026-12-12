@@ -233,11 +233,11 @@ export const api = {
       post({ path: session.path, confirm: true, discardIgnored }),
     );
   },
-  deleteWorkspace: (session: SessionSummary, discard: boolean) => {
+  deleteSession: (session: SessionSummary, discard: boolean) => {
     if (session.kind !== 'history' || !session.path) {
-      throw new ApiError('Close the session before deleting it.', 'workspace_active', 409);
+      throw new ApiError('Close the session before deleting it.', 'session_active', 409);
     }
-    return request<MutationResult>('/api/sessions/history/workspace/delete', {
+    return request<MutationResult>('/api/sessions/history/delete', {
       method: 'POST',
       body: JSON.stringify({ path: session.path, confirm: true, discard }),
     });

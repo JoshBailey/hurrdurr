@@ -9,7 +9,7 @@ import { SessionDiffView } from './SessionDiffView';
 const mocks = vi.hoisted(() => ({
   sessionDiff: vi.fn(),
   archiveWorkspace: vi.fn(),
-  deleteWorkspace: vi.fn(),
+  deleteSession: vi.fn(),
   writeText: vi.fn(),
 }));
 vi.mock('./api', async (importOriginal) => {
@@ -19,7 +19,7 @@ vi.mock('./api', async (importOriginal) => {
     api: {
       sessionDiff: mocks.sessionDiff,
       archiveWorkspace: mocks.archiveWorkspace,
-      deleteWorkspace: mocks.deleteWorkspace,
+      deleteSession: mocks.deleteSession,
     },
   };
 });
@@ -29,7 +29,7 @@ afterEach(() => cleanup());
 beforeEach(() => {
   mocks.sessionDiff.mockReset();
   mocks.archiveWorkspace.mockReset();
-  mocks.deleteWorkspace.mockReset();
+  mocks.deleteSession.mockReset();
   mocks.writeText.mockReset();
   mocks.writeText.mockResolvedValue(undefined);
   Object.defineProperty(navigator, 'clipboard', {
@@ -264,7 +264,7 @@ describe('SessionDiffView refresh indicator', () => {
       (screen.getByRole('button', { name: 'Archive workspace' }) as HTMLButtonElement).disabled,
     ).toBe(false);
     expect(
-      (screen.getByRole('button', { name: 'Delete workspace' }) as HTMLButtonElement).disabled,
+      (screen.getByRole('button', { name: 'Delete session' }) as HTMLButtonElement).disabled,
     ).toBe(false);
 
     await act(async () => {

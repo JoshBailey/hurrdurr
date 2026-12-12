@@ -38,8 +38,8 @@ rather than mirroring the whole terminal.
 - Review the conversation and session diff side by side on desktop, with a
   persistent session sidebar and per-session drafts while switching sessions.
 - Archive historical workspaces directly from the History list or the session diff,
-  retaining their branches, or permanently delete workspaces with explicit confirmation
-  for unmerged commits.
+  retaining their branches, or permanently delete a historical session — conversation,
+  worktree, and branch — with explicit confirmation for unmerged commits.
 - Install as a PWA over Tailscale Serve HTTPS.
 
 ## Screenshots
@@ -181,9 +181,12 @@ Resume recreates it. Archiving still refuses uncommitted or untracked files, so
 real work is never dropped. Ignored files such as `node_modules/`, `dist/`, or a
 local `.env` disappear with the worktree, so archiving them asks for a second,
 explicit confirmation instead of silently blocking the archival. **Delete
-workspace** keeps the Pi conversation but removes the Git workspace and branch.
-Unmerged commits require a second discard confirmation. No time-based cleanup
-runs.
+session** removes the Pi conversation itself, so it never appears in history
+again, along with its Git workspace and branch when one exists. The conversation
+is only unlinked after the workspace delete succeeds, so a refusal over dirty or
+unmerged work leaves everything intact. Unmerged commits require a second discard
+confirmation. A live session must be closed before it can be deleted. No
+time-based cleanup runs.
 
 ## Checks
 

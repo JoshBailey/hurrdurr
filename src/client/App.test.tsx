@@ -15,7 +15,7 @@ const mocks = vi.hoisted(() => ({
   historyDetail: vi.fn(),
   workingTreeDiff: vi.fn(),
   archiveWorkspace: vi.fn(),
-  deleteWorkspace: vi.fn(),
+  deleteSession: vi.fn(),
   subscribe: vi.fn(),
   pushEvent: vi.fn(),
 }));
@@ -31,7 +31,7 @@ vi.mock('./api', async (importOriginal) => {
       historyDetail: mocks.historyDetail,
       sessionDiff: mocks.workingTreeDiff,
       archiveWorkspace: mocks.archiveWorkspace,
-      deleteWorkspace: mocks.deleteWorkspace,
+      deleteSession: mocks.deleteSession,
       push: { event: mocks.pushEvent },
     },
     subscribe: mocks.subscribe,
@@ -223,7 +223,7 @@ describe('App history pane workspaces', () => {
     confirm.mockRestore();
   });
 
-  it('deletes a workspace from the history card and refreshes the list', async () => {
+  it('deletes a conversation from the history card and refreshes the list', async () => {
     const historicalSession: SessionSummary = {
       ...liveSession,
       id: 'history:delete-me',
@@ -231,23 +231,25 @@ describe('App history pane workspaces', () => {
       paneId: undefined,
       workspace: { archived: false },
     };
-    mocks.bootstrap.mockResolvedValue({
-      ...bootstrapData,
-      liveSessions: [],
-      historicalSessions: [historicalSession],
-    });
-    mocks.deleteWorkspace.mockResolvedValue({ ok: true });
+    mocks.bootstrap
+      .mockReset()
+      .mockResolvedValueOnce({
+        ...bootstrapData,
+        liveSessions: [],
+        historicalSessions: [historicalSession],
+      })
+      .mockResolvedValue({ ...bootstrapData, liveSessions: [], historicalSessions: [] });
+    mocks.deleteSession.mockResolvedValue({ ok: true });
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
     render(<App />);
 
     fireEvent.click(await screen.findByRole('button', { name: /History/ }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Delete workspace' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete session' }));
 
-    await waitFor(() =>
-      expect(mocks.deleteWorkspace).toHaveBeenCalledWith(historicalSession, false),
-    );
-    // Bootstrap is re-read so the card can drop its workspace controls.
+    await waitFor(() => expect(mocks.deleteSession).toHaveBeenCalledWith(historicalSession, false));
+    // Bootstrap is re-read and the deleted conversation is gone from the history list.
     await waitFor(() => expect(mocks.bootstrap).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByText('Refresh test')).toBeNull());
     confirm.mockRestore();
   });
 });

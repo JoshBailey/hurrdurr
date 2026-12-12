@@ -100,12 +100,15 @@ reports no uncommitted or untracked files. Ignored files (`node_modules/`,
 `dist/`, a local `.env`) are discarded with the worktree, so they require an
 explicit second confirmation rather than blocking archival forever. Archive
 removes the worktree but retains its branch; resume materializes that branch at
-the same path. Permanent deletion requires a clean active worktree, keeps Pi JSONL, and
-requires explicit discard confirmation when session commits are not ancestors
-of the repository's current `HEAD`. All Git commands use argument arrays with
-`shell: false`. Temporary-repository tests cover cross-session isolation,
-same-file edits, commits, orphan repositories, ignored files, archive/resume,
-and deletion guards.
+the same path. Permanent deletion removes the worktree and branch, then unlinks
+the Pi JSONL and its sibling `<session-basename>/` subagent-artifact directory,
+so the conversation cannot reappear in history or Pi's resume picker. A live
+pane reporting the same path or session id refuses deletion, and session commits
+that are not ancestors of the repository's current `HEAD` require explicit
+discard confirmation. All Git commands use argument arrays with `shell: false`.
+Temporary-repository tests cover cross-session isolation, same-file edits,
+commits, orphan repositories, ignored files, archive/resume, deletion guards,
+and deleting a legacy session that has no managed workspace.
 
 ## Control mapping
 

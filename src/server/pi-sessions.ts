@@ -1,4 +1,4 @@
-import { readFile, readdir, realpath, stat } from 'node:fs/promises';
+import { lstat, open, readFile, readdir, realpath, rm, stat, unlink } from 'node:fs/promises';
 import { basename, dirname, relative, resolve } from 'node:path';
 
 import {
@@ -109,6 +109,30 @@ export function toHistorySummary(info: SessionInfo): SessionSummary {
 
 function emptyUsage(): UsageTotals {
   return { ...EMPTY_USAGE };
+}
+
+/**
+ * Reads Pi's stable session id from the JSONL header without loading a possibly huge file.
+ * Used when the history list does not know a file yet (for example a just-created session), so
+ * workspace metadata keyed by the real id is still found.
+ */
+async function headerSessionId(path: string): Promise<string | undefined> {
+  const handle = await open(path, 'r');
+  try {
+    const buffer = Buffer.alloc(64 * 1024);
+    const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
+    const firstLine = buffer.subarray(0, bytesRead).toString('utf8').split('\n', 1)[0];
+    if (!firstLine) return undefined;
+    const header = JSON.parse(firstLine) as { type?: unknown; id?: unknown };
+    if (header.type !== 'session' || typeof header.id !== 'string' || header.id.length === 0) {
+      return undefined;
+    }
+    return header.id;
+  } catch {
+    return undefined;
+  } finally {
+    await handle.close();
+  }
 }
 
 function addUsage(target: UsageTotals, usage?: UsageLike): void {
@@ -555,6 +579,43 @@ export class PiSessionStore {
     return sessions;
   }
 
+  /**
+   * Permanently removes one Pi conversation and the artifacts Pi keeps beside it.
+   *
+   * The JSONL file is the authoritative conversation, so unlinking it is what makes a session
+   * disappear from history. Caches are dropped here rather than waiting for the watcher: the
+   * assembled history result lives for 1s and per-directory summaries are keyed by a file-stat
+   * fingerprint that only refreshes on the next read.
+   */
+  async remove(path: string): Promise<void> {
+    const canonical = await this.validatePath(path);
+    await unlink(canonical);
+    await this.removeArtifacts(canonical);
+    this.directoryCache.delete(dirname(canonical));
+    this.historyCache = undefined;
+  }
+
+  /**
+   * Pi stores subagent runs in `<session-basename>/` beside `<session-basename>.jsonl`.
+   * That directory is session-owned, so deleting the conversation must delete it too; a
+   * symlink is left alone because it may point outside the session root.
+   */
+  private async removeArtifacts(sessionPath: string): Promise<void> {
+    const artifacts = sessionPath.slice(0, -'.jsonl'.length);
+    let info;
+    try {
+      info = await lstat(artifacts);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
+      throw error;
+    }
+    if (!info.isDirectory() || info.isSymbolicLink()) return;
+    const canonical = await realpath(artifacts);
+    const rel = relative(resolve(this.sessionsDir), canonical);
+    if (rel === '' || rel.startsWith('..')) return;
+    await rm(canonical, { recursive: true, force: true });
+  }
+
   async validatePath(path: string): Promise<string> {
     const resolved = resolve(path);
     const root = resolve(this.sessionsDir);
@@ -599,7 +660,7 @@ export class PiSessionStore {
     return {
       id: historyId(path),
       kind: 'history',
-      sessionId: basename(path, '.jsonl'),
+      sessionId: (await headerSessionId(path)) ?? basename(path, '.jsonl'),
       path,
       name: basename(path, '.jsonl'),
       cwd: '',

@@ -1,4 +1,4 @@
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -490,5 +490,39 @@ describe('PiSessionStore history scanning', () => {
     ]);
 
     expect(first).toBe(second);
+  });
+
+  it('deletes a conversation, its artifact directory, and the cached history', async () => {
+    const path = await writeSession(join(root, 'projects', 'one'), 'delete-me', 'Delete me');
+    const artifacts = path.slice(0, -'.jsonl'.length);
+    await mkdir(join(artifacts, 'child', 'run-0'), { recursive: true });
+    await writeFile(join(artifacts, 'child', 'run-0', 'session.jsonl'), '{}\n');
+    const store = new PiSessionStore(sessionsDir);
+    expect(await store.listHistory()).toHaveLength(1);
+
+    await store.remove(path);
+
+    await expect(stat(path)).rejects.toMatchObject({ code: 'ENOENT' });
+    await expect(stat(artifacts)).rejects.toMatchObject({ code: 'ENOENT' });
+    await expect(store.listHistory()).resolves.toEqual([]);
+  });
+
+  it('falls back to the JSONL header id when the history scan misses a file', async () => {
+    const path = await writeSession(join(root, 'projects', 'one'), 'header-id', 'Fresh session');
+    const store = new PiSessionStore(sessionsDir);
+    vi.spyOn(SessionManager, 'listAll').mockResolvedValue([]);
+
+    const summary = await store.summary(path);
+
+    expect(summary.sessionId).toBe('header-id');
+  });
+
+  it('refuses to delete a file outside the Pi session root', async () => {
+    const outside = join(root, 'outside.jsonl');
+    await writeFile(outside, '\n');
+    const store = new PiSessionStore(sessionsDir);
+
+    await expect(store.remove(outside)).rejects.toMatchObject({ code: 'invalid_session_path' });
+    await expect(stat(outside)).resolves.toBeDefined();
   });
 });

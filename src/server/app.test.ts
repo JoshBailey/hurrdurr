@@ -494,7 +494,7 @@ describe('API integration with isolated Herdr Core', () => {
     expect(run[modelIndex + 1]).toBe('openrouter/anthropic/claude-sonnet-5');
   });
 
-  it('tracks, archives, and permanently deletes a managed historical workspace', async () => {
+  it('tracks, archives, and permanently deletes a managed historical session', async () => {
     delete process.env.FAKE_PI_SESSION;
     delete process.env.FAKE_PI_SESSION_ID;
     const argvLog = join(root, 'herdr-argv.jsonl');
@@ -552,6 +552,15 @@ describe('API integration with isolated Herdr Core', () => {
     expect(activeArchive.statusCode).toBe(409);
     expect(activeArchive.json().error.code).toBe('workspace_active');
 
+    const activeDelete = await app.inject({
+      method: 'POST',
+      url: '/api/sessions/history/delete',
+      payload: { path: sessionPath, confirm: true },
+    });
+    expect(activeDelete.statusCode).toBe(409);
+    expect(activeDelete.json().error.code).toBe('session_active');
+    await expect(stat(sessionPath)).resolves.toBeDefined();
+
     process.env.FAKE_HERDR_NO_SESSIONS = '1';
     const bootstrap = await app.inject({ method: 'GET', url: '/api/bootstrap' });
     expect(bootstrap.json().historicalSessions[0].workspace).toEqual({ archived: false });
@@ -585,23 +594,45 @@ describe('API integration with isolated Herdr Core', () => {
 
     const unmergedDelete = await app.inject({
       method: 'POST',
-      url: '/api/sessions/history/workspace/delete',
+      url: '/api/sessions/history/delete',
       payload: { path: sessionPath, confirm: true },
     });
     expect(unmergedDelete.statusCode).toBe(409);
     expect(unmergedDelete.json().error.code).toBe('unmerged_session_changes');
+    // The refusal happens before anything is removed, so the conversation still exists.
+    await expect(stat(sessionPath)).resolves.toBeDefined();
+
     const deleted = await app.inject({
       method: 'POST',
-      url: '/api/sessions/history/workspace/delete',
+      url: '/api/sessions/history/delete',
       payload: { path: sessionPath, confirm: true, discard: true },
     });
     expect(deleted.statusCode).toBe(200);
+    await expect(stat(sessionPath)).rejects.toMatchObject({ code: 'ENOENT' });
+    await expect(stat(worktreeCwd)).rejects.toMatchObject({ code: 'ENOENT' });
+
+    const afterDelete = await app.inject({ method: 'GET', url: '/api/bootstrap' });
+    expect(afterDelete.json().historicalSessions).toEqual([]);
     const missing = await app.inject({
       method: 'GET',
       url: `/api/sessions/history/diff?path=${encodeURIComponent(sessionPath)}`,
     });
-    expect(missing.statusCode).toBe(409);
-    expect(missing.json().error.code).toBe('session_diff_unavailable');
+    expect(missing.statusCode).toBe(404);
+    expect(missing.json().error.code).toBe('session_not_found');
+  });
+
+  it('deletes a legacy conversation without a managed workspace', async () => {
+    process.env.FAKE_HERDR_NO_SESSIONS = '1';
+    const deleted = await app.inject({
+      method: 'POST',
+      url: '/api/sessions/history/delete',
+      payload: { path: sessionPath, confirm: true },
+    });
+    expect(deleted.statusCode).toBe(200);
+    await expect(stat(sessionPath)).rejects.toMatchObject({ code: 'ENOENT' });
+
+    const bootstrap = await app.inject({ method: 'GET', url: '/api/bootstrap' });
+    expect(bootstrap.json().historicalSessions).toEqual([]);
   });
 
   it('resumes historical sessions with an explicit Pi executable', async () => {

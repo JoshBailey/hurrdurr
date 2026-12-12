@@ -102,8 +102,9 @@ const archiveWorkspaceSchema = resumeSchema.extend({
   // Ignored build output such as node_modules cannot be kept when the worktree is removed.
   discardIgnored: z.boolean().optional(),
 });
-const deleteWorkspaceSchema = resumeSchema.extend({
+const deleteSessionSchema = resumeSchema.extend({
   confirm: z.literal(true),
+  // Unmerged session commits are discarded only after the client escalates its confirmation.
   discard: z.boolean().optional(),
 });
 const paneParamsSchema = z.object({ paneId: z.string().min(1).max(100) });
@@ -327,9 +328,9 @@ export async function buildApp(config: AppConfig, dependencies: AppDependencies 
     const { path, discardIgnored } = archiveWorkspaceSchema.parse(request.body);
     return service.archiveWorkspace(path, discardIgnored ?? false);
   });
-  app.post('/api/sessions/history/workspace/delete', async (request) => {
-    const { path, discard } = deleteWorkspaceSchema.parse(request.body);
-    await service.deleteWorkspace(path, discard ?? false);
+  app.post('/api/sessions/history/delete', async (request) => {
+    const { path, discard } = deleteSessionSchema.parse(request.body);
+    await service.deleteSession(path, discard ?? false);
     return { ok: true };
   });
   app.post('/api/sessions', async (request, reply) => {
