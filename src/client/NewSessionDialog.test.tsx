@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { NewSessionDialog } from './NewSessionDialog';
@@ -53,11 +53,12 @@ describe('NewSessionDialog', () => {
 
     const modelInput = screen.getByLabelText(/^Model\b/) as HTMLInputElement;
     expect(modelInput.value).toBe('');
-    expect(modelInput.getAttribute('list')).toBe('pi-model-suggestions');
+    expect(modelInput.getAttribute('role')).toBe('combobox');
+    fireEvent.click(screen.getByRole('button', { name: 'Show model suggestions' }));
     expect(
-      [...document.querySelectorAll('#pi-model-suggestions option')].map((option) =>
-        option.getAttribute('value'),
-      ),
+      within(screen.getByRole('listbox'))
+        .getAllByRole('option')
+        .map((option) => option.textContent),
     ).toEqual(['openrouter/anthropic/claude-sonnet-5', 'openrouter/google/gemini-pro-latest']);
 
     fireEvent.change(screen.getByRole('combobox', { name: 'Project' }), {

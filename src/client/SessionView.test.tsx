@@ -182,8 +182,9 @@ describe('SessionView stats', () => {
     const effort = screen.getByLabelText('Effort') as HTMLSelectElement;
     expect(effort.value).toBe('medium');
 
+    fireEvent.click(await screen.findByRole('button', { name: 'Show model suggestions' }));
     await waitFor(() => {
-      expect([...document.querySelectorAll('#pi-model-suggestions option')]).toHaveLength(2);
+      expect(within(screen.getByRole('listbox')).getAllByRole('option')).toHaveLength(2);
     });
 
     fireEvent.change(modelInput, {

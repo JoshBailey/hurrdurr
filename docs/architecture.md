@@ -289,7 +289,8 @@ Error envelope is always `{error:{code,message}}`. Every mutating live request c
 | `api.ts`                 | Typed fetch wrappers, `ApiError`, connection classification, `subscribe()`.      |
 | `SessionHome.tsx`        | Live/history list, tabs, search, status badges, resume/archive card actions.     |
 | `SessionView.tsx`        | Session header, stats/context meter, approval panel, transcript/changes tabs.    |
-| `ModelPicker.tsx`        | Shared model field + effort select for new and running sessions.                 |
+| `ModelPicker.tsx`        | Shared fuzzy model combobox + effort select for new and running sessions.        |
+| `model-search.ts`        | Token/subsequence ranking for the model combobox.                                |
 | `ChangeModelDialog.tsx`  | Live-session model/effort change form, submitted through the API.                |
 | `PromptComposer.tsx`     | Draft, attachments (5 × 10 MiB, 20 MiB total), paste, Enter-to-send, stop.       |
 | `Transcript.tsx`         | Item dispatch and message cards; drops items owned by pinned panels.             |

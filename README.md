@@ -23,9 +23,9 @@ rather than mirroring the whole terminal.
 - Attach up to five files (10 MiB each, 20 MiB total) to a prompt, including images pasted directly from the clipboard. Review thumbnails, file sizes, and remove attachments before sending. Transcript messages show compact attachment filenames while retaining the local paths Pi needs.
 - Review blocked terminal dialogs and send a small allowlist of approval keys.
 - Create a Pi session beneath a configurable project root, optionally choosing
-  its model from this machine's Pi catalog, with an explicit session ID and an
-  isolated Git worktree that maps to structured history as soon as Pi persists
-  it.
+  its model from this machine's Pi catalog with fuzzy search (for example
+  "deepseek latest"), with an explicit session ID and an isolated Git worktree
+  that maps to structured history as soon as Pi persists it.
 - Resume any historical Pi JSONL session in a new Herdr Core terminal and
   managed worktree. Resuming an archived session recreates its worktree from
   the retained session branch.
