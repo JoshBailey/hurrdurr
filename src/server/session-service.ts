@@ -472,12 +472,20 @@ export class SessionService {
    * `/thinking` commands, so the change is recorded in the JSONL branch like an
    * interactive one. Both commands are typed into Pi's editor, so a blocked approval
    * dialog or a running turn must be rejected first.
+   *
+   * Validation is synchronous; delivery is not. A slash command never starts a turn, so
+   * `send` waits out its settle timeout (about five seconds) on every command. The
+   * commands are therefore typed by a background chain serialized per pane, and the JSONL
+   * watcher surfaces the recorded `model_change`/`thinking_level_change` to open
+   * clients. The caller owns `delivery`: the API attaches a log catch and answers
+   * immediately, because the UI reads the change back from Pi's file, not from the
+   * response.
    */
   async changeModel(
     paneId: string,
     input: ChangeSessionModelInput,
     expectedPath?: string,
-  ): Promise<void> {
+  ): Promise<{ delivery: Promise<void> }> {
     const model = input.model?.trim();
     const thinkingLevel = input.thinkingLevel;
     assertCondition(
@@ -488,6 +496,7 @@ export class SessionService {
     );
     const agent = await this.resolveTarget(paneId, expectedPath);
     this.assertCanPrompt(agent);
+    const commands: string[] = [];
     if (model) {
       // Pi only selects a model when the argument resolves exactly; otherwise it opens its
       // own interactive picker, which this PWA cannot drive and which would leave the
@@ -506,13 +515,17 @@ export class SessionService {
         'unknown_model',
         'Choose a model from the Pi catalog on this machine.',
       );
-      await this.herdr.prompt(agent.pane_id, `/model ${model}`);
+      commands.push(`/model ${model}`);
     }
     if (thinkingLevel) {
-      // Sent after the model so the requested effort is not clamped by the old model's
+      // Typed after the model so the requested effort is not clamped by the old model's
       // capabilities; Pi still clamps it to the new model's supported levels.
-      await this.herdr.prompt(agent.pane_id, `/thinking ${thinkingLevel}`);
+      commands.push(`/thinking ${thinkingLevel}`);
     }
+    const delivery = this.serializeSessionMutation(agent.pane_id, async () => {
+      for (const command of commands) await this.herdr.fire(agent.pane_id, command);
+    });
+    return { delivery };
   }
 
   async prompt(

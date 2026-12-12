@@ -388,6 +388,19 @@ export class HerdrClient {
   }
 
   /**
+   * Type a command that cannot start a model turn (`/model`, `/thinking`).
+   *
+   * `send` waits for a quiet period before pasting, and when nothing starts working it
+   * waits out its settle timeout (about five seconds) before returning
+   * `{started:false}`. That settle is the acknowledgement for a prompt, but a slash
+   * command never starts a turn, so there is nothing to settle for; callers use this
+   * from a background delivery chain instead of blocking a request on it.
+   */
+  async fire(paneId: string, text: string): Promise<void> {
+    await this.run(['send', paneId, text, '--json'], { timeoutMs: 15_000 });
+  }
+
+  /**
    * Persist a display name on the Core terminal. `hurrdurr.rename` is an explicit
    * user override: it outranks names derived from Pi history until the terminal ends.
    */

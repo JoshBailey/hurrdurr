@@ -183,11 +183,16 @@ only place mutation policy lives.
   editor; approval keys only when `blocked` or unmapped and only from a small allowlist;
   stop/close unconditional; close and workspace delete require `confirm: true` in the body.
 - `changeModel()` re-reads live state, requires at least one of `model`/`thinkingLevel`,
-  verifies the model against `PiModelCatalog` as an exact `provider/id`, then sends
+  verifies the model against `PiModelCatalog` as an exact `provider/id`, then types
   `/model <provider/id>` followed by `/thinking <level>`. The catalog check matters: Pi
   opens its own interactive picker for anything but an exact match, and the PWA cannot
-  drive that picker. The model is sent first so Pi clamps the requested effort against the
-  new model's capabilities rather than the old one's.
+  drive that picker. The model is typed first so Pi clamps the requested effort against
+  the new model's capabilities rather than the old one's.
+- Slash-command delivery is backgrounded: `send` waits out a ~5 s settle timeout for any
+  command that does not start a turn, so blocking on it made each change cost ~10 s. The
+  API answers after validation; `serializeSessionMutation(paneId)` keeps consecutive
+  changes ordered, and the JSONL watcher carries `model_change`/`thinking_level_change`
+  back to open clients. A delivery failure is logged, never misreported.
 - `create()` = validate project boundary → `workspaces.create` → `startSession` (optional
   `--name`, `--model`) → optional initial prompt; any start failure rolls the workspace
   back. `resume()` = canonical path → serialized → reject if any pane already reports the

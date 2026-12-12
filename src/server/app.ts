@@ -361,7 +361,13 @@ export async function buildApp(config: AppConfig, dependencies: AppDependencies 
   app.post('/api/sessions/live/:paneId/model', async (request) => {
     const { paneId } = paneParamsSchema.parse(request.params);
     const { model, thinkingLevel, expectedPath } = changeModelSchema.parse(request.body);
-    await service.changeModel(paneId, { model, thinkingLevel }, expectedPath);
+    // Validation runs before the response; the slash commands themselves are typed by a
+    // background chain because `send` waits out a settle that a turnless command never
+    // reaches. Pi's JSONL and the watcher carry the result back to the UI.
+    const { delivery } = await service.changeModel(paneId, { model, thinkingLevel }, expectedPath);
+    void delivery.catch((error: unknown) => {
+      app.log.warn({ err: error, paneId }, 'Pi model/thinking command delivery failed');
+    });
     return { ok: true };
   });
   app.post('/api/sessions/live/:paneId/stop', async (request) => {

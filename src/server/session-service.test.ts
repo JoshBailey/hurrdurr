@@ -191,7 +191,7 @@ describe('SessionService changeModel', () => {
     };
     const herdr = {
       snapshot: vi.fn().mockResolvedValue(snapshot),
-      prompt: vi.fn().mockResolvedValue(undefined),
+      fire: vi.fn().mockResolvedValue(undefined),
     } as unknown as HerdrClient;
     return {
       service: new SessionService(
@@ -205,15 +205,16 @@ describe('SessionService changeModel', () => {
     };
   }
 
-  it('sends the model before the effort so Pi clamps against the new model', async () => {
+  it('types the model before the effort so Pi clamps against the new model', async () => {
     const { service, herdr } = serviceForChange('idle');
 
-    await service.changeModel('w1:p1', {
+    const { delivery } = await service.changeModel('w1:p1', {
       model: 'openrouter/anthropic/claude-sonnet-5',
       thinkingLevel: 'high',
     });
+    await delivery;
 
-    expect(vi.mocked(herdr.prompt).mock.calls).toEqual([
+    expect(vi.mocked(herdr.fire).mock.calls).toEqual([
       ['w1:p1', '/model openrouter/anthropic/claude-sonnet-5'],
       ['w1:p1', '/thinking high'],
     ]);
@@ -222,10 +223,40 @@ describe('SessionService changeModel', () => {
   it('changes only the effort when no model is given', async () => {
     const { service, herdr } = serviceForChange('done');
 
-    await service.changeModel('w1:p1', { thinkingLevel: 'xhigh' });
+    const { delivery } = await service.changeModel('w1:p1', { thinkingLevel: 'xhigh' });
+    await delivery;
 
-    expect(herdr.prompt).toHaveBeenCalledOnce();
-    expect(herdr.prompt).toHaveBeenCalledWith('w1:p1', '/thinking xhigh');
+    expect(herdr.fire).toHaveBeenCalledOnce();
+    expect(herdr.fire).toHaveBeenCalledWith('w1:p1', '/thinking xhigh');
+  });
+
+  it('queues a second change behind the first pane delivery', async () => {
+    const { service, herdr } = serviceForChange('idle');
+    let release: (() => void) | undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    vi.mocked(herdr.fire).mockImplementationOnce(async () => gate);
+
+    const first = await service.changeModel('w1:p1', {
+      model: 'openrouter/anthropic/claude-sonnet-5',
+      thinkingLevel: 'low',
+    });
+    const second = await service.changeModel('w1:p1', { thinkingLevel: 'high' });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    // Only the first command has been typed; /thinking low must finish before the
+    // second request's /thinking high is typed, or Pi would clamp out of order.
+    expect(vi.mocked(herdr.fire).mock.calls).toEqual([
+      ['w1:p1', '/model openrouter/anthropic/claude-sonnet-5'],
+    ]);
+
+    release?.();
+    await Promise.all([first.delivery, second.delivery]);
+    expect(vi.mocked(herdr.fire).mock.calls).toEqual([
+      ['w1:p1', '/model openrouter/anthropic/claude-sonnet-5'],
+      ['w1:p1', '/thinking low'],
+      ['w1:p1', '/thinking high'],
+    ]);
   });
 
   it('rejects a model that Pi would have to resolve with its own picker', async () => {
@@ -234,7 +265,7 @@ describe('SessionService changeModel', () => {
     await expect(service.changeModel('w1:p1', { model: 'sonnet' })).rejects.toMatchObject({
       code: 'unknown_model',
     });
-    expect(herdr.prompt).not.toHaveBeenCalled();
+    expect(herdr.fire).not.toHaveBeenCalled();
   });
 
   it('rejects a change while Pi is working or blocked', async () => {
@@ -243,7 +274,7 @@ describe('SessionService changeModel', () => {
       await expect(service.changeModel('w1:p1', { thinkingLevel: 'low' })).rejects.toMatchObject({
         code: 'agent_not_idle',
       });
-      expect(herdr.prompt).not.toHaveBeenCalled();
+      expect(herdr.fire).not.toHaveBeenCalled();
     }
   });
 
@@ -253,7 +284,7 @@ describe('SessionService changeModel', () => {
     await expect(service.changeModel('w1:p1', {})).rejects.toMatchObject({
       code: 'invalid_model_change',
     });
-    expect(herdr.prompt).not.toHaveBeenCalled();
+    expect(herdr.fire).not.toHaveBeenCalled();
   });
 
   it('refuses to send a model it cannot verify against the catalog', async () => {
@@ -265,7 +296,7 @@ describe('SessionService changeModel', () => {
     };
     const herdr = {
       snapshot: vi.fn().mockResolvedValue(snapshot),
-      prompt: vi.fn().mockResolvedValue(undefined),
+      fire: vi.fn().mockResolvedValue(undefined),
     } as unknown as HerdrClient;
     const service = new SessionService(
       '/projects',
@@ -278,7 +309,7 @@ describe('SessionService changeModel', () => {
     await expect(
       service.changeModel('w1:p1', { model: 'openrouter/anthropic/claude-sonnet-5' }),
     ).rejects.toMatchObject({ code: 'model_catalog_unavailable' });
-    expect(herdr.prompt).not.toHaveBeenCalled();
+    expect(herdr.fire).not.toHaveBeenCalled();
   });
 });
 

@@ -180,12 +180,23 @@ describe('API integration with isolated Herdr Core', () => {
     });
 
     expect(response.statusCode).toBe(200);
-    const sent = (await readFile(argvLog, 'utf8'))
-      .trim()
-      .split('\n')
-      .map((line) => JSON.parse(line) as string[])
-      .filter((args) => args[0] === 'send')
-      .map((args) => args[2]);
+    // The API answers as soon as validation passes; the commands are typed by a
+    // background chain, so poll the fake Core's argv log until both arrive.
+    let sent: string[] = [];
+    await expect
+      .poll(
+        async () => {
+          sent = (await readFile(argvLog, 'utf8'))
+            .trim()
+            .split('\n')
+            .map((line) => JSON.parse(line) as string[])
+            .filter((args) => args[0] === 'send')
+            .flatMap((args) => (args[2] ? [args[2]] : []));
+          return sent.length;
+        },
+        { timeout: 5_000 },
+      )
+      .toBe(2);
     expect(sent).toEqual(['/model openrouter/anthropic/claude-sonnet-5', '/thinking high']);
   });
 

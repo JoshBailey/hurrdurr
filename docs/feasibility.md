@@ -155,6 +155,11 @@ and deletion guards.
   `idle`, `done`, and `error` states are accepted. A verified smoke test against Pi
   1.5.2 showed the exact-ID command appending `model_change`, `/thinking low` appending
   `thinking_level_change`, and the footer reflecting both.
+  - Measured: `herdr-core send` returns in ~0.25 s for a prompt but waits out a ~5 s
+    settle for any slash command because it never starts a turn. The model route
+    therefore answers after validation and types the commands from a background chain
+    (kept in order per pane); a change returns in ~1 s and the UI picks the result up
+    through the JSONL watcher.
   - Pi creates a session's JSONL on its first message. A change on a brand-new session is
     applied in Pi (the footer updates) but stays invisible to Hurrdurr's JSONL-derived
     stats, and the session remains unmapped, until that first message persists the file;
