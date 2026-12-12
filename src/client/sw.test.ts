@@ -46,7 +46,7 @@ async function loadServiceWorker(
   const caches = {
     open: vi.fn().mockResolvedValue(cache),
     match: vi.fn().mockResolvedValue(options.cached),
-    keys: vi.fn().mockResolvedValue(['hurrdurr-shell-v8', 'hurrdurr-shell-v7']),
+    keys: vi.fn().mockResolvedValue(['hurrdurr-shell-v9', 'hurrdurr-shell-v8']),
     delete: vi.fn().mockResolvedValue(true),
   };
   const fetch = vi.fn(async () => {
@@ -231,6 +231,9 @@ describe('service worker cache rules', () => {
     await expect(onlineEvent.respondWith.mock.calls[0]?.[0]).resolves.toBe(shell);
     await flush();
     expect(online.cache.put.mock.calls[0]?.[0]).toBe('/index.html');
+    // A launch must never be answered by the HTTP cache: an installed app that was away
+    // for days has to boot the shell that is deployed now.
+    expect(online.fetch).toHaveBeenCalledWith(onlineEvent.request, { cache: 'no-store' });
 
     const offline = await loadServiceWorker({
       cached: shell,
@@ -262,8 +265,8 @@ describe('service worker cache rules', () => {
     await event.waitUntil.mock.calls[0]?.[0];
 
     expect(worker.claim).toHaveBeenCalled();
-    expect(worker.caches.delete).toHaveBeenCalledWith('hurrdurr-shell-v7');
-    expect(worker.caches.delete).not.toHaveBeenCalledWith('hurrdurr-shell-v8');
+    expect(worker.caches.delete).toHaveBeenCalledWith('hurrdurr-shell-v8');
+    expect(worker.caches.delete).not.toHaveBeenCalledWith('hurrdurr-shell-v9');
   });
 });
 

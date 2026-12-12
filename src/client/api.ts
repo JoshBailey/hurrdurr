@@ -68,8 +68,60 @@ export function isAbortError(error: unknown): boolean {
   );
 }
 
-function signalInit(signal?: AbortSignal): RequestInit | undefined {
-  return signal ? { signal } : undefined;
+/**
+ * A tailnet that is still reconnecting can black-hole a request: `fetch` then neither
+ * resolves nor rejects, sometimes for minutes while the phone sits on a dead VPN route.
+ * That is worse than a refusal, because the page shares one bootstrap read: a single hung
+ * read freezes the whole refresh loop, including the re-read a resumed phone performs. So
+ * the reads that drive that loop get a deadline, and a deadline reports the same
+ * "unreachable" outcome as a refused connection.
+ */
+const BOOTSTRAP_DEADLINE_MS = 20_000;
+/** Transcripts can be large, so the detail read gets more room than the session list. */
+const DETAIL_DEADLINE_MS = 60_000;
+
+interface Deadline {
+  signal: AbortSignal;
+  /** True when the deadline, rather than the caller, aborted the read. */
+  expired: () => boolean;
+  release: () => void;
+}
+
+/** Combines the caller's signal with a timer; either one aborts the read. */
+function deadline(base: AbortSignal | undefined, ms: number): Deadline {
+  const controller = new AbortController();
+  let expired = false;
+  const timer = setTimeout(() => {
+    expired = true;
+    controller.abort();
+  }, ms);
+  const forward = () => controller.abort();
+  if (base?.aborted) controller.abort();
+  else base?.addEventListener('abort', forward, { once: true });
+  return {
+    signal: controller.signal,
+    expired: () => expired,
+    release: () => {
+      clearTimeout(timer);
+      base?.removeEventListener('abort', forward);
+    },
+  };
+}
+
+async function bounded<T>(
+  ms: number,
+  base: AbortSignal | undefined,
+  run: (signal: AbortSignal) => Promise<T>,
+): Promise<T> {
+  const gate = deadline(base, ms);
+  try {
+    return await run(gate.signal);
+  } catch (cause) {
+    if (gate.expired()) throw connectionError();
+    throw cause;
+  } finally {
+    gate.release();
+  }
 }
 
 async function fetchResponse(path: string, init?: RequestInit): Promise<Response> {
@@ -137,20 +189,26 @@ export interface PushSubscriptionBody {
 }
 
 export const api = {
-  bootstrap: (signal?: AbortSignal) => request<BootstrapData>('/api/bootstrap', signalInit(signal)),
+  bootstrap: (signal?: AbortSignal) =>
+    bounded(BOOTSTRAP_DEADLINE_MS, signal, (read) =>
+      request<BootstrapData>('/api/bootstrap', { signal: read }),
+    ),
   models: () => request<{ models: ModelInfo[] }>('/api/models'),
   liveDetail: (session: SessionSummary, signal?: AbortSignal) => {
     if (!session.paneId) throw new ApiError('Live session has no pane ID.', 'invalid_session', 400);
+    const paneId = session.paneId;
     const query = session.path ? `?expectedPath=${encodeURIComponent(session.path)}` : '';
-    return request<SessionDetail>(
-      `/api/sessions/live/${encodeURIComponent(session.paneId)}${query}`,
-      signalInit(signal),
+    return bounded(DETAIL_DEADLINE_MS, signal, (read) =>
+      request<SessionDetail>(`/api/sessions/live/${encodeURIComponent(paneId)}${query}`, {
+        signal: read,
+      }),
     );
   },
   historyDetail: (path: string, signal?: AbortSignal) =>
-    request<SessionDetail>(
-      `/api/sessions/history?path=${encodeURIComponent(path)}`,
-      signalInit(signal),
+    bounded(DETAIL_DEADLINE_MS, signal, (read) =>
+      request<SessionDetail>(`/api/sessions/history?path=${encodeURIComponent(path)}`, {
+        signal: read,
+      }),
     ),
   sessionDiff: (session: SessionSummary) => {
     if (session.kind === 'history') {

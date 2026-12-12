@@ -78,6 +78,22 @@ const TRANSCRIPT_SETTLE_MS = 250;
 const DETAIL_REFRESH_INTERVAL_MS = 1000;
 /** Session-list refreshes only move names, counts, and statuses, so they can lag further. */
 const BOOTSTRAP_REFRESH_INTERVAL_MS = 3000;
+/**
+ * A suspended phone resumes with the DOM it froze: the session list, statuses, and open
+ * transcript are exactly as old as the last read that landed, and Android may keep that
+ * page for days. State older than this is never presented as current — a reveal re-reads
+ * it and holds the stale screen behind a loader until the read confirms what still exists.
+ */
+const TRUSTED_STATE_AGE_MS = 30_000;
+/**
+ * Safety net for a resume that reports no `visibilitychange` (some Android builds restore
+ * the activity without one) and for a page left running for a long time: re-read state
+ * whenever the copy on screen has gone unconfirmed, so nothing frozen can stay forever.
+ */
+const FRESHNESS_WATCHDOG_MS = 60_000;
+
+const UNREACHABLE_MESSAGE =
+  'Hurrdurr can\u2019t reach its server, which usually means this device is not connected to Tailscale. Hurrdurr only works over your tailnet.';
 
 /**
  * Fields of a session summary that change what the transcript view renders around the
@@ -129,6 +145,12 @@ export default function App() {
   const resumeRetryAttempt = useRef(0);
   const resumeRefreshRunning = useRef(false);
   const appliedServerTime = useRef<string | undefined>(undefined);
+  // When the copy on screen was last confirmed by a read from the server. Everything the
+  // page renders is at most this old, which is what the freshness gate below trusts.
+  const confirmedAt = useRef<number | undefined>(undefined);
+  // Set while a reveal is waiting for that confirmation. A list frozen before a sleep is
+  // not shown again until the server says which sessions still exist.
+  const [confirming, setConfirming] = useState(false);
   const notifications = useSessionNotifications(selected?.id);
 
   // The event stream reconnects on its own, so a dropped stream only becomes a visible
@@ -266,8 +288,12 @@ export default function App() {
       if (applied && next.serverTime < applied) return false;
       appliedServerTime.current = next.serverTime;
       dataRef.current = next;
+      confirmedAt.current = Date.now();
       setData(next);
       setUnreachable(false);
+      // A read that landed is the only thing allowed to uncover a revealed page now: the
+      // list on screen describes sessions the server says still exist.
+      setConfirming(false);
       reconcileSelection(next);
       return true;
     },
@@ -300,30 +326,40 @@ export default function App() {
     if (current) await refreshDetail(current);
   }, [refreshBootstrap, refreshDetail]);
 
-  const refreshAfterResume = useCallback(async () => {
-    if (resumeRefreshRunning.current) return;
-    resumeRefreshRunning.current = true;
-    clearTimeout(resumeRetryTimer.current);
-    resumeRetryTimer.current = undefined;
-    try {
-      await refreshAll();
-      resumeRetryAttempt.current = 0;
-    } catch (cause) {
-      reportError(cause);
-      // A resumed phone often becomes visible before Tailscale has finished reconnecting.
-      // A single failed fetch would leave the frozen list on screen until an unrelated
-      // event, so keep retrying while the page is visible.
-      if (!isConnectionError(cause) || document.visibilityState === 'hidden') return;
-      const attempt = resumeRetryAttempt.current + 1;
-      if (attempt > RESUME_RETRY_LIMIT) return;
-      resumeRetryAttempt.current = attempt;
-      resumeRetryTimer.current = setTimeout(() => {
-        void refreshAfterResume();
-      }, resumeRetryDelay(attempt));
-    } finally {
-      resumeRefreshRunning.current = false;
-    }
-  }, [refreshAll, reportError]);
+  const refreshAfterResume = useCallback(
+    async (revealed = false) => {
+      if (resumeRefreshRunning.current) return;
+      resumeRefreshRunning.current = true;
+      clearTimeout(resumeRetryTimer.current);
+      resumeRetryTimer.current = undefined;
+      try {
+        await refreshAll();
+        // A read that settled is enough to uncover the screen even if its payload was the
+        // older of two in-flight replies (a newer copy is what is on screen then).
+        setConfirming(false);
+        resumeRetryAttempt.current = 0;
+      } catch (cause) {
+        reportError(cause);
+        // A reveal whose read failed cannot vouch for anything on screen: the sessions
+        // that ended (or started) during the sleep are exactly what is missing, so cover
+        // the frozen list instead of leaving it to look current.
+        if (revealed) setConfirming(true);
+        // A resumed phone often becomes visible before Tailscale has finished reconnecting.
+        // A single failed fetch would leave the frozen list on screen until an unrelated
+        // event, so keep retrying while the page is visible.
+        if (!isConnectionError(cause) || document.visibilityState === 'hidden') return;
+        const attempt = resumeRetryAttempt.current + 1;
+        if (attempt > RESUME_RETRY_LIMIT) return;
+        resumeRetryAttempt.current = attempt;
+        resumeRetryTimer.current = setTimeout(() => {
+          void refreshAfterResume(revealed);
+        }, resumeRetryDelay(attempt));
+      } finally {
+        resumeRefreshRunning.current = false;
+      }
+    },
+    [refreshAll, reportError],
+  );
 
   useEffect(() => {
     const initialize = async () => {
@@ -458,7 +494,11 @@ export default function App() {
   useEffect(() => {
     const revalidate = () => {
       resumeRetryAttempt.current = 0;
-      void refreshAfterResume();
+      // Anything older than the trust window is hidden before it can be mistaken for the
+      // current session list; the read either uncovers it or reports the connection.
+      const last = confirmedAt.current;
+      if (last === undefined || Date.now() - last >= TRUSTED_STATE_AGE_MS) setConfirming(true);
+      void refreshAfterResume(true);
     };
     const onVisibilityChange = () => {
       if (document.visibilityState === 'visible') {
@@ -483,6 +523,19 @@ export default function App() {
       window.removeEventListener('online', onOnline);
       clearTimeout(resumeRetryTimer.current);
     };
+  }, [refreshAfterResume]);
+
+  // A resume that never reports itself still must not keep a frozen list: while the page is
+  // visible, re-read state whenever what it shows has gone unconfirmed for too long.
+  useEffect(() => {
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'hidden') return;
+      const last = confirmedAt.current;
+      if (last !== undefined && Date.now() - last < TRUSTED_STATE_AGE_MS) return;
+      resumeRetryAttempt.current = 0;
+      void refreshAfterResume();
+    }, FRESHNESS_WATCHDOG_MS);
+    return () => clearInterval(timer);
   }, [refreshAfterResume]);
 
   useEffect(() => {
@@ -583,6 +636,23 @@ export default function App() {
     />
   ) : undefined;
 
+  // A reveal hiding a frozen screen: the sessions it lists may have ended while the page was
+  // suspended, so the loader takes the place of the old list until a read vouches for it.
+  if (data && confirming) {
+    return (
+      <main className="loading-screen" aria-busy="true">
+        <img className="brand-mark" src="/icons/icon-192.png" alt="" />
+        <h1>hurrdurr</h1>
+        <p>{unreachable ? UNREACHABLE_MESSAGE : 'Checking your sessions for changes…'}</p>
+        {unreachable && (
+          <button className="primary-button" type="button" onClick={retryConnection}>
+            Retry
+          </button>
+        )}
+      </main>
+    );
+  }
+
   return (
     <>
       {data && desktop ? (
@@ -627,7 +697,7 @@ export default function App() {
             {initializing
               ? 'Connecting to your private workspace…'
               : unreachable
-                ? 'Hurrdurr can\u2019t reach its server, which usually means this device is not connected to Tailscale. Hurrdurr only works over your tailnet.'
+                ? UNREACHABLE_MESSAGE
                 : 'Could not load sessions.'}
           </p>
           {!initializing && (

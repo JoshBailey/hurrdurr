@@ -529,6 +529,104 @@ describe('App live status refresh', () => {
   });
 });
 
+describe('App freshness after a sleep', () => {
+  const doneData: BootstrapData = {
+    ...bootstrapData,
+    liveSessions: [{ ...liveSession, status: 'done' }],
+  };
+
+  it('hides a list it can no longer vouch for until the resume read lands', async () => {
+    vi.useFakeTimers();
+    try {
+      let release: (data: BootstrapData) => void = () => undefined;
+      mocks.bootstrap.mockResolvedValueOnce(bootstrapData).mockImplementationOnce(
+        () =>
+          new Promise<BootstrapData>((resolve) => {
+            release = resolve;
+          }),
+      );
+
+      render(<App />);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(screen.getByText('Refresh test')).toBeTruthy();
+
+      // The page sat in the background long enough that any session in the frozen list may
+      // have ended. The stale list must not be visible while the read is in flight.
+      vi.setSystemTime(Date.now() + 10 * 60_000);
+      await act(async () => {
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+
+      expect(screen.queryByText('Refresh test')).toBeNull();
+      expect(screen.getByText(/Checking your sessions/)).toBeTruthy();
+
+      await act(async () => {
+        release(doneData);
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      // `findBy*` cannot poll while timers are fake, so the assertion follows the advance.
+      expect(screen.getByText('Done')).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('never shows the frozen list when the resume read reports no connection', async () => {
+    vi.useFakeTimers();
+    try {
+      mocks.bootstrap
+        .mockResolvedValueOnce(bootstrapData)
+        .mockRejectedValueOnce(new ApiError('off the tailnet', 'server_unreachable', 0))
+        .mockResolvedValue(doneData);
+
+      render(<App />);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+
+      await act(async () => {
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+
+      // Sessions that ended while the page was asleep must not linger behind a banner.
+      expect(screen.queryByText('Refresh test')).toBeNull();
+      expect(screen.getByText(/Tailscale/)).toBeTruthy();
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1000);
+      });
+      expect(screen.getByText('Done')).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('re-reads state when the page runs long without a change event', async () => {
+    vi.useFakeTimers();
+    try {
+      mocks.bootstrap.mockResolvedValueOnce(bootstrapData).mockResolvedValue(doneData);
+
+      render(<App />);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(screen.getByText('Refresh test')).toBeTruthy();
+
+      // Some Android builds restore the activity without a visibility change, so the
+      // watchdog has to catch state that has gone stale while the page stayed visible.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(60_000);
+      });
+
+      expect(screen.getByText('Done')).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe('App resumed selection', () => {
   it('follows a live session into History when its pane ended while suspended', async () => {
     window.history.replaceState({}, '', '/?session=live%3At99');

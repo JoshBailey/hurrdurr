@@ -67,7 +67,10 @@ mutation on purpose.
   substitutes `systemd/hurrdurr.service.template` and writes
   `~/.config/systemd/user/hurrdurr.service`. `SYSTEMD_USER_DIR` redirects it for tests.
 - `public/sw.js` is copied verbatim into `dist/client`; the client registers it only in
-  production builds (`main.tsx`).
+  production builds (`main.tsx`), with `updateViaCache: 'none'` and a `registration.update()`
+  on every reveal: an installed PWA is resumed rather than reloaded, so nothing else would
+  ever look for a new shell. Navigations bypass the HTTP cache (`cache: 'no-store'`); the
+  worker's own cache is the only offline fallback.
 
 ## Server module map
 
@@ -305,7 +308,12 @@ Error envelope is always `{error:{code,message}}`. Every mutating live request c
    and network recovery also refresh: the server's first poll after a connection only
    re-baselines, so a suspended mobile page would otherwise keep the state it froze with.
    Those resume refreshes retry while the page is visible because a waking phone often
-   becomes visible before Tailscale reconnects.
+   becomes visible before Tailscale reconnects. A watchdog re-reads state whenever the copy
+   on screen has gone unconfirmed for `TRUSTED_STATE_AGE_MS`, which covers a resume that
+   reports no `visibilitychange` at all.
+   A reveal never presents what it froze with: state older than `TRUSTED_STATE_AGE_MS`, or
+   any reveal whose read fails, is replaced by a loader until a read confirms which sessions
+   still exist. Old sessions are the one thing a phone must never be shown as current.
 4. `refreshBootstrap` reconciles the selection against fresh data. The selected session is
    followed by pane ID, then by session ID or JSONL path, so a live session that ended
    while the page was asleep moves to History (with its Resume action) instead of keeping
@@ -382,7 +390,11 @@ dist/client/                          # Vite build output served in production
 - New sessions only in immediate children of `PROJECTS_ROOT`; historical paths must
   canonicalize beneath Pi's session root.
 - `/api/*` is `no-store`; `/api/` must never reach Cache Storage; the service worker caches
-  only the shell and static assets.
+  only the shell and static assets, and a navigation launch bypasses the HTTP cache.
+- A resumed page renders no state it has not confirmed since it was revealed: the session
+  list and its statuses are hidden behind a loader until a read lands.
+- Reads that drive the refresh loop (`bootstrap`, session detail) are bounded by a deadline
+  so a black-holed tailnet request cannot wedge the shared bootstrap read forever.
 - No duplicate transcript store, no API response caching, no raw HTML in Markdown.
 - Tailnet-only: loopback bind, Tailscale Serve in front, never Funnel or a public proxy.
 - The backend never restarts, updates, or kills the user's Herdr Core daemon or unrelated

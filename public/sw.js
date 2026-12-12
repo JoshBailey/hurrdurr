@@ -1,6 +1,8 @@
 /// <reference lib="webworker" />
 
-const CACHE = 'hurrdurr-shell-v8';
+// Bump whenever the shell or this file changes: activating a new worker drops the previous
+// cache, so no device keeps booting an old build from storage.
+const CACHE = 'hurrdurr-shell-v9';
 const CORE = [
   '/',
   '/index.html',
@@ -185,7 +187,10 @@ self.addEventListener('fetch', (event) => {
 
   if (request.mode === 'navigate') {
     event.respondWith(
-      fetch(request)
+      // `no-store` keeps the browser's HTTP cache from answering a launch with an old
+      // shell: the worker already owns the offline fallback, and a phone that was away
+      // for days has to boot the build that is deployed now, not the one it last saw.
+      fetch(request, { cache: 'no-store' })
         .then((response) => {
           const copy = response.clone();
           caches.open(CACHE).then((cache) => cache.put('/index.html', copy));

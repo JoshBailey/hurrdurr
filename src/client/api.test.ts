@@ -207,4 +207,52 @@ describe('connection failures', () => {
     expect(cause).toMatchObject({ code: 'core_unavailable', status: 503 });
     expect(isConnectionError(cause)).toBe(false);
   });
+
+  it('ends a read that never settles instead of wedging the refresh loop', async () => {
+    vi.useFakeTimers();
+    try {
+      // A reconnecting tailnet can black-hole a request: it neither resolves nor rejects
+      // until the socket gives up, which is what a resumed phone cannot wait for.
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(
+          (_path: string, init: RequestInit) =>
+            new Promise((_resolve, reject) => {
+              init.signal?.addEventListener('abort', () =>
+                reject(new DOMException('Aborted', 'AbortError')),
+              );
+            }),
+        ),
+      );
+
+      const pending = api.bootstrap();
+      const assertion = expect(pending).rejects.toMatchObject({ code: 'server_unreachable' });
+      await vi.advanceTimersByTimeAsync(20_000);
+      await assertion;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('still reports a read the app cancelled as an abort, not a connection failure', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        (_path: string, init: RequestInit) =>
+          new Promise((_resolve, reject) => {
+            init.signal?.addEventListener('abort', () =>
+              reject(new DOMException('Aborted', 'AbortError')),
+            );
+          }),
+      ),
+    );
+    const controller = new AbortController();
+
+    const pending = api.historyDetail('/tmp/session.jsonl', controller.signal);
+    controller.abort();
+
+    const cause = await pending.catch((caught: unknown) => caught);
+    expect((cause as { name?: string }).name).toBe('AbortError');
+    expect(isConnectionError(cause)).toBe(false);
+  });
 });
