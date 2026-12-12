@@ -475,9 +475,15 @@ summary:focus-visible,
   min-height: 32px;
   padding-right: 36px;
 }
-/* Two 36px actions share the corner, so the title needs both slots' worth of inset. */
-.session-card:has(.session-archive-button):has(.session-resume-button) .session-card-top {
+/* Each 36px action shares the corner, so the title needs a slot's worth of inset per action. */
+.session-card:has(.session-archive-button):has(.session-resume-button) .session-card-top,
+.session-card:has(.session-resume-button):has(.session-delete-button) .session-card-top,
+.session-card:has(.session-archive-button):has(.session-delete-button) .session-card-top {
   padding-right: 72px;
+}
+.session-card:has(.session-archive-button):has(.session-resume-button):has(.session-delete-button)
+  .session-card-top {
+  padding-right: 108px;
 }
 .session-card:has(.session-card-actions) .session-card-actions {
   top: 8px;
@@ -539,9 +545,19 @@ summary:focus-visible,
   background: var(--success-soft);
   color: var(--accent-hover);
 }
+.session-archive-button {
+  color: var(--warning);
+}
 .session-archive-button:hover {
   background: var(--warning-soft);
   color: var(--warning);
+}
+.session-delete-button {
+  color: var(--danger);
+}
+.session-delete-button:hover {
+  background: var(--danger-soft);
+  color: var(--danger);
 }
 .session-archived-badge {
   flex: none;

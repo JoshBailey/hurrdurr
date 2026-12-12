@@ -7,6 +7,9 @@ import { api, ApiError } from './api';
  */
 export type ArchiveOutcome = 'archived' | 'cancelled';
 
+/** Outcome of a confirmed workspace deletion, mirroring `ArchiveOutcome`. */
+export type DeleteOutcome = 'deleted' | 'cancelled';
+
 /**
  * Archives a historical session workspace, keeping its branch but removing the worktree.
  *
@@ -34,5 +37,32 @@ export async function archiveWorkspaceWithConfirm(
     if (!again) return 'cancelled';
     await api.archiveWorkspace(session, true);
     return 'archived';
+  }
+}
+
+/**
+ * Permanently deletes a historical session workspace, keeping the Pi conversation.
+ *
+ * The backend refuses to delete a branch with unmerged commits, so that refusal becomes a
+ * second explicit confirmation instead of a dead end. Both card and detail views share this
+ * flow so the wording and the discard escalation cannot drift apart.
+ */
+export async function deleteWorkspaceWithConfirm(
+  session: SessionSummary,
+  confirm: (message: string) => boolean = window.confirm,
+): Promise<DeleteOutcome> {
+  const first = confirm(
+    `Permanently delete the workspace for “${session.name}”? The Pi conversation will be kept, but this Git workspace will be removed.`,
+  );
+  if (!first) return 'cancelled';
+  try {
+    await api.deleteWorkspace(session, false);
+    return 'deleted';
+  } catch (cause) {
+    if (!(cause instanceof ApiError) || cause.code !== 'unmerged_session_changes') throw cause;
+    const again = confirm('This session has unmerged commits. Permanently discard those commits?');
+    if (!again) return 'cancelled';
+    await api.deleteWorkspace(session, true);
+    return 'deleted';
   }
 }

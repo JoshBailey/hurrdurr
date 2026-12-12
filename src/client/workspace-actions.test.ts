@@ -2,12 +2,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { SessionSummary } from '../shared/types';
 import { ApiError } from './api';
-import { archiveWorkspaceWithConfirm } from './workspace-actions';
+import { archiveWorkspaceWithConfirm, deleteWorkspaceWithConfirm } from './workspace-actions';
 
-const mocks = vi.hoisted(() => ({ archiveWorkspace: vi.fn() }));
+const mocks = vi.hoisted(() => ({ archiveWorkspace: vi.fn(), deleteWorkspace: vi.fn() }));
 vi.mock('./api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./api')>();
-  return { ApiError: actual.ApiError, api: { archiveWorkspace: mocks.archiveWorkspace } };
+  return {
+    ApiError: actual.ApiError,
+    api: { archiveWorkspace: mocks.archiveWorkspace, deleteWorkspace: mocks.deleteWorkspace },
+  };
 });
 
 const session: SessionSummary = {
@@ -24,6 +27,7 @@ const session: SessionSummary = {
 
 beforeEach(() => {
   mocks.archiveWorkspace.mockReset();
+  mocks.deleteWorkspace.mockReset();
 });
 
 describe('archiveWorkspaceWithConfirm', () => {
@@ -80,5 +84,55 @@ describe('archiveWorkspaceWithConfirm', () => {
     await expect(archiveWorkspaceWithConfirm(session, confirm)).rejects.toMatchObject({
       code: 'workspace_active',
     });
+  });
+});
+
+describe('deleteWorkspaceWithConfirm', () => {
+  it('deletes once the first confirmation is accepted', async () => {
+    mocks.deleteWorkspace.mockResolvedValue({ ok: true });
+    const confirm = vi.fn().mockReturnValue(true);
+
+    await expect(deleteWorkspaceWithConfirm(session, confirm)).resolves.toBe('deleted');
+    expect(mocks.deleteWorkspace).toHaveBeenCalledWith(session, false);
+    expect(confirm).toHaveBeenCalledTimes(1);
+  });
+
+  it('does nothing when the first confirmation is declined', async () => {
+    const confirm = vi.fn().mockReturnValue(false);
+
+    await expect(deleteWorkspaceWithConfirm(session, confirm)).resolves.toBe('cancelled');
+    expect(mocks.deleteWorkspace).not.toHaveBeenCalled();
+  });
+
+  it('repeats the delete with discarded unmerged commits after the second confirmation', async () => {
+    mocks.deleteWorkspace
+      .mockRejectedValueOnce(new ApiError('Unmerged commits.', 'unmerged_session_changes', 409))
+      .mockResolvedValueOnce({ ok: true });
+    const confirm = vi.fn().mockReturnValue(true);
+
+    await expect(deleteWorkspaceWithConfirm(session, confirm)).resolves.toBe('deleted');
+    expect(mocks.deleteWorkspace).toHaveBeenNthCalledWith(1, session, false);
+    expect(mocks.deleteWorkspace).toHaveBeenNthCalledWith(2, session, true);
+    expect(confirm).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the workspace when the discard confirmation is declined', async () => {
+    mocks.deleteWorkspace.mockRejectedValueOnce(
+      new ApiError('Unmerged commits.', 'unmerged_session_changes', 409),
+    );
+    const confirm = vi.fn().mockReturnValueOnce(true).mockReturnValueOnce(false);
+
+    await expect(deleteWorkspaceWithConfirm(session, confirm)).resolves.toBe('cancelled');
+    expect(mocks.deleteWorkspace).toHaveBeenCalledTimes(1);
+  });
+
+  it('propagates unrelated failures', async () => {
+    mocks.deleteWorkspace.mockRejectedValueOnce(
+      new ApiError('Close the live session first.', 'workspace_active', 409),
+    );
+
+    await expect(
+      deleteWorkspaceWithConfirm(session, vi.fn().mockReturnValue(true)),
+    ).rejects.toMatchObject({ code: 'workspace_active' });
   });
 });

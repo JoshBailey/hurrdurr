@@ -17,6 +17,21 @@ function ArchiveIcon() {
   );
 }
 
+function DeleteIcon() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16" focusable="false">
+      <path
+        d="M5.5 5.5A.5.5 0 0 1 6 6v6a.5.5 0 0 1-1 0V6a.5.5 0 0 1 .5-.5m2.5 0a.5.5 0 0 1 .5.5v6a.5.5 0 0 1-1 0V6a.5.5 0 0 1 .5-.5m3 .5a.5.5 0 0 0-1 0v6a.5.5 0 0 0 1 0z"
+        fill="currentColor"
+      />
+      <path
+        d="M14.5 3a1 1 0 0 1-1 1H13v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V4h-.5a1 1 0 0 1-1-1V2a1 1 0 0 1 1-1H6a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1h3.5a1 1 0 0 1 1 1zM4.118 4 4 4.059V13a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1V4.059L11.882 4zM2.5 3h11V2h-11z"
+        fill="currentColor"
+      />
+    </svg>
+  );
+}
+
 function SessionCard({
   session,
   selected,
@@ -25,6 +40,7 @@ function SessionCard({
   onOpen,
   onResume,
   onArchive,
+  onDelete,
 }: {
   session: SessionSummary;
   selected: boolean;
@@ -33,6 +49,7 @@ function SessionCard({
   onOpen: () => void;
   onResume?: () => void;
   onArchive?: () => void;
+  onDelete?: () => void;
 }) {
   const archived = session.workspace?.archived === true;
   return (
@@ -56,8 +73,21 @@ function SessionCard({
           <span className="mapping-warning">Structured history {session.mapping}</span>
         )}
       </button>
-      {((onResume && session.path) || onArchive) && (
+      {((onResume && session.path) || onArchive || onDelete) && (
         <div className="session-card-actions">
+          {onResume && session.path && (
+            <button
+              className="session-icon-button session-resume-button"
+              type="button"
+              onClick={onResume}
+              aria-label="Resume in Hurrdurr"
+              title="Resume in Hurrdurr"
+            >
+              <svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16" focusable="false">
+                <path d="M5 3.5v9l7-4.5-7-4.5Z" fill="currentColor" />
+              </svg>
+            </button>
+          )}
           {onArchive && (
             <button
               className="session-icon-button session-archive-button"
@@ -70,17 +100,16 @@ function SessionCard({
               <ArchiveIcon />
             </button>
           )}
-          {onResume && session.path && (
+          {onDelete && (
             <button
-              className="session-icon-button session-resume-button"
+              className="session-icon-button session-delete-button"
               type="button"
-              onClick={onResume}
-              aria-label="Resume in Hurrdurr"
-              title="Resume in Hurrdurr"
+              onClick={onDelete}
+              disabled={busy}
+              aria-label="Delete workspace"
+              title="Delete workspace"
             >
-              <svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16" focusable="false">
-                <path d="M5 3.5v9l7-4.5-7-4.5Z" fill="currentColor" />
-              </svg>
+              <DeleteIcon />
             </button>
           )}
         </div>
@@ -99,6 +128,7 @@ export function SessionHome({
   onOpen,
   onResume,
   onArchive,
+  onDelete,
 }: {
   data: BootstrapData;
   busy: boolean;
@@ -109,6 +139,7 @@ export function SessionHome({
   onOpen: (session: SessionSummary) => void;
   onResume: (path: string) => void;
   onArchive?: (session: SessionSummary) => void;
+  onDelete?: (session: SessionSummary) => void;
 }) {
   const [tab, setTab] = useState<'live' | 'history'>('live');
   const Shell = desktop ? 'aside' : 'main';
@@ -183,6 +214,11 @@ export function SessionHome({
             onArchive={
               tab === 'history' && onArchive && session.workspace && !session.workspace.archived
                 ? () => onArchive(session)
+                : undefined
+            }
+            onDelete={
+              tab === 'history' && onDelete && session.workspace
+                ? () => onDelete(session)
                 : undefined
             }
           />

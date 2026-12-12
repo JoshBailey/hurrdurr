@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { SessionDiff, SessionSummary } from '../shared/types';
 import { api, ApiError } from './api';
 import { DiffPatch } from './DiffPatch';
-import { archiveWorkspaceWithConfirm } from './workspace-actions';
+import { archiveWorkspaceWithConfirm, deleteWorkspaceWithConfirm } from './workspace-actions';
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : 'Could not load session changes.';
@@ -152,28 +152,11 @@ export function SessionDiffView({
   };
 
   const remove = async () => {
-    if (
-      !window.confirm(
-        `Permanently delete the workspace for “${session.name}”? The Pi conversation will be kept, but this Git workspace will be removed.`,
-      )
-    ) {
-      return;
-    }
     setActionBusy(true);
     setError(undefined);
     setErrorCode(undefined);
     try {
-      try {
-        await api.deleteWorkspace(session, false);
-      } catch (cause) {
-        if (!(cause instanceof ApiError) || cause.code !== 'unmerged_session_changes') throw cause;
-        if (
-          !window.confirm('This session has unmerged commits. Permanently discard those commits?')
-        ) {
-          return;
-        }
-        await api.deleteWorkspace(session, true);
-      }
+      if ((await deleteWorkspaceWithConfirm(session)) === 'cancelled') return;
       onDeleted();
     } catch (cause) {
       setError(errorMessage(cause));

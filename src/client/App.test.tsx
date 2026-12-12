@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   historyDetail: vi.fn(),
   workingTreeDiff: vi.fn(),
   archiveWorkspace: vi.fn(),
+  deleteWorkspace: vi.fn(),
   subscribe: vi.fn(),
   pushEvent: vi.fn(),
 }));
@@ -30,7 +31,7 @@ vi.mock('./api', async (importOriginal) => {
       historyDetail: mocks.historyDetail,
       sessionDiff: mocks.workingTreeDiff,
       archiveWorkspace: mocks.archiveWorkspace,
-      deleteWorkspace: vi.fn(),
+      deleteWorkspace: mocks.deleteWorkspace,
       push: { event: mocks.pushEvent },
     },
     subscribe: mocks.subscribe,
@@ -218,6 +219,34 @@ describe('App history pane workspaces', () => {
 
     await waitFor(() => expect(mocks.archiveWorkspace).toHaveBeenCalledWith(historicalSession));
     // Bootstrap is re-read so the card can drop its archive control.
+    await waitFor(() => expect(mocks.bootstrap).toHaveBeenCalledTimes(2));
+    confirm.mockRestore();
+  });
+
+  it('deletes a workspace from the history card and refreshes the list', async () => {
+    const historicalSession: SessionSummary = {
+      ...liveSession,
+      id: 'history:delete-me',
+      kind: 'history',
+      paneId: undefined,
+      workspace: { archived: false },
+    };
+    mocks.bootstrap.mockResolvedValue({
+      ...bootstrapData,
+      liveSessions: [],
+      historicalSessions: [historicalSession],
+    });
+    mocks.deleteWorkspace.mockResolvedValue({ ok: true });
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    render(<App />);
+
+    fireEvent.click(await screen.findByRole('button', { name: /History/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete workspace' }));
+
+    await waitFor(() =>
+      expect(mocks.deleteWorkspace).toHaveBeenCalledWith(historicalSession, false),
+    );
+    // Bootstrap is re-read so the card can drop its workspace controls.
     await waitFor(() => expect(mocks.bootstrap).toHaveBeenCalledTimes(2));
     confirm.mockRestore();
   });

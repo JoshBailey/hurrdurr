@@ -16,7 +16,7 @@ import { SessionView } from './SessionView';
 import { withStableItems } from './transcript-items';
 import { useMediaQuery } from './useMediaQuery';
 import { useSessionNotifications } from './useNotifications';
-import { archiveWorkspaceWithConfirm } from './workspace-actions';
+import { archiveWorkspaceWithConfirm, deleteWorkspaceWithConfirm } from './workspace-actions';
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : 'Something went wrong.';
@@ -617,6 +617,21 @@ export default function App() {
     }
   };
 
+  // Deletion keeps the Pi conversation but drops the workspace, so the card only needs a fresh
+  // bootstrap to lose its archive/delete controls. The detail view refreshes its own diff.
+  const remove = async (session: SessionSummary) => {
+    setBusy(true);
+    setError(undefined);
+    try {
+      if ((await deleteWorkspaceWithConfirm(session)) === 'cancelled') return;
+      await refreshAll();
+    } catch (cause) {
+      reportError(cause);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const sessionView = selected ? (
     <SessionView
       key={selected.id}
@@ -667,6 +682,7 @@ export default function App() {
             onOpen={openSession}
             onResume={resume}
             onArchive={(session) => void archive(session)}
+            onDelete={(session) => void remove(session)}
           />
           {sessionView ?? (
             <main className="desktop-empty-state">
@@ -688,6 +704,7 @@ export default function App() {
           onOpen={openSession}
           onResume={resume}
           onArchive={(session) => void archive(session)}
+          onDelete={(session) => void remove(session)}
         />
       ) : (
         <main className="loading-screen">
