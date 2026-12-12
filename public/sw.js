@@ -2,7 +2,7 @@
 
 // Bump whenever the shell or this file changes: activating a new worker drops the previous
 // cache, so no device keeps booting an old build from storage.
-const CACHE = 'hurrdurr-shell-v12';
+const CACHE = 'hurrdurr-shell-v13';
 const CORE = [
   '/',
   '/index.html',

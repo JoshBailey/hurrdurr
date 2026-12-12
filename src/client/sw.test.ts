@@ -46,7 +46,7 @@ async function loadServiceWorker(
   const caches = {
     open: vi.fn().mockResolvedValue(cache),
     match: vi.fn().mockResolvedValue(options.cached),
-    keys: vi.fn().mockResolvedValue(['hurrdurr-shell-v12', 'hurrdurr-shell-v11']),
+    keys: vi.fn().mockResolvedValue(['hurrdurr-shell-v13', 'hurrdurr-shell-v12']),
     delete: vi.fn().mockResolvedValue(true),
   };
   const fetch = vi.fn(async () => {
@@ -265,8 +265,8 @@ describe('service worker cache rules', () => {
     await event.waitUntil.mock.calls[0]?.[0];
 
     expect(worker.claim).toHaveBeenCalled();
-    expect(worker.caches.delete).toHaveBeenCalledWith('hurrdurr-shell-v11');
-    expect(worker.caches.delete).not.toHaveBeenCalledWith('hurrdurr-shell-v12');
+    expect(worker.caches.delete).toHaveBeenCalledWith('hurrdurr-shell-v12');
+    expect(worker.caches.delete).not.toHaveBeenCalledWith('hurrdurr-shell-v13');
   });
 });
 
