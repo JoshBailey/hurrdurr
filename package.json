@@ -22,7 +22,7 @@
     "service:install": "tsx scripts/install-service.ts"
   },
   "dependencies": {
-    "@earendil-works/pi-coding-agent": "1.5.2",
+    "@earendil-works/pi-coding-agent": "^1.10.0",
     "@fastify/compress": "^9.3.1",
     "@fastify/static": "^10.1.10",
     "chokidar": "^5.0.0",

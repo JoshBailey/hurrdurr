@@ -122,8 +122,9 @@ at 1440×900 and mobile screenshots at 390×844.
 - Node.js 22 or newer
 - Git with worktree support available on the host for isolated session diffs
 - Herdr Core 0.1.20 or a compatible newer release
-- Pi session JSONL compatible with the pinned `@earendil-works/pi-coding-agent` 1.5.2
-  parser; the deployment machine currently runs the Pi 1.10.0 CLI
+- Pi session JSONL compatible with the installed Pi CLI. The backend uses the
+  `@earendil-works/pi-coding-agent` parser at `^1.10.0` (matching the current Pi 1.10.0);
+  after upgrading Pi, run `npm update @earendil-works/pi-coding-agent` so the parser follows.
 - Tailscale with HTTPS certificates enabled for private HTTPS access
 
 Linux is recommended for full live-session discovery because the broker fallback
@@ -248,6 +249,14 @@ After code changes:
 
 ```bash
 npm ci
+npm run build
+systemctl --user restart hurrdurr
+```
+
+After upgrading the system Pi install, refresh the parser dependency and rebuild:
+
+```bash
+npm update @earendil-works/pi-coding-agent
 npm run build
 systemctl --user restart hurrdurr
 ```
