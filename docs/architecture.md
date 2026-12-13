@@ -92,18 +92,22 @@ mutation on purpose.
 | `src/server/file-watcher.ts`       | chokidar watcher over `piSessionsDir`; emits `changed` / `watch-error`.                |
 | `src/server/status-monitor.ts`     | Backend status polling that pushes notices when a session stops working.               |
 | `src/server/push-service.ts`       | VAPID keys, subscription store (`$HURRDURR_STATE_DIR/push`), Web Push delivery.        |
+| `src/server/push-events.ts`        | In-memory device-reported push milestones for `/api/push/events` diagnostics.          |
 | `src/server/errors.ts`             | `ServiceError` and `assertCondition` — the service-layer error vocabulary.             |
 | `src/shared/types.ts`              | API and transcript contracts shared by server and client.                              |
 | `src/shared/attachments.ts`        | Attachment and prompt-body limits shared by server schema and composer.                |
 | `src/shared/file-links.ts`         | Path/link classification shared by `/api/files` and Markdown rendering.                |
 | `src/shared/images.ts`             | Transcript image ID pattern and `/api/images/:id` URL builder.                         |
 | `src/shared/notifications.ts`      | Settled-status rules, transition tracker, and notice text shared by server and client. |
+| `src/shared/workspace-paths.ts`    | Display-only workspace-relative path rewriting for tool titles.                        |
+| `src/shared/run-commands.ts`       | Display-only stripping of Pi's leading absolute `cd` wrapper from run titles.          |
 
 ### `app.ts` — HTTP surface
 
-`buildApp(config)` constructs `PiSessionStore`, `HerdrClient`, `SessionService`,
-`SessionWorkspaceStore`, `PromptAttachmentStore`, `LocalFileService`,
-`SessionFileWatcher`, and `PiModelCatalog`, then:
+`buildApp(config)` constructs `TranscriptImageStore`, `PiSessionStore`, `HerdrClient`,
+`PiModelCatalog`, `SessionService`, `SessionWorkspaceStore`, `PromptAttachmentStore`,
+`LocalFileService`, `SessionFileWatcher`, `PushService`, `PushEventLog`, and
+`StatusMonitor`, then:
 
 - `onRequest`: `Cache-Control: no-store` for every `/api/*`; origin check for
   non-GET/HEAD/OPTIONS against `PUBLIC_ORIGIN`, the two Vite dev origins, and the request's
@@ -112,7 +116,7 @@ mutation on purpose.
   app CSP applied only when the handler did not set its own.
 - `setErrorHandler` is the only status-code mapper. `ServiceError` → its code/status;
   `ZodError` → 400 `invalid_request`; `HerdrCommandError` → 409 for
-  `agent_blocked|agent_not_ready|pane_gone|blocked`, else 502; foreign 4xx → 400
+  `agent_blocked|agent_not_ready|pane_gone|blocked`, else 502; foreign 4xx → its status with
   `invalid_request`; everything else → 500 `internal_error` (logged, generic message).
 - Every body is zod-validated. Global `bodyLimit` is 256 KiB; the prompt route overrides it
   to `PROMPT_BODY_LIMIT_BYTES` for attachments.
@@ -263,63 +267,65 @@ only place mutation policy lives.
 
 ## HTTP API
 
-| Method | Path                                           | Service call                                           |
-| ------ | ---------------------------------------------- | ------------------------------------------------------ |
-| GET    | `/api/health`                                  | inline `{ok:true}`                                     |
-| GET    | `/api/bootstrap`                               | `service.bootstrap()`                                  |
-| GET    | `/api/push/key`                                | inline `{publicKey}`                                   |
-| POST   | `/api/push/subscriptions`                      | `push.addSubscription()` (idempotent per endpoint)     |
-| DELETE | `/api/push/subscriptions`                      | `push.removeSubscription()`                            |
-| POST   | `/api/push/test`                               | `push.send(testNotice())`; 409 with no subscribers     |
-| GET    | `/api/files?path&cwd`                          | `files.read()`                                         |
-| GET    | `/api/images/:imageId`                         | `images.read()`; immutable caching                     |
-| GET    | `/api/models`                                  | `models.list()` (never fails)                          |
-| GET    | `/api/sessions/live/:paneId?expectedPath`      | `service.liveDetail()`                                 |
-| GET    | `/api/sessions/history?path`                   | `service.historyDetail()`                              |
-| GET    | `/api/sessions/live/:paneId/diff?expectedPath` | `service.liveDiff()`                                   |
-| GET    | `/api/sessions/history/diff?path`              | `service.historyDiff()`                                |
-| POST   | `/api/sessions/history/workspace/archive`      | `service.archiveWorkspace()`                           |
-| POST   | `/api/sessions/history/delete`                 | `service.deleteSession()`                              |
-| POST   | `/api/sessions`                                | `service.create()` (201)                               |
-| POST   | `/api/sessions/resume`                         | `service.resume()` (201)                               |
-| POST   | `/api/sessions/live/:paneId/prompt`            | `service.prompt()`                                     |
-| POST   | `/api/sessions/live/:paneId/name`              | `service.rename()`                                     |
-| POST   | `/api/sessions/live/:paneId/model`             | `service.changeModel()`                                |
-| POST   | `/api/sessions/live/:paneId/stop`              | `service.stop()`                                       |
-| POST   | `/api/sessions/live/:paneId/keys`              | `service.approvalKeys()`                               |
-| POST   | `/api/sessions/live/:paneId/close`             | `service.close()`                                      |
-| GET    | `/api/events`                                  | SSE: `ready`, `sessions-changed`, `transcript-changed` |
+| Method | Path                                           | Service call                                            |
+| ------ | ---------------------------------------------- | ------------------------------------------------------- |
+| GET    | `/api/health`                                  | inline `{ok:true}`                                      |
+| GET    | `/api/bootstrap`                               | `service.bootstrap()`                                   |
+| GET    | `/api/push/key`                                | inline `{publicKey}`                                    |
+| POST   | `/api/push/subscriptions`                      | `push.addSubscription()` (idempotent per endpoint)      |
+| DELETE | `/api/push/subscriptions`                      | `push.removeSubscription()`                             |
+| POST   | `/api/push/test`                               | `push.send(testNotice())`; 409 with no subscribers      |
+| GET    | `/api/push/events`                             | `pushEvents.recent()` (device milestones, newest first) |
+| POST   | `/api/push/events`                             | `pushEvents.record()` (device milestone report)         |
+| GET    | `/api/files?path&cwd`                          | `files.read()`                                          |
+| GET    | `/api/images/:imageId`                         | `images.read()`; immutable caching                      |
+| GET    | `/api/models`                                  | `models.list()` (never fails)                           |
+| GET    | `/api/sessions/live/:paneId?expectedPath`      | `service.liveDetail()`                                  |
+| GET    | `/api/sessions/history?path`                   | `service.historyDetail()`                               |
+| GET    | `/api/sessions/live/:paneId/diff?expectedPath` | `service.liveDiff()`                                    |
+| GET    | `/api/sessions/history/diff?path`              | `service.historyDiff()`                                 |
+| POST   | `/api/sessions/history/workspace/archive`      | `service.archiveWorkspace()`                            |
+| POST   | `/api/sessions/history/delete`                 | `service.deleteSession()`                               |
+| POST   | `/api/sessions`                                | `service.create()` (201)                                |
+| POST   | `/api/sessions/resume`                         | `service.resume()` (201)                                |
+| POST   | `/api/sessions/live/:paneId/prompt`            | `service.prompt()`                                      |
+| POST   | `/api/sessions/live/:paneId/name`              | `service.rename()`                                      |
+| POST   | `/api/sessions/live/:paneId/model`             | `service.changeModel()`                                 |
+| POST   | `/api/sessions/live/:paneId/stop`              | `service.stop()`                                        |
+| POST   | `/api/sessions/live/:paneId/keys`              | `service.approvalKeys()`                                |
+| POST   | `/api/sessions/live/:paneId/close`             | `service.close()`                                       |
+| GET    | `/api/events`                                  | SSE: `ready`, `sessions-changed`, `transcript-changed`  |
 
 Error envelope is always `{error:{code,message}}`. Every mutating live request carries
 `expectedPath` so a recycled pane cannot be acted on by mistake.
 
 ## Client map
 
-| File                     | Role                                                                             |
-| ------------------------ | -------------------------------------------------------------------------------- |
-| `main.tsx`               | Mount `<App/>`; register the service worker in production builds only.           |
-| `App.tsx`                | All routing/selection state, bootstrap, SSE subscription, drafts, errors.        |
-| `api.ts`                 | Typed fetch wrappers, `ApiError`, connection classification, `subscribe()`.      |
-| `SessionHome.tsx`        | Live/history list, tabs, search, status badges, resume/archive card actions.     |
-| `SessionView.tsx`        | Session header, stats/context meter, approval panel, transcript/changes tabs.    |
-| `ModelPicker.tsx`        | Shared fuzzy model combobox + effort select for new and running sessions.        |
-| `model-search.ts`        | Token/subsequence ranking for the model combobox.                                |
-| `ChangeModelDialog.tsx`  | Live-session model/effort change form, submitted through the API.                |
-| `PromptComposer.tsx`     | Draft, attachments (5 × 10 MiB, 20 MiB total), paste, Enter-to-send, stop.       |
-| `Transcript.tsx`         | Item dispatch and message cards; drops items owned by pinned panels.             |
-| `ToolCall.tsx`           | Tool card classification, collapse rules, diff/JSON/image result bodies.         |
-| `Markdown.tsx`           | react-markdown with safe `a`/`img` overrides and file-link resolution.           |
-| `TaskPanel.tsx`          | Replays task tools into pinned task progress.                                    |
-| `SubagentPanel.tsx`      | Replays subagent launches/notifications into pinned run/child progress.          |
-| `SubagentActionCard.tsx` | Card for subagent control tool calls (spawn/steer/validate...).                  |
-| `SessionDiffView.tsx`    | Fetches session diff, renders patch, archive/delete session actions.             |
-| `workspace-actions.ts`   | Shared archive confirmation flow, including the ignored-file retry.              |
-| `notifications.ts`       | Page-side delivery for a forwarded push, notice payload validation.              |
-| `push.ts`                | VAPID key decoding, subscription create/reuse/remove.                            |
-| `useNotifications.ts`    | Permission, enable/disable/test, subscription registration, forwarded notices.   |
-| `NotificationToggle.tsx` | Bell and transient status for blocked or failed subscriptions.                   |
-| `public/sw.js`           | Shell precache, navigation fallback, `push` display, notification click routing. |
-| `styles.css`             | Rosé Pine Dawn/Rosé Pine tokens, responsive layout, 1200px breakpoint.           |
+| File                     | Role                                                                                   |
+| ------------------------ | -------------------------------------------------------------------------------------- |
+| `main.tsx`               | Mount `<App/>`; register the service worker in production builds only.                 |
+| `App.tsx`                | All routing/selection state, bootstrap, SSE subscription, drafts, errors.              |
+| `api.ts`                 | Typed fetch wrappers, `ApiError`, connection classification, `subscribe()`.            |
+| `SessionHome.tsx`        | Live/history list, tabs, search, status badges, resume/archive/delete actions.         |
+| `SessionView.tsx`        | Session header, stats/context meter, approval panel, transcript/changes tabs.          |
+| `ModelPicker.tsx`        | Shared fuzzy model combobox + effort select for new and running sessions.              |
+| `model-search.ts`        | Token/subsequence ranking for the model combobox.                                      |
+| `ChangeModelDialog.tsx`  | Live-session model/effort change form, submitted through the API.                      |
+| `PromptComposer.tsx`     | Draft, attachments (5 × 10 MiB, 20 MiB total), paste, Enter-to-send, stop.             |
+| `Transcript.tsx`         | Item dispatch and message cards; drops items owned by pinned panels.                   |
+| `ToolCall.tsx`           | Tool card classification, collapse rules, diff/JSON/image result bodies.               |
+| `Markdown.tsx`           | react-markdown with safe `a`/`img` overrides and file-link resolution.                 |
+| `TaskPanel.tsx`          | Replays task tools into pinned task progress.                                          |
+| `SubagentPanel.tsx`      | Replays subagent launches/notifications into pinned run/child progress.                |
+| `SubagentActionCard.tsx` | Card for subagent control tool calls (spawn/steer/validate...).                        |
+| `SessionDiffView.tsx`    | Fetches session diff, renders patch, archive/delete session actions.                   |
+| `workspace-actions.ts`   | Shared archive/delete confirmation flows, including ignored-file and unmerged retries. |
+| `notifications.ts`       | Page-side delivery for a forwarded push, notice payload validation.                    |
+| `push.ts`                | VAPID key decoding, subscription create/reuse/remove.                                  |
+| `useNotifications.ts`    | Permission, enable/disable, subscription registration, forwarded notices.              |
+| `NotificationToggle.tsx` | Bell and transient status for blocked or failed subscriptions.                         |
+| `public/sw.js`           | Shell precache, navigation fallback, `push` display, notification click routing.       |
+| `styles.css`             | Rosé Pine Dawn/Rosé Pine tokens, responsive layout, 1200px breakpoint.                 |
 
 ### Client state and update flow
 
@@ -405,6 +411,7 @@ $HURRDURR_STATE_DIR/                  # default ~/.local/state/hurrdurr
   worktrees/<key>/                    # git worktree on hurrdurr/session-<key>
   attachments/prompt-*/…              # staged prompt attachments (not GC'd)
   images/<sha256-base64url>           # transcript images extracted from Pi JSONL
+  push/state.json                     # VAPID keys + subscription endpoints (0600)
 dist/client/                          # Vite build output served in production
 ```
 
@@ -489,7 +496,7 @@ dist/client/                          # Vite build output served in production
 - Model catalog failures degrade to `{models: []}` — the model field is free text.
 - Client acceptance of a new server response shape is explicit (`isSessionDiff`); stale
   service workers/backends surface as `incompatible_diff_response`.
-- `projectTasks` runs every render; `projectSubagents` is memoized on `items`.
+- `projectTasks` and `projectSubagents` are memoized on `items`.
 - Desktop layout exists in two places: `App.tsx` (`min-width: 1200px` media query) and
   `styles.css`. Change both.
 - Notifications are decided and delivered by the backend (`status-monitor.ts` →

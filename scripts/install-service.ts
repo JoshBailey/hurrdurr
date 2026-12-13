@@ -24,6 +24,11 @@ if (publicOrigin) {
   }
 }
 
+const pushSubject = process.env.HURRDURR_PUSH_SUBJECT;
+if (pushSubject !== undefined && !/^(mailto:|https:)/.test(pushSubject)) {
+  throw new Error('HURRDURR_PUSH_SUBJECT must be a mailto: or https: URL.');
+}
+
 const replacements: Record<string, string> = {
   WORKING_DIRECTORY: repositoryRoot,
   HOST: process.env.HOST ?? '127.0.0.1',
@@ -42,6 +47,10 @@ const replacements: Record<string, string> = {
     process.env.HURRDURR_FILE_ROOTS !== undefined
       ? `Environment="HURRDURR_FILE_ROOTS=${systemdValue(process.env.HURRDURR_FILE_ROOTS)}"`
       : '# Optional: Environment="HURRDURR_FILE_ROOTS=/srv/artifacts:/srv/screenshots"',
+  PUSH_SUBJECT_LINE:
+    pushSubject !== undefined
+      ? `Environment="HURRDURR_PUSH_SUBJECT=${systemdValue(pushSubject)}"`
+      : '# Optional: Environment="HURRDURR_PUSH_SUBJECT=mailto:you@example.com"',
   PATH: process.env.PATH ?? '/usr/local/bin:/usr/bin:/bin',
   NODE_BINARY: process.execPath,
 };

@@ -57,7 +57,7 @@ pointer list.
   static production hosting.
 - `src/shared/types.ts` — API and transcript contracts shared with the UI.
 - `src/client/` — Responsive React screens and rich transcript rendering.
-- `public/sw.js` — application-shell caching only.
+- `public/sw.js` — application-shell caching, push display, and notification-click routing.
 - `test/fixtures/fake-herdr.mjs` — isolated Herdr Core test double.
 
 Pi JSONL is authoritative. Do not add a duplicate transcript database or cache

@@ -15,6 +15,7 @@ Environment="HURRDURR_STATE_DIR=@HURRDURR_STATE_DIR@"
 Environment=HERDR_BIN=@HERDR_BIN@
 @PUBLIC_ORIGIN_LINE@
 @FILE_ROOTS_LINE@
+@PUSH_SUBJECT_LINE@
 Environment="PATH=@PATH@"
 ExecStart=@NODE_BINARY@ --import tsx src/server/index.ts
 Restart=on-failure

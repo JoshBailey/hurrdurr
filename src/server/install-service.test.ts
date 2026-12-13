@@ -32,6 +32,7 @@ describe('systemd service installer', () => {
         HURRDURR_STATE_DIR: '/srv/example-hurrdurr-state',
         PUBLIC_ORIGIN: 'https://agent.example.ts.net',
         HURRDURR_FILE_ROOTS: '/srv/artifacts:/srv/screenshots',
+        HURRDURR_PUSH_SUBJECT: 'mailto:hurrdurr@example.com',
       },
     });
 
@@ -44,15 +45,17 @@ describe('systemd service installer', () => {
     expect(unit).toContain('HURRDURR_STATE_DIR=/srv/example-hurrdurr-state');
     expect(unit).toContain('PUBLIC_ORIGIN=https://agent.example.ts.net');
     expect(unit).toContain('HURRDURR_FILE_ROOTS=/srv/artifacts:/srv/screenshots');
+    expect(unit).toContain('HURRDURR_PUSH_SUBJECT=mailto:hurrdurr@example.com');
     expect(unit).toContain(`ExecStart=${process.execPath}`);
     expect(unit).not.toMatch(/@[A-Z_]+@/);
   });
 
-  it('documents an optional file-root override when none is configured', async () => {
+  it('documents optional overrides when none are configured', async () => {
     const outputDirectory = await mkdtemp(join(tmpdir(), 'hurrdurr-systemd-'));
     temporaryDirectories.push(outputDirectory);
     const environment = { ...process.env };
     delete environment.HURRDURR_FILE_ROOTS;
+    delete environment.HURRDURR_PUSH_SUBJECT;
 
     await execute(process.execPath, ['--import', 'tsx', resolve('scripts/install-service.ts')], {
       cwd: process.cwd(),
@@ -61,7 +64,24 @@ describe('systemd service installer', () => {
 
     const unit = await readFile(join(outputDirectory, 'hurrdurr.service'), 'utf8');
     expect(unit).toContain('# Optional: Environment="HURRDURR_FILE_ROOTS=');
+    expect(unit).toContain('# Optional: Environment="HURRDURR_PUSH_SUBJECT=');
     expect(unit).not.toMatch(/@[A-Z_]+@/);
+  });
+
+  it('rejects a push subject that is not a mailto or https URL', async () => {
+    const outputDirectory = await mkdtemp(join(tmpdir(), 'hurrdurr-systemd-'));
+    temporaryDirectories.push(outputDirectory);
+
+    await expect(
+      execute(process.execPath, ['--import', 'tsx', resolve('scripts/install-service.ts')], {
+        cwd: process.cwd(),
+        env: {
+          ...process.env,
+          SYSTEMD_USER_DIR: outputDirectory,
+          HURRDURR_PUSH_SUBJECT: 'http://example.com',
+        },
+      }),
+    ).rejects.toThrow();
   });
 
   it('passes through an explicitly empty file-root override', async () => {

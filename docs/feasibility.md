@@ -1,6 +1,9 @@
 # Integration feasibility
 
-Verified against Herdr Core 0.1.20 and Pi 1.5.2 on the deployment machine.
+Originally verified against Herdr Core 0.1.20 and Pi 1.5.2. The deployment machine now runs
+Herdr Core 0.1.23 and the Pi 1.10.0 CLI, while the parser dependency remains pinned to
+`@earendil-works/pi-coding-agent` 1.5.2. Re-run the live smoke checks before relying on
+1.10.0-only behavior.
 
 ## Herdr Core control surface
 

@@ -122,7 +122,8 @@ at 1440×900 and mobile screenshots at 390×844.
 - Node.js 22 or newer
 - Git with worktree support available on the host for isolated session diffs
 - Herdr Core 0.1.20 or a compatible newer release
-- Pi 1.5.2 session format (the npm package is pinned)
+- Pi session JSONL compatible with the pinned `@earendil-works/pi-coding-agent` 1.5.2
+  parser; the deployment machine currently runs the Pi 1.10.0 CLI
 - Tailscale with HTTPS certificates enabled for private HTTPS access
 
 Linux is recommended for full live-session discovery because the broker fallback
@@ -212,8 +213,8 @@ systemctl --user enable --now hurrdurr.service
 ```
 
 `PUBLIC_ORIGIN` is optional but recommended. `PROJECTS_ROOT`, `PI_AGENT_DIR`,
-`HURRDURR_STATE_DIR`, `HURRDURR_FILE_ROOTS`, `HERDR_BIN`, `HOST`, and `PORT` can
-be overridden in the same command.
+`HURRDURR_STATE_DIR`, `HURRDURR_FILE_ROOTS`, `HURRDURR_PUSH_SUBJECT`, `HERDR_BIN`, `HOST`,
+and `PORT` can be overridden in the same command.
 `SYSTEMD_USER_DIR` changes where the unit is written, which is also useful for
 installer testing.
 
