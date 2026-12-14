@@ -11,6 +11,7 @@ import type { HerdrAgent, HerdrSnapshot } from './herdr';
 import { HerdrClient } from './herdr';
 import { PiSessionStore } from './pi-sessions';
 import { PromptAttachmentStore } from './prompt-attachments';
+import { PiCommandCatalog } from './pi-commands';
 import { SessionService, type ModelCatalog } from './session-service';
 import { SessionWorkspaceStore } from './session-workspaces';
 
@@ -87,6 +88,19 @@ describe('SessionService controls', () => {
     await service.prompt('w1:p1', 'test');
     expect(herdr.prompt).toHaveBeenCalledWith('w1:p1', 'test');
   });
+
+  it.each(['/name renamed', '  /model openai/gpt-test', '!ls', '!!pwd'])(
+    'rejects command-shaped prompt text %s instead of typing it into Pi',
+    async (text) => {
+      const { service, herdr } = serviceWith('idle');
+      await expect(service.prompt('w1:p1', text)).rejects.toMatchObject({
+        code: text.trim().startsWith('/')
+          ? 'command_requires_command_route'
+          : 'shell_command_not_allowed',
+      });
+      expect(herdr.prompt).not.toHaveBeenCalled();
+    },
+  );
 
   it('revalidates the live session after staging attachments', async () => {
     const root = await mkdtemp(join(tmpdir(), 'hurrdurr-prompt-staging-'));
@@ -310,6 +324,119 @@ describe('SessionService changeModel', () => {
       service.changeModel('w1:p1', { model: 'openrouter/anthropic/claude-sonnet-5' }),
     ).rejects.toMatchObject({ code: 'model_catalog_unavailable' });
     expect(herdr.fire).not.toHaveBeenCalled();
+  });
+});
+
+describe('SessionService structured commands', () => {
+  const models: ModelInfo[] = [{ provider: 'openrouter', id: 'anthropic/claude-sonnet-5' }];
+
+  async function commandService(status: HerdrAgent['agent_status'] = 'idle') {
+    const root = await mkdtemp(join(tmpdir(), 'hurrdurr-command-service-'));
+    tempDirs.push(root);
+    const cwd = join(root, 'project');
+    const agentDir = join(root, 'agent');
+    await mkdir(join(cwd, '.pi', 'prompts'), { recursive: true });
+    await mkdir(agentDir, { recursive: true });
+    await writeFile(join(cwd, '.pi', 'prompts', 'review.md'), 'Review this change.\n');
+    const piAgent = { ...agent(status), cwd, foreground_cwd: cwd };
+    const herdr = {
+      snapshot: vi.fn().mockResolvedValue({
+        version: '0.9.5',
+        protocol: 22,
+        agents: [piAgent],
+        workspaces: [],
+      } satisfies HerdrSnapshot),
+      prompt: vi.fn().mockResolvedValue(undefined),
+      fire: vi.fn().mockResolvedValue(undefined),
+      rename: vi.fn().mockResolvedValue(undefined),
+    } as unknown as HerdrClient;
+    const service = new SessionService(
+      '/projects',
+      herdr,
+      new PiSessionStore('/sessions'),
+      new SessionWorkspaceStore('/unused'),
+      catalog(models),
+      undefined,
+      new PiCommandCatalog(agentDir),
+    );
+    return { service, herdr, cwd };
+  }
+
+  it('discovers builtins and project templates for a session', async () => {
+    const { service } = await commandService();
+    const commands = await service.commands('w1:p1');
+    expect(commands.find((command) => command.name === 'compact')).toMatchObject({
+      policy: 'confirm',
+    });
+    expect(commands.find((command) => command.name === 'review')).toMatchObject({
+      source: 'prompt',
+      policy: 'run',
+    });
+  });
+
+  it('runs /name through the validated rename path', async () => {
+    const { service, herdr } = await commandService();
+    await service.runCommand('w1:p1', { name: 'name', argument: 'Renamed via palette' });
+    expect(herdr.prompt).toHaveBeenCalledWith('w1:p1', '/name Renamed via palette');
+    expect(herdr.rename).toHaveBeenCalledWith('w1:p1', 'Renamed via palette');
+  });
+
+  it('requires confirmation for compact and sends it on the per-pane chain', async () => {
+    const { service, herdr } = await commandService();
+    await expect(
+      service.runCommand('w1:p1', { name: 'compact', argument: 'focus on bugs' }),
+    ).rejects.toMatchObject({ code: 'confirmation_required' });
+    expect(herdr.fire).not.toHaveBeenCalled();
+
+    const { delivery } = await service.runCommand('w1:p1', {
+      name: 'compact',
+      argument: 'focus on bugs',
+      confirm: true,
+    });
+    await delivery;
+    expect(herdr.fire).toHaveBeenCalledWith('w1:p1', '/compact focus on bugs');
+  });
+
+  it('rejects unavailable, unknown, and malformed commands before touching Pi', async () => {
+    const { service, herdr } = await commandService();
+    await expect(service.runCommand('w1:p1', { name: 'share' })).rejects.toMatchObject({
+      code: 'command_unavailable',
+    });
+    await expect(service.runCommand('w1:p1', { name: 'does-not-exist' })).rejects.toMatchObject({
+      code: 'unknown_command',
+    });
+    await expect(
+      service.runCommand('w1:p1', { name: 'name', argument: '  ' }),
+    ).rejects.toMatchObject({ code: 'argument_required' });
+    await expect(
+      service.runCommand('w1:p1', { name: 'model', argument: 'sonnet' }),
+    ).rejects.toMatchObject({ code: 'unknown_model' });
+    await expect(
+      service.runCommand('w1:p1', { name: 'thinking', argument: 'enormous' }),
+    ).rejects.toMatchObject({ code: 'invalid_thinking_level' });
+    await expect(
+      service.runCommand('w1:p1', { name: 'reload', argument: 'extra' }),
+    ).rejects.toMatchObject({ code: 'argument_not_supported' });
+    expect(herdr.prompt).not.toHaveBeenCalled();
+    expect(herdr.fire).not.toHaveBeenCalled();
+    expect(herdr.rename).not.toHaveBeenCalled();
+  });
+
+  it('runs a discovered prompt template as a normal prompt', async () => {
+    const { service, herdr } = await commandService();
+    await service.runCommand('w1:p1', { name: 'review', argument: 'the diff' });
+    expect(herdr.prompt).toHaveBeenCalledWith('w1:p1', '/review the diff');
+    expect(herdr.fire).not.toHaveBeenCalled();
+  });
+
+  it('rejects commands while Pi is working or blocked', async () => {
+    for (const status of ['working', 'blocked'] as const) {
+      const { service, herdr } = await commandService(status);
+      await expect(
+        service.runCommand('w1:p1', { name: 'thinking', argument: 'low' }),
+      ).rejects.toMatchObject({ code: 'agent_not_idle' });
+      expect(herdr.fire).not.toHaveBeenCalled();
+    }
   });
 });
 

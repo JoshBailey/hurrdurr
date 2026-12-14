@@ -88,6 +88,7 @@ mutation on purpose.
 | `src/server/prompt-attachments.ts` | Decode/stage prompt attachments, format prompt text with paths.                        |
 | `src/server/local-files.ts`        | Read-only allowlisted file reads for `/api/files`.                                     |
 | `src/server/transcript-images.ts`  | Content-addressed store for images embedded in Pi JSONL; serves `/api/images/:id`.     |
+| `src/server/pi-commands.ts`        | Curated Pi slash-command policy; conventional prompt-template/skill discovery.         |
 | `src/server/pi-models.ts`          | Parse `pi --list-models --offline` table; TTL cache.                                   |
 | `src/server/file-watcher.ts`       | chokidar watcher over `piSessionsDir`; emits `changed` / `watch-error`.                |
 | `src/server/status-monitor.ts`     | Backend status polling that pushes notices when a session stops working.               |
@@ -105,9 +106,9 @@ mutation on purpose.
 ### `app.ts` — HTTP surface
 
 `buildApp(config)` constructs `TranscriptImageStore`, `PiSessionStore`, `HerdrClient`,
-`PiModelCatalog`, `SessionService`, `SessionWorkspaceStore`, `PromptAttachmentStore`,
-`LocalFileService`, `SessionFileWatcher`, `PushService`, `PushEventLog`, and
-`StatusMonitor`, then:
+`PiCommandCatalog`, `PiModelCatalog`, `SessionService`, `SessionWorkspaceStore`,
+`PromptAttachmentStore`, `LocalFileService`, `SessionFileWatcher`, `PushService`,
+`PushEventLog`, and `StatusMonitor`, then:
 
 - `onRequest`: `Cache-Control: no-store` for every `/api/*`; origin check for
   non-GET/HEAD/OPTIONS against `PUBLIC_ORIGIN`, the two Vite dev origins, and the request's
@@ -185,12 +186,17 @@ only place mutation policy lives.
   (`agent_not_found`).
 - `serializeSessionMutation(key)` chains mutations per canonical session path so two
   concurrent resumes cannot both observe "not live" and start duplicate panes.
-- Guards: prompts only in `idle|done|error`; rename rejected in `blocked|unknown` (typing
-  `/name` into an approval dialog would select an option); model/effort changes use the
-  same `idle|done|error` gate because `/model` and `/thinking` are also typed into the
-  editor; approval keys only when `blocked` or unmapped and only from a small allowlist;
-  stop/close unconditional; close, workspace archive, and session delete require
-  `confirm: true` in the body.
+- Guards: prompts only in `idle|done|error` and reject leading `/` or `!`/`!!`; rename
+  rejected in `blocked|unknown` (typing `/name` into an approval dialog would select an
+  option); model/effort changes use the same `idle|done|error` gate because `/model` and
+  `/thinking` are also typed into the editor; approval keys only when `blocked` or
+  unmapped and only from a small allowlist; stop/close unconditional; close, workspace
+  archive, and session delete require `confirm: true` in the body.
+- `commands()` asks `PiCommandCatalog` for the session cwd; `runCommand()` is the only
+  raw-command entry point. It re-resolves the live agent, re-checks the catalog and idle
+  gate, validates arguments/confirmation, maps `/name` to `rename()`, `/model` and
+  `/thinking` to `changeModel()`, sends templates/skills through the prompt path, and
+  serializes `/compact`/`/reload` through `fire()` with a background delivery.
 - `changeModel()` re-reads live state, requires at least one of `model`/`thinkingLevel`,
   verifies the model against `PiModelCatalog` as an exact `provider/id`, then types
   `/model <provider/id>` followed by `/thinking <level>`. The catalog check matters: Pi
@@ -267,34 +273,36 @@ only place mutation policy lives.
 
 ## HTTP API
 
-| Method | Path                                           | Service call                                            |
-| ------ | ---------------------------------------------- | ------------------------------------------------------- |
-| GET    | `/api/health`                                  | inline `{ok:true}`                                      |
-| GET    | `/api/bootstrap`                               | `service.bootstrap()`                                   |
-| GET    | `/api/push/key`                                | inline `{publicKey}`                                    |
-| POST   | `/api/push/subscriptions`                      | `push.addSubscription()` (idempotent per endpoint)      |
-| DELETE | `/api/push/subscriptions`                      | `push.removeSubscription()`                             |
-| POST   | `/api/push/test`                               | `push.send(testNotice())`; 409 with no subscribers      |
-| GET    | `/api/push/events`                             | `pushEvents.recent()` (device milestones, newest first) |
-| POST   | `/api/push/events`                             | `pushEvents.record()` (device milestone report)         |
-| GET    | `/api/files?path&cwd`                          | `files.read()`                                          |
-| GET    | `/api/images/:imageId`                         | `images.read()`; immutable caching                      |
-| GET    | `/api/models`                                  | `models.list()` (never fails)                           |
-| GET    | `/api/sessions/live/:paneId?expectedPath`      | `service.liveDetail()`                                  |
-| GET    | `/api/sessions/history?path`                   | `service.historyDetail()`                               |
-| GET    | `/api/sessions/live/:paneId/diff?expectedPath` | `service.liveDiff()`                                    |
-| GET    | `/api/sessions/history/diff?path`              | `service.historyDiff()`                                 |
-| POST   | `/api/sessions/history/workspace/archive`      | `service.archiveWorkspace()`                            |
-| POST   | `/api/sessions/history/delete`                 | `service.deleteSession()`                               |
-| POST   | `/api/sessions`                                | `service.create()` (201)                                |
-| POST   | `/api/sessions/resume`                         | `service.resume()` (201)                                |
-| POST   | `/api/sessions/live/:paneId/prompt`            | `service.prompt()`                                      |
-| POST   | `/api/sessions/live/:paneId/name`              | `service.rename()`                                      |
-| POST   | `/api/sessions/live/:paneId/model`             | `service.changeModel()`                                 |
-| POST   | `/api/sessions/live/:paneId/stop`              | `service.stop()`                                        |
-| POST   | `/api/sessions/live/:paneId/keys`              | `service.approvalKeys()`                                |
-| POST   | `/api/sessions/live/:paneId/close`             | `service.close()`                                       |
-| GET    | `/api/events`                                  | SSE: `ready`, `sessions-changed`, `transcript-changed`  |
+| Method | Path                                               | Service call                                             |
+| ------ | -------------------------------------------------- | -------------------------------------------------------- |
+| GET    | `/api/health`                                      | inline `{ok:true}`                                       |
+| GET    | `/api/bootstrap`                                   | `service.bootstrap()`                                    |
+| GET    | `/api/push/key`                                    | inline `{publicKey}`                                     |
+| POST   | `/api/push/subscriptions`                          | `push.addSubscription()` (idempotent per endpoint)       |
+| DELETE | `/api/push/subscriptions`                          | `push.removeSubscription()`                              |
+| POST   | `/api/push/test`                                   | `push.send(testNotice())`; 409 with no subscribers       |
+| GET    | `/api/push/events`                                 | `pushEvents.recent()` (device milestones, newest first)  |
+| POST   | `/api/push/events`                                 | `pushEvents.record()` (device milestone report)          |
+| GET    | `/api/files?path&cwd`                              | `files.read()`                                           |
+| GET    | `/api/images/:imageId`                             | `images.read()`; immutable caching                       |
+| GET    | `/api/models`                                      | `models.list()` (never fails)                            |
+| GET    | `/api/sessions/live/:paneId?expectedPath`          | `service.liveDetail()`                                   |
+| GET    | `/api/sessions/live/:paneId/commands?expectedPath` | `service.commands()` (curated policy + templates/skills) |
+| GET    | `/api/sessions/history?path`                       | `service.historyDetail()`                                |
+| GET    | `/api/sessions/live/:paneId/diff?expectedPath`     | `service.liveDiff()`                                     |
+| GET    | `/api/sessions/history/diff?path`                  | `service.historyDiff()`                                  |
+| POST   | `/api/sessions/history/workspace/archive`          | `service.archiveWorkspace()`                             |
+| POST   | `/api/sessions/history/delete`                     | `service.deleteSession()`                                |
+| POST   | `/api/sessions`                                    | `service.create()` (201)                                 |
+| POST   | `/api/sessions/resume`                             | `service.resume()` (201)                                 |
+| POST   | `/api/sessions/live/:paneId/prompt`                | `service.prompt()` (rejects `/` and `!` prompts)         |
+| POST   | `/api/sessions/live/:paneId/command`               | `service.runCommand()` (structured, validated policy)    |
+| POST   | `/api/sessions/live/:paneId/name`                  | `service.rename()`                                       |
+| POST   | `/api/sessions/live/:paneId/model`                 | `service.changeModel()`                                  |
+| POST   | `/api/sessions/live/:paneId/stop`                  | `service.stop()`                                         |
+| POST   | `/api/sessions/live/:paneId/keys`                  | `service.approvalKeys()`                                 |
+| POST   | `/api/sessions/live/:paneId/close`                 | `service.close()`                                        |
+| GET    | `/api/events`                                      | SSE: `ready`, `sessions-changed`, `transcript-changed`   |
 
 Error envelope is always `{error:{code,message}}`. Every mutating live request carries
 `expectedPath` so a recycled pane cannot be acted on by mistake.
@@ -311,7 +319,7 @@ Error envelope is always `{error:{code,message}}`. Every mutating live request c
 | `ModelPicker.tsx`        | Shared fuzzy model combobox + effort select for new and running sessions.                   |
 | `model-search.ts`        | Token/subsequence ranking for the model combobox.                                           |
 | `ChangeModelDialog.tsx`  | Live-session model/effort change form, submitted through the API.                           |
-| `PromptComposer.tsx`     | Draft, attachments (5 × 10 MiB, 20 MiB total), paste, Enter-to-send, stop.                  |
+| `PromptComposer.tsx`     | Draft, attachments, slash palette/tooltips, paste, Enter-to-send, stop.                     |
 | `Transcript.tsx`         | Item dispatch and message cards; drops items owned by pinned panels.                        |
 | `ToolCall.tsx`           | Tool card classification, collapse rules, diff/JSON/image result bodies.                    |
 | `Markdown.tsx`           | react-markdown with safe `a`/`img` overrides and file-link resolution.                      |
@@ -542,6 +550,7 @@ dist/client/                          # Vite build output served in production
 | URL/selection/history behavior        | `client/App.tsx`                                                                                                       |
 | Composer or draft behavior            | `client/PromptComposer.tsx`, `client/SessionView.tsx`, `App.tsx`                                                       |
 | Transcript scroll jump controls       | `client/SessionView.tsx` (`previousUserMessage`), `client/styles.css` `.scroll-jump-bar`                               |
+| Slash command policy or discovery     | `server/pi-commands.ts`, `server/session-service.ts` `runCommand`, `client/PromptComposer.tsx`                         |
 | Model or effort picker                | `client/ModelPicker.tsx`, `client/ChangeModelDialog.tsx`, `server/session-service.ts` `changeModel`                    |
 | Tool card presentation                | `client/ToolCall.tsx` (`presentTool`, `COLLAPSIBLE_KINDS`)                                                             |
 | Markdown/link/image policy            | `shared/file-links.ts`, `client/Markdown.tsx`                                                                          |

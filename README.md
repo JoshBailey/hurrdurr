@@ -19,6 +19,10 @@ rather than mirroring the whole terminal.
   own `/model` and `/thinking` commands, so they persist on the session branch.
 - Rename a live session from its header. The name is saved with the Pi session
   through Pi's `/name` command and mirrored to the Herdr Core terminal label.
+- Use Pi slash commands from a validated palette in the composer. Built-ins,
+  prompt templates, and skills appear with descriptions, argument hints, and
+  source badges. Commands that open Pi's terminal UI are marked terminal-only,
+  risky commands ask for confirmation, and raw `/` or `!` prompt text is rejected.
 - Send prompts while Pi is idle, done, or recovering from an error; draft the next prompt while Pi is busy.
 - Attach up to five files (10 MiB each, 20 MiB total) to a prompt, including images pasted directly from the clipboard. Review thumbnails, file sizes, and remove attachments before sending. Transcript messages show compact attachment filenames while retaining the local paths Pi needs.
 - Review blocked terminal dialogs and send a small allowlist of approval keys.
@@ -59,6 +63,16 @@ at 1440×900 and mobile screenshots at 390×844.
 | **Session changes**                                                                                                    | **Tool and task details**                                                                                     |
 | ![Session changes with file totals, branch details, and highlighted code diff](docs/screenshots/working-tree-diff.png) | ![Edit tool with highlighted diff and pinned task status](docs/screenshots/tool-diff.png)                     |
 
+### Pi command palette
+
+| Slash command palette                                                                   | Command detail and source                                                         | Risk confirmation                                                                    |
+| --------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| ![Mobile composer showing the Pi command palette](docs/screenshots/command-palette.png) | ![Terminal-only command explanation](docs/screenshots/command-palette-detail.png) | ![Confirmation dialog before running /compact](docs/screenshots/command-confirm.png) |
+
+| Desktop filtered palette                                                                       | Desktop command hint                                                                                  |
+| ---------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| ![Desktop palette filtered to a prompt template](docs/screenshots/desktop-command-palette.png) | ![Desktop composer showing a prompt-template command hint](docs/screenshots/desktop-command-hint.png) |
+
 ## Security and limits
 
 - **Every device on the tailnet is trusted. There is no application login.**
@@ -79,7 +93,16 @@ at 1440×900 and mobile screenshots at 390×844.
 - Terminals without a unique Pi session-path mapping show an explicit warning.
   The backend never guesses a transcript from cwd or timestamps.
 - Prompts are rejected while working, blocked, or unknown; settled errors can be
-  followed by another prompt. There is no steering or follow-up queue.
+  followed by another prompt. There is no steering or follow-up queue. The prompt
+  endpoint also rejects leading `/` and `!`/`!!` so command-shaped text cannot
+  reach Pi's interactive editor by accident.
+- Slash commands use a structured API and a server-owned policy. Built-ins that
+  work headlessly (`/name`, `/model`, `/thinking`, `/compact`, `/reload`) are
+  validated and, where needed, confirmed; prompt templates and skills are
+  discovered from conventional user/project directories; interactive,
+  lifecycle, auth, trust, and share commands are advertised as terminal-only and
+  rejected. Extension commands and settings/package-provided template paths are
+  not discovered yet, so unknown commands are rejected rather than forwarded.
 - Uploaded attachments are decoded on the server into owner-only directories beneath
   `HURRDURR_STATE_DIR/attachments`, outside session worktrees. Pi receives their
   absolute paths and can inspect text or supported images with its tools. Attachment

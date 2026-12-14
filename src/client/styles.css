@@ -2695,6 +2695,172 @@ button.subagent-panel-row[aria-expanded='true'] {
   background: transparent;
   color: var(--accent);
 }
+.command-palette {
+  width: min(100%, 820px);
+  margin: 0 auto 8px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: 0 -10px 28px var(--shadow);
+}
+.command-palette-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-raised);
+  color: var(--muted);
+  font-size: 10px;
+}
+.command-palette-header strong {
+  color: var(--text);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.command-palette-header span {
+  text-align: right;
+}
+.command-options {
+  max-height: min(38dvh, 340px);
+  padding: 4px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.command-palette-empty {
+  margin: 0;
+  padding: 16px 12px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.command-option {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  min-height: 50px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+.command-option[data-active='true'] {
+  background: color-mix(in srgb, var(--accent) 14%, var(--surface-raised));
+  box-shadow: inset 2px 0 var(--accent);
+}
+.command-option[data-unavailable='true'] {
+  color: var(--muted);
+}
+.command-option:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.command-option-head,
+.command-hint-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.command-option-head code,
+.command-hint-head code {
+  color: var(--text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  font-weight: 700;
+}
+.command-argument-hint {
+  color: var(--info);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+}
+.command-option-description {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.command-source,
+.command-badge {
+  flex: none;
+  padding: 2px 6px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  line-height: 1.35;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.command-source {
+  margin-left: auto;
+  background: var(--surface-raised);
+  color: var(--muted);
+}
+.command-source-prompt {
+  border-color: color-mix(in srgb, var(--info) 35%, var(--border));
+  color: var(--info);
+}
+.command-source-skill {
+  border-color: color-mix(in srgb, var(--rp-iris) 45%, var(--border));
+  color: color-mix(in srgb, var(--rp-iris) 70%, var(--text));
+}
+.command-badge-confirm {
+  border-color: color-mix(in srgb, var(--warning) 40%, var(--border));
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+.command-badge-unavailable {
+  background: var(--surface-raised);
+  color: var(--muted);
+}
+.command-detail {
+  margin: 0;
+  padding: 8px 12px;
+  border-top: 1px solid var(--border);
+  background: var(--surface-raised);
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.command-hint {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: min(100%, 820px);
+  margin: 0 auto 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.command-hint-warning {
+  border-color: color-mix(in srgb, var(--danger) 40%, var(--border));
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.command-error {
+  width: min(100%, 820px);
+  margin: 0 auto 8px;
+  color: var(--danger);
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
 .composer-wrap {
   flex: none;
   padding: 8px 10px max(8px, env(safe-area-inset-bottom));

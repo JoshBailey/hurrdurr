@@ -174,6 +174,14 @@ and deleting a legacy session that has no managed workspace.
     `HC_TERMINAL_ID`, which delivers it as a chat message instead of a slash command.
     The systemd service has no such identity; the adapter also strips `HC_TERMINAL_ID`
     and `HC_SCOPE` so a backend started inside a Herdr terminal behaves the same.
+- Commands: because `herdr-core send` pastes into Pi's interactive editor, any raw
+  leading `/` or `!`/`!!` would execute there. Hurrdurr therefore rejects
+  command-shaped text on the prompt route and exposes a structured command route.
+  The server catalog mirrors Pi 1.10's built-in menu policy, discovers conventional
+  user/project prompt templates and skills, rejects unknown/unavailable commands,
+  validates arguments, and requires `confirm: true` for context or resource-changing
+  commands. Interactive selectors, lifecycle, auth, trust, and share commands stay
+  terminal-only so the PWA cannot leave Pi blocked in a modal it cannot drive.
 - Stop: use `interrupt`; this aborts the turn without closing the terminal.
 - Approvals and pre-persistence fallback: read the visible terminal and send
   only allowlisted logical keys. Fallback keys are accepted for blocked dialogs

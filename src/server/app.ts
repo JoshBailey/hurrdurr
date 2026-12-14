@@ -22,6 +22,7 @@ import { ServiceError } from './errors';
 import { SessionFileWatcher } from './file-watcher';
 import { HerdrCommandError, HerdrClient } from './herdr';
 import { FILE_CONTENT_SECURITY_POLICY, LocalFileService } from './local-files';
+import { PiCommandCatalog } from './pi-commands';
 import { PiModelCatalog } from './pi-models';
 import { PiSessionStore } from './pi-sessions';
 import { PromptAttachmentStore } from './prompt-attachments';
@@ -55,6 +56,24 @@ const promptAttachmentSchema = z.object({
     .min(4)
     .max(MAX_ATTACHMENT_BASE64_LENGTH)
     .regex(BASE64_PATTERN, 'Attachment data must be valid base64.'),
+});
+const runCommandSchema = targetSchema.extend({
+  name: z
+    .string()
+    .trim()
+    .min(1)
+    .max(120)
+    .regex(/^[A-Za-z0-9][A-Za-z0-9:_-]*$/, 'Use a command name without the leading slash.'),
+  argument: z
+    .string()
+    .trim()
+    .max(2_000)
+    .refine(
+      (value) => !/[\u0000-\u001f\u007f]/.test(value),
+      'Command arguments cannot contain control characters.',
+    )
+    .default(''),
+  confirm: z.boolean().optional(),
 });
 const promptSchema = targetSchema
   .extend({
@@ -195,6 +214,7 @@ export async function buildApp(config: AppConfig, dependencies: AppDependencies 
     new SessionWorkspaceStore(config.stateDir),
     models,
     new PromptAttachmentStore(resolve(config.stateDir, 'attachments')),
+    new PiCommandCatalog(config.piAgentDir),
   );
   const files = new LocalFileService(config.fileRoots);
   const watcher = new SessionFileWatcher();
@@ -311,6 +331,11 @@ export async function buildApp(config: AppConfig, dependencies: AppDependencies 
     const { expectedPath } = expectedPathQuerySchema.parse(request.query);
     return service.liveDetail(paneId, expectedPath);
   });
+  app.get('/api/sessions/live/:paneId/commands', async (request) => {
+    const { paneId } = paneParamsSchema.parse(request.params);
+    const { expectedPath } = expectedPathQuerySchema.parse(request.query);
+    return { commands: await service.commands(paneId, expectedPath) };
+  });
   app.get('/api/sessions/history', async (request) => {
     const { path } = historyQuerySchema.parse(request.query);
     return service.historyDetail(path);
@@ -353,6 +378,21 @@ export async function buildApp(config: AppConfig, dependencies: AppDependencies 
       return { ok: true };
     },
   );
+  app.post('/api/sessions/live/:paneId/command', async (request) => {
+    const { paneId } = paneParamsSchema.parse(request.params);
+    const { name, argument, confirm, expectedPath } = runCommandSchema.parse(request.body);
+    const { delivery } = await service.runCommand(
+      paneId,
+      { name, argument, confirm },
+      expectedPath,
+    );
+    if (delivery) {
+      void delivery.catch((error: unknown) => {
+        app.log.warn({ err: error, paneId, command: name }, 'Pi command delivery failed');
+      });
+    }
+    return { ok: true };
+  });
   app.post('/api/sessions/live/:paneId/name', async (request) => {
     const { paneId } = paneParamsSchema.parse(request.params);
     const { name, expectedPath } = renameSchema.parse(request.body);

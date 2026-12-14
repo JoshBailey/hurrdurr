@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { MAX_ATTACHMENT_BYTES } from '../shared/attachments';
+import type { SessionCommandInfo } from '../shared/types';
 import { PromptComposer } from './PromptComposer';
 
 function props(onSubmit = vi.fn().mockResolvedValue(true)) {
@@ -48,6 +49,178 @@ describe('PromptComposer controls', () => {
     rerender(<PromptComposer {...viewProps} draft={'Several\nlines\nof\ncontent'} />);
 
     expect(textarea.style.height).toBe('240px');
+  });
+});
+
+const commands: SessionCommandInfo[] = [
+  {
+    name: 'name',
+    description: 'Set the session display name',
+    argumentHint: '<name>',
+    source: 'builtin',
+    policy: 'run',
+  },
+  {
+    name: 'model',
+    description: 'Select a model by its exact provider/id',
+    argumentHint: '<provider/model>',
+    source: 'builtin',
+    policy: 'run',
+  },
+  {
+    name: 'thinking',
+    description: 'Set the reasoning effort level',
+    argumentHint: '<level>',
+    source: 'builtin',
+    policy: 'run',
+  },
+  {
+    name: 'compact',
+    description: 'Compact the session context into a summary',
+    argumentHint: '[instructions]',
+    source: 'builtin',
+    policy: 'confirm',
+    confirmation: 'Pi replaces the active model context with a summary.',
+  },
+  {
+    name: 'quit',
+    description: 'Quit Pi',
+    source: 'builtin',
+    policy: 'unavailable',
+    reason: 'Use End Session in Hurrdurr so the pane is closed cleanly.',
+  },
+  {
+    name: 'review',
+    description: 'Review staged changes',
+    argumentHint: '[focus]',
+    source: 'prompt',
+    policy: 'run',
+  },
+];
+
+describe('PromptComposer commands', () => {
+  it('opens a slash palette with descriptions, hints, and source badges', () => {
+    render(<PromptComposer {...props()} commands={commands} draft="/" />);
+
+    expect(screen.getByRole('listbox', { name: 'Pi commands' })).toBeTruthy();
+    expect(screen.getByText('/model')).toBeTruthy();
+    expect(screen.getByText('<provider/model>')).toBeTruthy();
+    expect(screen.getByText('Select a model by its exact provider/id')).toBeTruthy();
+    expect(screen.getByText('Template')).toBeTruthy();
+    expect(screen.getByText('Confirm')).toBeTruthy();
+    expect(screen.getByText('Terminal only')).toBeTruthy();
+  });
+
+  it('filters as the query grows and completes the active command with Enter', () => {
+    const onDraftChange = vi.fn();
+    const { rerender } = render(
+      <PromptComposer {...props()} commands={commands} draft="/mo" onDraftChange={onDraftChange} />,
+    );
+
+    expect(screen.getByRole('option', { name: /\/model/ })).toBeTruthy();
+    expect(screen.queryByRole('option', { name: /\/name/ })).toBeNull();
+
+    rerender(
+      <PromptComposer {...props()} commands={commands} draft="/" onDraftChange={onDraftChange} />,
+    );
+    const textarea = screen.getByRole('textbox', { name: 'Message Pi' });
+    fireEvent.keyDown(textarea, { key: 'ArrowDown' });
+    fireEvent.keyDown(textarea, { key: 'Enter' });
+
+    expect(onDraftChange).toHaveBeenLastCalledWith('/model ');
+  });
+
+  it('explains why a terminal-only command cannot run from the palette', () => {
+    const onDraftChange = vi.fn();
+    render(
+      <PromptComposer {...props()} commands={commands} draft="/q" onDraftChange={onDraftChange} />,
+    );
+
+    const option = screen.getByRole('option', { name: /\/quit/ });
+    fireEvent.click(option);
+
+    expect(screen.getByRole('alert').textContent).toContain('Use End Session in Hurrdurr');
+    expect(onDraftChange).not.toHaveBeenCalled();
+  });
+
+  it('routes a typed command through onRunCommand instead of a plain prompt', async () => {
+    const onDraftChange = vi.fn();
+    const onSubmit = vi.fn().mockResolvedValue(true);
+    const onRunCommand = vi.fn().mockResolvedValue(true);
+    render(
+      <PromptComposer
+        {...props(onSubmit)}
+        commands={commands}
+        draft="/thinking high"
+        onDraftChange={onDraftChange}
+        onRunCommand={onRunCommand}
+      />,
+    );
+
+    fireEvent.keyDown(screen.getByRole('textbox', { name: 'Message Pi' }), { key: 'Enter' });
+
+    await waitFor(() =>
+      expect(onRunCommand).toHaveBeenCalledWith(
+        expect.objectContaining({ name: 'thinking' }),
+        'high',
+      ),
+    );
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(onDraftChange).toHaveBeenLastCalledWith('');
+  });
+
+  it('keeps the draft when a command requires confirmation', async () => {
+    const onDraftChange = vi.fn();
+    const onRunCommand = vi.fn().mockResolvedValue(false);
+    render(
+      <PromptComposer
+        {...props()}
+        commands={commands}
+        draft="/compact focus"
+        onDraftChange={onDraftChange}
+        onRunCommand={onRunCommand}
+      />,
+    );
+
+    fireEvent.keyDown(screen.getByRole('textbox', { name: 'Message Pi' }), { key: 'Enter' });
+
+    await waitFor(() =>
+      expect(onRunCommand).toHaveBeenCalledWith(
+        expect.objectContaining({ name: 'compact', policy: 'confirm' }),
+        'focus',
+      ),
+    );
+    expect(onDraftChange).not.toHaveBeenCalledWith('');
+  });
+
+  it('blocks unknown, unavailable, and shell commands with a clear error', async () => {
+    const onRunCommand = vi.fn().mockResolvedValue(true);
+    const { rerender } = render(
+      <PromptComposer
+        {...props()}
+        commands={commands}
+        draft="/mystery now"
+        onRunCommand={onRunCommand}
+      />,
+    );
+    const textarea = screen.getByRole('textbox', { name: 'Message Pi' });
+    fireEvent.keyDown(textarea, { key: 'Enter' });
+    expect(screen.getByRole('alert').textContent).toContain('not available in Hurrdurr');
+
+    rerender(
+      <PromptComposer {...props()} commands={commands} draft="/quit" onRunCommand={onRunCommand} />,
+    );
+    fireEvent.keyDown(screen.getByRole('textbox', { name: 'Message Pi' }), { key: 'Enter' });
+    expect(screen.getByRole('alert').textContent).toContain('Use End Session in Hurrdurr');
+
+    rerender(
+      <PromptComposer {...props()} commands={commands} draft="!ls" onRunCommand={onRunCommand} />,
+    );
+    fireEvent.keyDown(screen.getByRole('textbox', { name: 'Message Pi' }), { key: 'Enter' });
+    expect(screen.getByRole('alert').textContent).toContain(
+      "Shell commands (! and !!) are only available in Pi's terminal",
+    );
+    expect(onRunCommand).not.toHaveBeenCalled();
   });
 });
 

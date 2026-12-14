@@ -180,6 +180,32 @@ export interface ModelInfo {
   id: string;
 }
 
+export type SessionCommandSource = 'builtin' | 'prompt' | 'skill';
+export type SessionCommandPolicy = 'run' | 'confirm' | 'unavailable';
+
+/**
+ * One Pi slash command as the PWA can safely offer it. The server owns both the
+ * discovery catalog and the policy: unavailable commands are shown for orientation but
+ * are never sent into Pi's terminal editor from the PWA.
+ */
+export interface SessionCommandInfo {
+  name: string;
+  description: string;
+  argumentHint?: string;
+  source: SessionCommandSource;
+  policy: SessionCommandPolicy;
+  /** Why an unavailable command cannot run here, or what confirming a command does. */
+  reason?: string;
+  confirmation?: string;
+}
+
+/** A structured command request; raw command-shaped prompt text is rejected. */
+export interface RunSessionCommandInput {
+  name: string;
+  argument?: string;
+  confirm?: boolean;
+}
+
 export interface ResumeSessionInput {
   path: string;
 }

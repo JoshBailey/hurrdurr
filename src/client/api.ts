@@ -5,7 +5,9 @@ import type {
   ModelInfo,
   MutationResult,
   PromptAttachment,
+  RunSessionCommandInput,
   ServerEvent,
+  SessionCommandInfo,
   SessionDetail,
   SessionDiff,
   SessionSummary,
@@ -195,6 +197,18 @@ export const api = {
       request<BootstrapData>('/api/bootstrap', { signal: read }),
     ),
   models: () => request<{ models: ModelInfo[] }>('/api/models'),
+  commands: (session: SessionSummary) => {
+    if (!session.paneId) throw new ApiError('Live session has no pane ID.', 'invalid_session', 400);
+    const query = session.path ? `?expectedPath=${encodeURIComponent(session.path)}` : '';
+    return request<{ commands: SessionCommandInfo[] }>(
+      `/api/sessions/live/${encodeURIComponent(session.paneId)}/commands${query}`,
+    );
+  },
+  runCommand: (session: SessionSummary, input: RunSessionCommandInput) =>
+    request<MutationResult>(
+      `/api/sessions/live/${encodeURIComponent(session.paneId ?? '')}/command`,
+      post({ ...input, expectedPath: session.path }),
+    ),
   liveDetail: (session: SessionSummary, signal?: AbortSignal) => {
     if (!session.paneId) throw new ApiError('Live session has no pane ID.', 'invalid_session', 400);
     const paneId = session.paneId;

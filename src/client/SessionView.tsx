@@ -6,6 +6,7 @@ import type {
   ModelInfo,
   ProjectInfo,
   PromptAttachment,
+  SessionCommandInfo,
   SessionDetail,
   SessionSummary,
 } from '../shared/types';
@@ -204,6 +205,11 @@ export function SessionView({
   const [showRenameDialog, setShowRenameDialog] = useState(false);
   const [showModelDialog, setShowModelDialog] = useState(false);
   const [modelOptions, setModelOptions] = useState<ModelInfo[]>([]);
+  const [commands, setCommands] = useState<SessionCommandInfo[]>([]);
+  const [pendingCommand, setPendingCommand] = useState<{
+    command: SessionCommandInfo;
+    argument: string;
+  }>();
   const [view, setView] = useState<'transcript' | 'changes'>('transcript');
   const [showScrollToLatest, setShowScrollToLatest] = useState(false);
   const [showScrollToPreviousInput, setShowScrollToPreviousInput] = useState(false);
@@ -253,6 +259,27 @@ export function SessionView({
     }
     setShowScrollToPreviousInput(previousUserMessage(element) !== undefined);
   }, [detail, showSideBySide, view]);
+
+  useEffect(() => {
+    if (!isLive) {
+      setCommands([]);
+      return;
+    }
+    let cancelled = false;
+    void api
+      .commands(summary)
+      .then((result) => {
+        if (!cancelled) setCommands(result.commands);
+      })
+      // Command discovery only drives the palette; unknown commands still stay local and
+      // are rejected before any text reaches Pi.
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+    // The session summary object is replaced by background refreshes; only identity or
+    // working directory changes should refetch the resource catalog.
+  }, [isLive, summary.id, summary.paneId, summary.path, summary.cwd]);
 
   useEffect(() => {
     if (!showModelDialog) return;
@@ -313,6 +340,35 @@ export function SessionView({
   const send = async (text: string, attachments: PromptAttachment[]): Promise<boolean> => {
     if ((!text && attachments.length === 0) || !canPrompt || actionBusy) return false;
     return run(() => api.prompt(summary, text, attachments));
+  };
+  const refreshCommands = () => {
+    if (!isLive) return;
+    void api
+      .commands(summary)
+      .then((result) => setCommands(result.commands))
+      .catch(() => undefined);
+  };
+  const runCommand = async (command: SessionCommandInfo, argument: string): Promise<boolean> => {
+    if (!canPrompt || actionBusy) return false;
+    if (command.policy === 'confirm') {
+      setPendingCommand({ command, argument });
+      return false;
+    }
+    const ran = await run(() => api.runCommand(summary, { name: command.name, argument }));
+    if (ran && command.name === 'reload') refreshCommands();
+    return ran;
+  };
+  const confirmCommand = async () => {
+    if (!pendingCommand) return;
+    const { command, argument } = pendingCommand;
+    const ran = await run(() =>
+      api.runCommand(summary, { name: command.name, argument, confirm: true }),
+    );
+    if (ran) {
+      setPendingCommand(undefined);
+      updatePrompt('');
+      if (command.name === 'reload') refreshCommands();
+    }
   };
   const close = async () => {
     const closed = await run(() => api.close(summary), false);
@@ -503,8 +559,10 @@ export function SessionView({
               draft={prompt}
               canPrompt={canPrompt}
               busy={actionBusy}
+              commands={commands}
               onDraftChange={updatePrompt}
               onSubmit={send}
+              onRunCommand={runCommand}
               onStop={() => run(() => api.stop(summary))}
             />
           )}
@@ -546,6 +604,17 @@ export function SessionView({
           busy={actionBusy}
           onCancel={() => setShowCloseDialog(false)}
           onConfirm={() => void close()}
+        />
+      )}
+      {pendingCommand && (
+        <ConfirmDialog
+          title={`Run /${pendingCommand.command.name}?`}
+          description={pendingCommand.command.confirmation ?? pendingCommand.command.description}
+          confirmLabel={`Run /${pendingCommand.command.name}`}
+          busyConfirmLabel="Running…"
+          busy={actionBusy}
+          onCancel={() => setPendingCommand(undefined)}
+          onConfirm={() => void confirmCommand()}
         />
       )}
     </main>

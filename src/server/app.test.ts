@@ -127,6 +127,120 @@ describe('API integration with isolated Herdr Core', () => {
     expect(working.json().error.code).toBe('agent_not_idle');
   });
 
+  it('exposes the Pi command catalog and blocks command-shaped prompts', async () => {
+    await mkdir(join(root, 'prompts'), { recursive: true });
+    await writeFile(
+      join(root, 'prompts', 'review.md'),
+      ['---', 'description: Review a change', 'argument-hint: "[focus]"', '---', 'Review it.'].join(
+        '\n',
+      ),
+    );
+    const argvLog = join(root, 'command-guard-argv.jsonl');
+    process.env.FAKE_HERDR_ARGV_LOG = argvLog;
+
+    const catalog = await app.inject({
+      method: 'GET',
+      url: `/api/sessions/live/w1%3Ap1/commands?expectedPath=${encodeURIComponent(sessionPath)}`,
+    });
+    expect(catalog.statusCode).toBe(200);
+    expect(
+      catalog.json().commands.find((command: { name: string }) => command.name === 'review'),
+    ).toMatchObject({
+      source: 'prompt',
+      policy: 'run',
+      description: 'Review a change',
+      argumentHint: '[focus]',
+    });
+    expect(
+      catalog.json().commands.find((command: { name: string }) => command.name === 'quit'),
+    ).toMatchObject({ policy: 'unavailable' });
+
+    for (const [text, code] of [
+      ['/name hijacked', 'command_requires_command_route'],
+      ['!touch should-not-run', 'shell_command_not_allowed'],
+    ] as const) {
+      const rejected = await app.inject({
+        method: 'POST',
+        url: '/api/sessions/live/w1%3Ap1/prompt',
+        payload: { text, expectedPath: sessionPath },
+      });
+      expect(rejected.statusCode).toBe(400);
+      expect(rejected.json().error.code).toBe(code);
+    }
+    const invoked = (await readFile(argvLog, 'utf8'))
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line) as string[])
+      .filter((args) => args[0] === 'send');
+    expect(invoked).toEqual([]);
+  });
+
+  it('runs structured commands with confirmation and policy gates', async () => {
+    await mkdir(join(root, 'prompts'), { recursive: true });
+    await writeFile(join(root, 'prompts', 'review.md'), 'Review this change.\n');
+    const argvLog = join(root, 'command-argv.jsonl');
+    process.env.FAKE_HERDR_ARGV_LOG = argvLog;
+
+    const unconfirmed = await app.inject({
+      method: 'POST',
+      url: '/api/sessions/live/w1%3Ap1/command',
+      payload: { name: 'compact', argument: 'keep decisions', expectedPath: sessionPath },
+    });
+    expect(unconfirmed.statusCode).toBe(400);
+    expect(unconfirmed.json().error.code).toBe('confirmation_required');
+
+    const confirmed = await app.inject({
+      method: 'POST',
+      url: '/api/sessions/live/w1%3Ap1/command',
+      payload: {
+        name: 'compact',
+        argument: 'keep decisions',
+        confirm: true,
+        expectedPath: sessionPath,
+      },
+    });
+    expect(confirmed.statusCode).toBe(200);
+
+    const unavailable = await app.inject({
+      method: 'POST',
+      url: '/api/sessions/live/w1%3Ap1/command',
+      payload: { name: 'quit', expectedPath: sessionPath },
+    });
+    expect(unavailable.statusCode).toBe(400);
+    expect(unavailable.json().error.code).toBe('command_unavailable');
+
+    const unknown = await app.inject({
+      method: 'POST',
+      url: '/api/sessions/live/w1%3Ap1/command',
+      payload: { name: 'mystery', expectedPath: sessionPath },
+    });
+    expect(unknown.statusCode).toBe(400);
+    expect(unknown.json().error.code).toBe('unknown_command');
+
+    const template = await app.inject({
+      method: 'POST',
+      url: '/api/sessions/live/w1%3Ap1/command',
+      payload: { name: 'review', argument: 'the diff', expectedPath: sessionPath },
+    });
+    expect(template.statusCode).toBe(200);
+
+    let sent: string[] = [];
+    await expect
+      .poll(
+        async () => {
+          sent = (await readFile(argvLog, 'utf8'))
+            .trim()
+            .split('\n')
+            .map((line) => JSON.parse(line) as string[])
+            .filter((args) => args[0] === 'send')
+            .flatMap((args) => (args[2] ? [args[2]] : []));
+          return sent;
+        },
+        { timeout: 5_000 },
+      )
+      .toEqual(expect.arrayContaining(['/compact keep decisions', '/review the diff']));
+  });
+
   it('renames a live session through Pi and Core labels', async () => {
     const argvLog = join(root, 'herdr-argv.jsonl');
     process.env.FAKE_HERDR_ARGV_LOG = argvLog;

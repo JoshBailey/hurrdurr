@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { MessageItem, SessionDetail, SessionSummary, ToolItem } from '../shared/types';
 import { ApiError } from './api';
@@ -9,6 +9,8 @@ import { SessionView } from './SessionView';
 
 const mocks = vi.hoisted(() => ({
   prompt: vi.fn(),
+  commands: vi.fn(),
+  runCommand: vi.fn(),
   stop: vi.fn(),
   close: vi.fn(),
   rename: vi.fn(),
@@ -24,6 +26,8 @@ vi.mock('./api', async (importOriginal) => {
     ApiError: actual.ApiError,
     api: {
       prompt: mocks.prompt,
+      commands: mocks.commands,
+      runCommand: mocks.runCommand,
       sessionDiff: mocks.workingTreeDiff,
       archiveWorkspace: mocks.archiveWorkspace,
       deleteSession: mocks.deleteSession,
@@ -35,6 +39,11 @@ vi.mock('./api', async (importOriginal) => {
       keys: vi.fn(),
     },
   };
+});
+
+beforeEach(() => {
+  mocks.commands.mockReset().mockResolvedValue({ commands: [] });
+  mocks.runCommand.mockReset().mockResolvedValue({ ok: true });
 });
 
 afterEach(() => cleanup());
@@ -1154,6 +1163,80 @@ describe('SessionView composer', () => {
     fireEvent.click(send);
 
     await waitFor(() => expect(mocks.prompt).toHaveBeenCalledWith(doneSummary, 'Next task', []));
+  });
+});
+
+describe('SessionView commands', () => {
+  const commandList = [
+    {
+      name: 'thinking',
+      description: 'Set the reasoning effort level',
+      argumentHint: '<level>',
+      source: 'builtin' as const,
+      policy: 'run' as const,
+    },
+    {
+      name: 'compact',
+      description: 'Compact the session context into a summary',
+      argumentHint: '[instructions]',
+      source: 'builtin' as const,
+      policy: 'confirm' as const,
+      confirmation: 'Pi replaces the active model context with a summary.',
+    },
+  ];
+
+  it('runs a safe typed command without sending it as a plain prompt', async () => {
+    mocks.prompt.mockClear();
+    mocks.runCommand.mockClear().mockResolvedValue({ ok: true });
+    mocks.commands.mockResolvedValue({ commands: commandList });
+    const summary = liveSession('idle');
+    const onChanged = vi.fn().mockResolvedValue(undefined);
+    render(<SessionView summary={summary} detail={undefined} {...props()} onChanged={onChanged} />);
+
+    const input = screen.getByRole('textbox', { name: 'Message Pi' });
+    fireEvent.change(input, { target: { value: '/thinking high' } });
+    await screen.findByText('/thinking');
+    fireEvent.keyDown(input, { key: 'Enter' });
+
+    await waitFor(() =>
+      expect(mocks.runCommand).toHaveBeenCalledWith(summary, {
+        name: 'thinking',
+        argument: 'high',
+      }),
+    );
+    expect(mocks.prompt).not.toHaveBeenCalled();
+    await waitFor(() => expect((input as HTMLTextAreaElement).value).toBe(''));
+  });
+
+  it('confirms a risky command before sending it', async () => {
+    mocks.runCommand.mockClear().mockResolvedValue({ ok: true });
+    mocks.commands.mockResolvedValue({ commands: commandList });
+    const summary = liveSession('idle');
+    const onChanged = vi.fn().mockResolvedValue(undefined);
+    render(<SessionView summary={summary} detail={undefined} {...props()} onChanged={onChanged} />);
+
+    const input = screen.getByRole('textbox', { name: 'Message Pi' });
+    fireEvent.change(input, { target: { value: '/compact focus' } });
+    await screen.findByText('/compact');
+    fireEvent.keyDown(input, { key: 'Enter' });
+
+    const dialog = await screen.findByRole('dialog', { name: 'Run /compact?' });
+    expect(
+      within(dialog).getByText('Pi replaces the active model context with a summary.'),
+    ).toBeTruthy();
+    expect(mocks.runCommand).not.toHaveBeenCalled();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Run /compact' }));
+
+    await waitFor(() =>
+      expect(mocks.runCommand).toHaveBeenCalledWith(summary, {
+        name: 'compact',
+        argument: 'focus',
+        confirm: true,
+      }),
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Run /compact?' })).toBeNull());
+    expect(onChanged).toHaveBeenCalled();
   });
 });
 

@@ -1,20 +1,25 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { readdir, realpath, stat } from 'node:fs/promises';
-import { basename, dirname, resolve } from 'node:path';
+import { homedir } from 'node:os';
+import { basename, dirname, join, resolve } from 'node:path';
 
-import type {
-  BootstrapData,
-  ChangeSessionModelInput,
-  CreateSessionInput,
-  ModelInfo,
-  ProjectInfo,
-  PromptAttachment,
-  SessionDetail,
-  SessionSummary,
+import {
+  THINKING_LEVELS,
+  type BootstrapData,
+  type ChangeSessionModelInput,
+  type CreateSessionInput,
+  type ModelInfo,
+  type ProjectInfo,
+  type PromptAttachment,
+  type RunSessionCommandInput,
+  type SessionCommandInfo,
+  type SessionDetail,
+  type SessionSummary,
 } from '../shared/types';
 import { assertCondition, ServiceError } from './errors';
 import { readSessionDiff } from './git-diff';
 import { HerdrClient, type HerdrAgent, isPiAgent, piSessionId, piSessionPath } from './herdr';
+import { PiCommandCatalog } from './pi-commands';
 import { PiSessionStore } from './pi-sessions';
 import { formatPromptWithAttachments, PromptAttachmentStore } from './prompt-attachments';
 import { SessionWorkspaceStore, workspaceInfo } from './session-workspaces';
@@ -50,6 +55,7 @@ export class SessionService {
     private readonly workspaces: SessionWorkspaceStore,
     private readonly models: ModelCatalog,
     private readonly attachments = new PromptAttachmentStore(),
+    private readonly commandCatalog = new PiCommandCatalog(join(homedir(), '.pi', 'agent')),
   ) {}
 
   async projects(): Promise<ProjectInfo[]> {
@@ -541,12 +547,152 @@ export class SessionService {
     return { delivery };
   }
 
+  /**
+   * Discover the slash commands advertised for a live session's working directory.
+   * Discovery only drives the UI palette; execution re-checks the catalog and policy.
+   */
+  async commands(paneId: string, expectedPath?: string): Promise<SessionCommandInfo[]> {
+    const agent = await this.resolveTarget(paneId, expectedPath);
+    return this.commandCatalog.list(agent.foreground_cwd || agent.cwd || '');
+  }
+
+  /**
+   * Run one structured slash command. Raw command-shaped prompt text never reaches Pi
+   * through `prompt()`; every command is classified here, validated, and only then typed
+   * into Pi's interactive editor through a serialized per-pane chain.
+   */
+  async runCommand(
+    paneId: string,
+    input: RunSessionCommandInput,
+    expectedPath?: string,
+  ): Promise<{ delivery?: Promise<void> }> {
+    const name = input.name.trim();
+    const argument = (input.argument ?? '').trim();
+    assertCondition(
+      /^[A-Za-z0-9][A-Za-z0-9:_-]{0,119}$/.test(name),
+      400,
+      'invalid_command',
+      'Invalid Pi command name.',
+    );
+    assertCondition(
+      !/[\u0000-\u001f\u007f]/.test(argument),
+      400,
+      'invalid_command_argument',
+      'Command arguments cannot contain control characters.',
+    );
+    const agent = await this.resolveTarget(paneId, expectedPath);
+    this.assertCanPrompt(agent);
+    const command = await this.commandCatalog.find(agent.foreground_cwd || agent.cwd || '', name);
+    assertCondition(
+      command,
+      400,
+      'unknown_command',
+      `Unknown Pi command /${name}. Choose a command from the palette or use Pi's terminal.`,
+    );
+    assertCondition(
+      command.policy !== 'unavailable',
+      400,
+      'command_unavailable',
+      command.reason ?? `/${name} cannot run from Hurrdurr. Use Pi's terminal instead.`,
+    );
+    const requireConfirmation = () => {
+      if (command.policy !== 'confirm') return;
+      assertCondition(
+        input.confirm === true,
+        400,
+        'confirmation_required',
+        `Confirm /${name} before running it.`,
+      );
+    };
+    const requireArgument = () => {
+      assertCondition(
+        argument.length > 0,
+        400,
+        'argument_required',
+        `/${name} requires ${command.argumentHint ?? 'an argument'}.`,
+      );
+    };
+
+    if (command.source !== 'builtin') {
+      requireConfirmation();
+      // Prompt templates and skills expand into a normal visible turn, so they use the
+      // regular prompt send path and the Stop button remains available.
+      const line = `/${name}${argument ? ` ${argument}` : ''}`;
+      await this.herdr.prompt(agent.pane_id, line);
+      return {};
+    }
+
+    if (name === 'name') {
+      requireArgument();
+      await this.rename(agent.pane_id, argument, expectedPath);
+      return {};
+    }
+    if (name === 'model') {
+      requireArgument();
+      return this.changeModel(agent.pane_id, { model: argument }, expectedPath);
+    }
+    if (name === 'thinking') {
+      requireArgument();
+      assertCondition(
+        (THINKING_LEVELS as readonly string[]).includes(argument),
+        400,
+        'invalid_thinking_level',
+        `Thinking level must be one of: ${THINKING_LEVELS.join(', ')}.`,
+      );
+      return this.changeModel(
+        agent.pane_id,
+        { thinkingLevel: argument as (typeof THINKING_LEVELS)[number] },
+        expectedPath,
+      );
+    }
+
+    let line: string;
+    if (name === 'compact') {
+      line = `/compact${argument ? ` ${argument}` : ''}`;
+    } else if (name === 'reload') {
+      assertCondition(
+        argument.length === 0,
+        400,
+        'argument_not_supported',
+        '/reload does not take an argument.',
+      );
+      line = '/reload';
+    } else {
+      throw new ServiceError(
+        400,
+        'command_unavailable',
+        `/${name} cannot run from Hurrdurr. Use Pi's terminal instead.`,
+      );
+    }
+    requireConfirmation();
+    const delivery = this.serializeSessionMutation(agent.pane_id, async () => {
+      await this.herdr.fire(agent.pane_id, line);
+    });
+    return { delivery };
+  }
+
   async prompt(
     paneId: string,
     text: string,
     attachments: PromptAttachment[] = [],
     expectedPath?: string,
   ): Promise<void> {
+    const leading = text.trimStart();
+    // A slash or bang typed into the regular prompt box would be interpreted by Pi's
+    // interactive editor as a command or shell execution. Commands must use the
+    // structured endpoint above so policy, arguments, and confirmation are enforced.
+    assertCondition(
+      !leading.startsWith('/'),
+      400,
+      'command_requires_command_route',
+      'Choose a command from the palette to run Pi slash commands.',
+    );
+    assertCondition(
+      !leading.startsWith('!'),
+      400,
+      'shell_command_not_allowed',
+      'Shell commands cannot be sent from Hurrdurr. Run them in the Pi terminal instead.',
+    );
     let agent = await this.resolveTarget(paneId, expectedPath);
     this.assertCanPrompt(agent);
     if (attachments.length === 0) {

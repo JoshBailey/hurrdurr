@@ -27,6 +27,7 @@ vi.mock('./api', async (importOriginal) => {
     api: {
       bootstrap: mocks.bootstrap,
       models: mocks.models,
+      commands: vi.fn().mockResolvedValue({ commands: [] }),
       liveDetail: mocks.liveDetail,
       historyDetail: mocks.historyDetail,
       sessionDiff: mocks.workingTreeDiff,
