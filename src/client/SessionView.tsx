@@ -254,10 +254,11 @@ export function SessionView({
     if (stickToBottom.current) {
       element.scrollTop = element.scrollHeight;
       setShowScrollToLatest(false);
+      setShowScrollToPreviousInput(false);
     } else {
       setShowScrollToLatest(element.scrollHeight - element.scrollTop - element.clientHeight >= 100);
+      setShowScrollToPreviousInput(previousUserMessage(element) !== undefined);
     }
-    setShowScrollToPreviousInput(previousUserMessage(element) !== undefined);
   }, [detail, showSideBySide, view]);
 
   useEffect(() => {
@@ -499,7 +500,12 @@ export function SessionView({
                         element.scrollHeight - element.scrollTop - element.clientHeight < 100;
                       stickToBottom.current = isAtBottom;
                       setShowScrollToLatest(!isAtBottom);
-                      setShowScrollToPreviousInput(previousUserMessage(element) !== undefined);
+                      // A long answer can push the prompt that caused it off the top while the
+                      // reader is still following the bottom. Jumping back is a response to
+                      // scrolling up, so it stays hidden until they actually leave the bottom.
+                      setShowScrollToPreviousInput(
+                        !isAtBottom && previousUserMessage(element) !== undefined,
+                      );
                     }}
                   >
                     {!detail ? (

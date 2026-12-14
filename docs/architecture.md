@@ -392,9 +392,11 @@ Error envelope is always `{error:{code,message}}`. Every mutating live request c
 - `MessageCard` marks each article with `data-role`, which is how `SessionView` finds user
   prompts for the floating `.scroll-jump-bar` pills ("↑ Previous input", "↓ Latest").
   "Latest" appears past 100px from the bottom and resumes bottom-following; "Previous
-  input" appears while a prompt sits above the scrolled viewport and targets the closest
-  one, re-measured after each jump so repeated presses step backwards through the
-  conversation. Neither measure is cached by index, so live appends and refreshes cannot
+  input" needs the reader to have left that bottom tolerance first, then appears while a
+  prompt sits above the scrolled viewport and targets the closest one, re-measured after
+  each jump so repeated presses step backwards through the conversation. A long answer can
+  push its prompt off the top while the reader is still at the bottom, which is why the
+  jump is gated on having scrolled up. Neither measure is cached by index, so live appends and refreshes cannot
   desynchronise them, and jumping backwards never resumes bottom-following. The pills are
   solid, hue-keyed action buttons rather than translucent chrome: pine (`--accent`, like the
   send and End Session buttons) for "Latest" and iris for "Previous input", each with ink

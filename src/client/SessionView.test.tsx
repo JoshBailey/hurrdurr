@@ -419,7 +419,9 @@ describe('SessionView transcript scrolling', () => {
     setScrollMetrics(scroller, () => scrollHeight);
     setLayout(scroller, promptTops(scroller));
 
-    scroller.scrollTop = 2000;
+    // Scrolled up far enough to have left the bottom while the newest prompt sits above
+    // the top edge.
+    scroller.scrollTop = 1800;
     fireEvent.scroll(scroller);
 
     // Each press parks the next prompt above the top at the 8px tolerance.
@@ -450,12 +452,40 @@ describe('SessionView transcript scrolling', () => {
     setLayout(scroller, promptTops(scroller));
 
     // The first prompt is below the top edge, so nothing earlier is off screen above it.
+    // (Not at the bottom either, so the hidden state is not the bottom guard.)
     scroller.scrollTop = 0;
     fireEvent.scroll(scroller);
     expect(screen.queryByRole('button', { name: 'Scroll to previous user message' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Scroll to latest messages' })).toBeTruthy();
 
     scroller.scrollTop = 400;
+    fireEvent.scroll(scroller);
+    expect(screen.getByRole('button', { name: 'Scroll to previous user message' })).toBeTruthy();
+  });
+
+  it('hides the previous-prompt jump until the reader scrolls up from the bottom', () => {
+    const summary = liveSession('working');
+    render(<SessionView summary={summary} detail={conversationDetail(summary)} {...props()} />);
+    const scroller = screen.getByRole('region', {
+      name: 'Session transcript',
+    }) as HTMLDivElement;
+    setScrollMetrics(scroller, () => 2400);
+    setLayout(scroller, promptTops(scroller));
+
+    // At the bottom the newest prompt is already far above the top edge (a long answer
+    // does that every turn), but the reader has not asked to look back yet.
+    scroller.scrollTop = 2000;
+    fireEvent.scroll(scroller);
+    expect(screen.queryByRole('button', { name: 'Scroll to previous user message' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Scroll to latest messages' })).toBeNull();
+
+    // A nudge inside the 100px bottom tolerance still counts as following the bottom.
+    scroller.scrollTop = 1950;
+    fireEvent.scroll(scroller);
+    expect(screen.queryByRole('button', { name: 'Scroll to previous user message' })).toBeNull();
+
+    // Once the reader is clearly scrolled up, the jump appears.
+    scroller.scrollTop = 1900;
     fireEvent.scroll(scroller);
     expect(screen.getByRole('button', { name: 'Scroll to previous user message' })).toBeTruthy();
   });
