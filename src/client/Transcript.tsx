@@ -97,7 +97,7 @@ const MessageCard = memo(function MessageCard({ item, cwd }: { item: MessageItem
             ? 'Branch summary'
             : (item.customType ?? 'Extension');
   return (
-    <article className={`message ${item.role}`}>
+    <article className={`message ${item.role}`} data-role={item.role}>
       <div className="message-label">{label}</div>
       {item.role === 'user' ? (
         <UserContent content={item.content} cwd={cwd} />

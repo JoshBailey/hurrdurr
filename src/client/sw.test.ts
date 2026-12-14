@@ -12,6 +12,8 @@ import { describe, expect, it, vi } from 'vitest';
 const ORIGIN = 'http://localhost:8787';
 
 interface ServiceWorkerHarness {
+  /** The cache name the shipped worker uses, read from `public/sw.js` so a bump needs no test edit. */
+  cacheName: string;
   listeners: Record<string, (event: unknown) => void>;
   cache: {
     addAll: ReturnType<typeof vi.fn>;
@@ -37,6 +39,7 @@ async function loadServiceWorker(
   options: { cached?: Response; network?: Response | (() => Promise<Response>) } = {},
 ): Promise<ServiceWorkerHarness> {
   const source = await readFile(new URL('../../public/sw.js', import.meta.url), 'utf8');
+  const cacheName = /const CACHE = '(?<name>[^']+)';/.exec(source)?.groups?.name ?? '';
   const listeners: Record<string, (event: unknown) => void> = {};
   const cache = {
     addAll: vi.fn().mockResolvedValue(undefined),
@@ -46,7 +49,7 @@ async function loadServiceWorker(
   const caches = {
     open: vi.fn().mockResolvedValue(cache),
     match: vi.fn().mockResolvedValue(options.cached),
-    keys: vi.fn().mockResolvedValue(['hurrdurr-shell-v13', 'hurrdurr-shell-v12']),
+    keys: vi.fn().mockResolvedValue([cacheName, 'hurrdurr-shell-v12']),
     delete: vi.fn().mockResolvedValue(true),
   };
   const fetch = vi.fn(async () => {
@@ -83,6 +86,7 @@ async function loadServiceWorker(
     clearTimeout,
   });
   return {
+    cacheName,
     listeners,
     cache,
     caches,
@@ -266,7 +270,7 @@ describe('service worker cache rules', () => {
 
     expect(worker.claim).toHaveBeenCalled();
     expect(worker.caches.delete).toHaveBeenCalledWith('hurrdurr-shell-v12');
-    expect(worker.caches.delete).not.toHaveBeenCalledWith('hurrdurr-shell-v13');
+    expect(worker.caches.delete).not.toHaveBeenCalledWith(worker.cacheName);
   });
 });
 

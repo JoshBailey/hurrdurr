@@ -301,31 +301,31 @@ Error envelope is always `{error:{code,message}}`. Every mutating live request c
 
 ## Client map
 
-| File                     | Role                                                                                   |
-| ------------------------ | -------------------------------------------------------------------------------------- |
-| `main.tsx`               | Mount `<App/>`; register the service worker in production builds only.                 |
-| `App.tsx`                | All routing/selection state, bootstrap, SSE subscription, drafts, errors.              |
-| `api.ts`                 | Typed fetch wrappers, `ApiError`, connection classification, `subscribe()`.            |
-| `SessionHome.tsx`        | Live/history list, tabs, search, status badges, resume/archive/delete actions.         |
-| `SessionView.tsx`        | Session header, stats/context meter, approval panel, transcript/changes tabs.          |
-| `ModelPicker.tsx`        | Shared fuzzy model combobox + effort select for new and running sessions.              |
-| `model-search.ts`        | Token/subsequence ranking for the model combobox.                                      |
-| `ChangeModelDialog.tsx`  | Live-session model/effort change form, submitted through the API.                      |
-| `PromptComposer.tsx`     | Draft, attachments (5 × 10 MiB, 20 MiB total), paste, Enter-to-send, stop.             |
-| `Transcript.tsx`         | Item dispatch and message cards; drops items owned by pinned panels.                   |
-| `ToolCall.tsx`           | Tool card classification, collapse rules, diff/JSON/image result bodies.               |
-| `Markdown.tsx`           | react-markdown with safe `a`/`img` overrides and file-link resolution.                 |
-| `TaskPanel.tsx`          | Replays task tools into pinned task progress.                                          |
-| `SubagentPanel.tsx`      | Replays subagent launches/notifications into pinned run/child progress.                |
-| `SubagentActionCard.tsx` | Card for subagent control tool calls (spawn/steer/validate...).                        |
-| `SessionDiffView.tsx`    | Fetches session diff, renders patch, archive/delete session actions.                   |
-| `workspace-actions.ts`   | Shared archive/delete confirmation flows, including ignored-file and unmerged retries. |
-| `notifications.ts`       | Page-side delivery for a forwarded push, notice payload validation.                    |
-| `push.ts`                | VAPID key decoding, subscription create/reuse/remove.                                  |
-| `useNotifications.ts`    | Permission, enable/disable, subscription registration, forwarded notices.              |
-| `NotificationToggle.tsx` | Bell and transient status for blocked or failed subscriptions.                         |
-| `public/sw.js`           | Shell precache, navigation fallback, `push` display, notification click routing.       |
-| `styles.css`             | Rosé Pine Dawn/Rosé Pine tokens, responsive layout, 1200px breakpoint.                 |
+| File                     | Role                                                                                        |
+| ------------------------ | ------------------------------------------------------------------------------------------- |
+| `main.tsx`               | Mount `<App/>`; register the service worker in production builds only.                      |
+| `App.tsx`                | All routing/selection state, bootstrap, SSE subscription, drafts, errors.                   |
+| `api.ts`                 | Typed fetch wrappers, `ApiError`, connection classification, `subscribe()`.                 |
+| `SessionHome.tsx`        | Live/history list, tabs, search, status badges, resume/archive/delete actions.              |
+| `SessionView.tsx`        | Session header, stats/context meter, approval panel, transcript/changes tabs, scroll jumps. |
+| `ModelPicker.tsx`        | Shared fuzzy model combobox + effort select for new and running sessions.                   |
+| `model-search.ts`        | Token/subsequence ranking for the model combobox.                                           |
+| `ChangeModelDialog.tsx`  | Live-session model/effort change form, submitted through the API.                           |
+| `PromptComposer.tsx`     | Draft, attachments (5 × 10 MiB, 20 MiB total), paste, Enter-to-send, stop.                  |
+| `Transcript.tsx`         | Item dispatch and message cards; drops items owned by pinned panels.                        |
+| `ToolCall.tsx`           | Tool card classification, collapse rules, diff/JSON/image result bodies.                    |
+| `Markdown.tsx`           | react-markdown with safe `a`/`img` overrides and file-link resolution.                      |
+| `TaskPanel.tsx`          | Replays task tools into pinned task progress.                                               |
+| `SubagentPanel.tsx`      | Replays subagent launches/notifications into pinned run/child progress.                     |
+| `SubagentActionCard.tsx` | Card for subagent control tool calls (spawn/steer/validate...).                             |
+| `SessionDiffView.tsx`    | Fetches session diff, renders patch, archive/delete session actions.                        |
+| `workspace-actions.ts`   | Shared archive/delete confirmation flows, including ignored-file and unmerged retries.      |
+| `notifications.ts`       | Page-side delivery for a forwarded push, notice payload validation.                         |
+| `push.ts`                | VAPID key decoding, subscription create/reuse/remove.                                       |
+| `useNotifications.ts`    | Permission, enable/disable, subscription registration, forwarded notices.                   |
+| `NotificationToggle.tsx` | Bell and transient status for blocked or failed subscriptions.                              |
+| `public/sw.js`           | Shell precache, navigation fallback, `push` display, notification click routing.            |
+| `styles.css`             | Rosé Pine Dawn/Rosé Pine tokens, responsive layout, 1200px breakpoint.                      |
 
 ### Client state and update flow
 
@@ -381,6 +381,17 @@ Error envelope is always `{error:{code,message}}`. Every mutating live request c
   call `resolveFileLink`; unresolved links degrade to a path chip.
 - Every rendered anchor uses `target="_blank"` with `rel="noopener noreferrer"`, including
   in-page `#fragment` links, so following a link never unloads the app's live transcript view.
+- `MessageCard` marks each article with `data-role`, which is how `SessionView` finds user
+  prompts for the floating `.scroll-jump-bar` pills ("↑ Previous input", "↓ Latest").
+  "Latest" appears past 100px from the bottom and resumes bottom-following; "Previous
+  input" appears while a prompt sits above the scrolled viewport and targets the closest
+  one, re-measured after each jump so repeated presses step backwards through the
+  conversation. Neither measure is cached by index, so live appends and refreshes cannot
+  desynchronise them, and jumping backwards never resumes bottom-following. The pills are
+  solid, hue-keyed action buttons rather than translucent chrome: pine (`--accent`, like the
+  send and End Session buttons) for "Latest" and iris for "Previous input", each with ink
+  text and the shared 2px hard bottom edge. Label contrast measures 4.96:1 / 5.88:1 in Rosé
+  Pine Dawn and 9.97:1 / 5.50:1 in Rosé Pine.
 
 ## Shared contracts and limits
 
@@ -530,6 +541,7 @@ dist/client/                          # Vite build output served in production
 | SSE events or polling cadence         | `server/app.ts` `/api/events`, `shared/types.ts` `ServerEvent`                                                         |
 | URL/selection/history behavior        | `client/App.tsx`                                                                                                       |
 | Composer or draft behavior            | `client/PromptComposer.tsx`, `client/SessionView.tsx`, `App.tsx`                                                       |
+| Transcript scroll jump controls       | `client/SessionView.tsx` (`previousUserMessage`), `client/styles.css` `.scroll-jump-bar`                               |
 | Model or effort picker                | `client/ModelPicker.tsx`, `client/ChangeModelDialog.tsx`, `server/session-service.ts` `changeModel`                    |
 | Tool card presentation                | `client/ToolCall.tsx` (`presentTool`, `COLLAPSIBLE_KINDS`)                                                             |
 | Markdown/link/image policy            | `shared/file-links.ts`, `client/Markdown.tsx`                                                                          |

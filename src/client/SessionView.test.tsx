@@ -3,7 +3,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { SessionDetail, SessionSummary, ToolItem } from '../shared/types';
+import type { MessageItem, SessionDetail, SessionSummary, ToolItem } from '../shared/types';
 import { ApiError } from './api';
 import { SessionView } from './SessionView';
 
@@ -276,6 +276,82 @@ describe('SessionView transcript scrolling', () => {
     });
   }
 
+  function setRect(element: Element, top: number) {
+    Object.defineProperty(element, 'getBoundingClientRect', {
+      configurable: true,
+      value: () => ({
+        top,
+        bottom: top + 40,
+        height: 40,
+        left: 0,
+        right: 400,
+        width: 400,
+        x: 0,
+        y: top,
+        toJSON: () => ({}),
+      }),
+    });
+  }
+
+  /**
+   * Models layout the way a browser reports it: the scroller's viewport starts at y = 100
+   * and every message keeps a fixed document offset, so its rect moves as the reader
+   * scrolls. Jump targets are measured from these rects, not from a cached index.
+   */
+  function setLayout(scroller: HTMLDivElement, documentTops: [Element, number][]) {
+    setRect(scroller, 100);
+    for (const [element, documentTop] of documentTops) {
+      Object.defineProperty(element, 'getBoundingClientRect', {
+        configurable: true,
+        value: () => {
+          const top = 100 + documentTop - scroller.scrollTop;
+          return {
+            top,
+            bottom: top + 40,
+            height: 40,
+            left: 0,
+            right: 400,
+            width: 400,
+            x: 0,
+            y: top,
+            toJSON: () => ({}),
+          };
+        },
+      });
+    }
+  }
+
+  // Exchanges sit a fixed distance apart, so prompt positions are predictable.
+  const TURN_HEIGHT = 800;
+
+  function conversationDetail(summary: SessionSummary, turns = 3): SessionDetail {
+    const items: MessageItem[] = [];
+    for (let turn = 1; turn <= turns; turn += 1) {
+      items.push({
+        id: `q${turn}`,
+        type: 'message',
+        role: 'user',
+        content: [{ type: 'text', text: `Question ${turn}` }],
+        timestamp: turn * 2 - 1,
+      });
+      items.push({
+        id: `a${turn}`,
+        type: 'message',
+        role: 'assistant',
+        content: [{ type: 'text', text: `Answer ${turn}` }],
+        timestamp: turn * 2,
+      });
+    }
+    return { ...emptyDetail(summary), items };
+  }
+
+  function promptTops(scroller: HTMLDivElement): [Element, number][] {
+    const prompts = Array.from(
+      scroller.querySelectorAll<HTMLElement>('.message[data-role="user"]'),
+    );
+    return prompts.map((prompt, index) => [prompt, 100 + index * TURN_HEIGHT]);
+  }
+
   it('jumps to the latest messages and resumes following new content', () => {
     const summary = liveSession('working');
     const detail = emptyDetail(summary);
@@ -321,6 +397,58 @@ describe('SessionView transcript scrolling', () => {
     scroller.scrollTop = 1150;
     fireEvent.scroll(scroller);
     expect(screen.queryByRole('button', { name: 'Scroll to latest messages' })).toBeNull();
+  });
+
+  it('walks back through earlier prompts when pressed repeatedly', () => {
+    const summary = liveSession('working');
+    const detail = conversationDetail(summary);
+    const { rerender } = render(<SessionView summary={summary} detail={detail} {...props()} />);
+    const scroller = screen.getByRole('region', {
+      name: 'Session transcript',
+    }) as HTMLDivElement;
+    let scrollHeight = 2400;
+    setScrollMetrics(scroller, () => scrollHeight);
+    setLayout(scroller, promptTops(scroller));
+
+    scroller.scrollTop = 2000;
+    fireEvent.scroll(scroller);
+
+    // Each press parks the next prompt above the top at the 8px tolerance.
+    fireEvent.click(screen.getByRole('button', { name: 'Scroll to previous user message' }));
+    expect(scroller.scrollTop).toBe(1692);
+    expect(document.activeElement).toBe(scroller);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Scroll to previous user message' }));
+    expect(scroller.scrollTop).toBe(892);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Scroll to previous user message' }));
+    expect(scroller.scrollTop).toBe(92);
+    expect(screen.queryByRole('button', { name: 'Scroll to previous user message' })).toBeNull();
+
+    // Walking back is a reading aid, not a resume of live following.
+    scrollHeight = 2800;
+    rerender(<SessionView summary={summary} detail={{ ...detail }} {...props()} />);
+    expect(scroller.scrollTop).toBe(92);
+  });
+
+  it('only offers the previous-prompt jump once a prompt is above the viewport', () => {
+    const summary = liveSession('working');
+    render(<SessionView summary={summary} detail={conversationDetail(summary)} {...props()} />);
+    const scroller = screen.getByRole('region', {
+      name: 'Session transcript',
+    }) as HTMLDivElement;
+    setScrollMetrics(scroller, () => 2400);
+    setLayout(scroller, promptTops(scroller));
+
+    // The first prompt is below the top edge, so nothing earlier is off screen above it.
+    scroller.scrollTop = 0;
+    fireEvent.scroll(scroller);
+    expect(screen.queryByRole('button', { name: 'Scroll to previous user message' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Scroll to latest messages' })).toBeTruthy();
+
+    scroller.scrollTop = 400;
+    fireEvent.scroll(scroller);
+    expect(screen.getByRole('button', { name: 'Scroll to previous user message' })).toBeTruthy();
   });
 });
 

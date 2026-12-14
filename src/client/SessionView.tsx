@@ -22,6 +22,32 @@ import { Transcript } from './Transcript';
 
 const number = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 });
 
+/** The offset (px) allowed before a prompt counts as scrolled out of view. */
+const SCROLL_EDGE_TOLERANCE = 8;
+
+/** Prompts in document order, which is also the backward navigation order. */
+function userMessages(element: HTMLElement): HTMLElement[] {
+  // Role labels are a fixed set, so a class query avoids escaping user-controlled IDs.
+  return Array.from(element.querySelectorAll<HTMLElement>('.message[data-role="user"]'));
+}
+
+/**
+ * Finds the prompt closest above the visible top edge, which is the next stop when the
+ * reader walks backwards through the conversation. Prompts already on screen are not
+ * candidates, so re-measuring after a jump targets the one before it: repeated presses
+ * step back through earlier prompts instead of re-focusing the prompt now at the top.
+ */
+function previousUserMessage(element: HTMLElement): HTMLElement | undefined {
+  // Measuring against the scroller rather than offsetTop keeps this correct regardless of
+  // which ancestor happens to be positioned.
+  const top = element.getBoundingClientRect().top;
+  let target: HTMLElement | undefined;
+  for (const message of userMessages(element)) {
+    if (message.getBoundingClientRect().top - top < -SCROLL_EDGE_TOLERANCE) target = message;
+  }
+  return target;
+}
+
 function ContextMeter({ usage }: { usage: ContextUsage }) {
   const { tokens, contextWindow, percent } = usage;
   const windowLabel = number.format(contextWindow);
@@ -180,6 +206,7 @@ export function SessionView({
   const [modelOptions, setModelOptions] = useState<ModelInfo[]>([]);
   const [view, setView] = useState<'transcript' | 'changes'>('transcript');
   const [showScrollToLatest, setShowScrollToLatest] = useState(false);
+  const [showScrollToPreviousInput, setShowScrollToPreviousInput] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const stickToBottom = useRef(true);
   const isLive = summary.kind === 'live';
@@ -224,6 +251,7 @@ export function SessionView({
     } else {
       setShowScrollToLatest(element.scrollHeight - element.scrollTop - element.clientHeight >= 100);
     }
+    setShowScrollToPreviousInput(previousUserMessage(element) !== undefined);
   }, [detail, showSideBySide, view]);
 
   useEffect(() => {
@@ -248,6 +276,24 @@ export function SessionView({
     stickToBottom.current = true;
     element.scrollTop = element.scrollHeight;
     setShowScrollToLatest(false);
+    setShowScrollToPreviousInput(false);
+    element.focus({ preventScroll: true });
+  };
+
+  // Deliberately does not resume following the bottom: the reader asked to re-read an
+  // earlier prompt, so new output must not yank them away from it.
+  const scrollToPreviousInput = () => {
+    const element = scrollRef.current;
+    if (!element) return;
+    const message = previousUserMessage(element);
+    if (!message) return;
+    stickToBottom.current = false;
+    const offset = message.getBoundingClientRect().top - element.getBoundingClientRect().top;
+    element.scrollTop = Math.max(0, element.scrollTop + offset - SCROLL_EDGE_TOLERANCE);
+    setShowScrollToLatest(true);
+    // The prompt that just moved to the top edge is now on screen, so the button stays
+    // only while another prompt is still above it.
+    setShowScrollToPreviousInput(previousUserMessage(element) !== undefined);
     element.focus({ preventScroll: true });
   };
 
@@ -397,6 +443,7 @@ export function SessionView({
                         element.scrollHeight - element.scrollTop - element.clientHeight < 100;
                       stickToBottom.current = isAtBottom;
                       setShowScrollToLatest(!isAtBottom);
+                      setShowScrollToPreviousInput(previousUserMessage(element) !== undefined);
                     }}
                   >
                     {!detail ? (
@@ -419,15 +466,30 @@ export function SessionView({
                       </>
                     )}
                   </div>
-                  {showScrollToLatest && (
-                    <button
-                      className="scroll-latest-button"
-                      type="button"
-                      onClick={scrollToLatest}
-                      aria-label="Scroll to latest messages"
-                    >
-                      <span aria-hidden="true">↓</span> Latest
-                    </button>
+                  {(showScrollToPreviousInput || showScrollToLatest) && (
+                    <div className="scroll-jump-bar">
+                      {showScrollToPreviousInput && (
+                        <button
+                          className="scroll-jump-button previous-prompt"
+                          type="button"
+                          onClick={scrollToPreviousInput}
+                          aria-label="Scroll to previous user message"
+                          title="Jump to the earlier prompt above this point"
+                        >
+                          <span aria-hidden="true">↑</span> Previous input
+                        </button>
+                      )}
+                      {showScrollToLatest && (
+                        <button
+                          className="scroll-jump-button latest-prompt"
+                          type="button"
+                          onClick={scrollToLatest}
+                          aria-label="Scroll to latest messages"
+                        >
+                          <span aria-hidden="true">↓</span> Latest
+                        </button>
+                      )}
+                    </div>
                   )}
                 </div>
                 <SubagentPanel items={detail?.items ?? []} cwd={detail?.summary.cwd || undefined} />
