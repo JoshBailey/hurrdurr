@@ -935,28 +935,29 @@ summary:focus-visible,
   font-size: 18px;
   line-height: 1;
 }
-/* Two jump targets, two hues: pine (the app's forward/primary accent, like the send and
-   End Session buttons) for the newest content, iris for stepping back. Both are solid
-   fills with ink text and the same 2px hard bottom edge the other filled controls use, so
-   they read as actions rather than translucent chrome over the transcript. Declared after
-   `:hover` so the same-specificity hover rule cannot grey out the fills. */
+/* Two jump targets, two hues: pine (`--accent`, the same fill as the user input bubble)
+   for stepping back through prompts, iris for the newest content so the two pills never
+   match. Both are solid fills with ink text and the same 2px hard bottom edge the other
+   filled controls use, so they read as actions rather than translucent chrome over the
+   transcript. Declared after `:hover` so the same-specificity hover rule cannot grey out
+   the fills. */
 .scroll-jump-button.previous-prompt {
+  background: var(--accent);
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-pine) 65%, var(--shade));
+  color: var(--accent-ink);
+}
+.scroll-jump-button.previous-prompt:hover {
+  background: var(--accent-hover);
+}
+.scroll-jump-button.latest-prompt {
   /* A touch of text colour buys AA headroom on the light palette (4.66:1 at pure
      `--iris-fill`); on the dark palette it only lightens the bright fill. */
   background: color-mix(in srgb, var(--iris-fill) 90%, var(--rp-text));
   box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-iris) 65%, var(--shade));
   color: var(--filled-ink);
 }
-.scroll-jump-button.previous-prompt:hover {
-  background: color-mix(in srgb, var(--iris-fill) 80%, var(--rp-text));
-}
-.scroll-jump-button.latest-prompt {
-  background: var(--accent);
-  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-pine) 65%, var(--shade));
-  color: var(--accent-ink);
-}
 .scroll-jump-button.latest-prompt:hover {
-  background: var(--accent-hover);
+  background: color-mix(in srgb, var(--iris-fill) 80%, var(--rp-text));
 }
 .transcript {
   width: min(100%, 820px);

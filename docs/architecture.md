@@ -398,10 +398,10 @@ Error envelope is always `{error:{code,message}}`. Every mutating live request c
   push its prompt off the top while the reader is still at the bottom, which is why the
   jump is gated on having scrolled up. Neither measure is cached by index, so live appends and refreshes cannot
   desynchronise them, and jumping backwards never resumes bottom-following. The pills are
-  solid, hue-keyed action buttons rather than translucent chrome: pine (`--accent`, like the
-  send and End Session buttons) for "Latest" and iris for "Previous input", each with ink
-  text and the shared 2px hard bottom edge. Label contrast measures 4.96:1 / 5.88:1 in Rosé
-  Pine Dawn and 9.97:1 / 5.50:1 in Rosé Pine.
+  solid, hue-keyed action buttons rather than translucent chrome: pine (`--accent`, matching
+  the user input bubble) for "Previous input" and iris for "Latest", each with ink text and
+  the shared 2px hard bottom edge. Label contrast measures 4.96:1 / 5.88:1 in Rosé Pine Dawn
+  and 9.97:1 / 5.50:1 in Rosé Pine.
 
 ## Shared contracts and limits
 
