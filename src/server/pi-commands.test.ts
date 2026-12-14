@@ -7,18 +7,23 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { PiCommandCatalog } from './pi-commands';
 
 const roots: string[] = [];
+const originalHome = process.env.HOME;
 afterEach(async () => {
+  if (originalHome === undefined) delete process.env.HOME;
+  else process.env.HOME = originalHome;
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
-async function fixture(): Promise<{ cwd: string; agentDir: string }> {
+async function fixture(): Promise<{ root: string; cwd: string; agentDir: string }> {
   const root = await mkdtemp(join(tmpdir(), 'hurrdurr-commands-'));
   roots.push(root);
+  // Isolate Pi's auto `~/.agents/skills` discovery from the real user home.
+  process.env.HOME = root;
   const cwd = join(root, 'project');
   const agentDir = join(root, 'agent');
   await mkdir(cwd, { recursive: true });
   await mkdir(agentDir, { recursive: true });
-  return { cwd, agentDir };
+  return { root, cwd, agentDir };
 }
 
 describe('PiCommandCatalog', () => {
@@ -95,6 +100,70 @@ describe('PiCommandCatalog', () => {
       source: 'skill',
       policy: 'run',
       description: 'Draft release notes',
+    });
+  });
+
+  it('includes ~/.agents skills that hide themselves from model invocation', async () => {
+    const { root, cwd, agentDir } = await fixture();
+    await mkdir(join(root, '.agents', 'skills', 'grill-me'), { recursive: true });
+    await writeFile(
+      join(root, '.agents', 'skills', 'grill-me', 'SKILL.md'),
+      [
+        '---',
+        'name: grill-me',
+        'description: A relentless interview to sharpen a plan or design.',
+        'disable-model-invocation: true',
+        '---',
+        'Ask hard questions.',
+        '',
+      ].join('\n'),
+    );
+
+    const commands = await new PiCommandCatalog(agentDir).list(cwd);
+    expect(commands.find((command) => command.name === 'skill:grill-me')).toMatchObject({
+      source: 'skill',
+      policy: 'run',
+      description: 'A relentless interview to sharpen a plan or design.',
+    });
+  });
+
+  it('discovers skills and prompts contributed by installed Pi packages', async () => {
+    const { root, cwd, agentDir } = await fixture();
+    const packageDir = join(root, 'local-package');
+    await mkdir(join(packageDir, 'skills', 'package-skill'), { recursive: true });
+    await mkdir(join(packageDir, 'prompts'), { recursive: true });
+    await writeFile(
+      join(packageDir, 'package.json'),
+      JSON.stringify({
+        name: 'local-package',
+        pi: { skills: ['./skills'], prompts: ['./prompts'] },
+      }),
+    );
+    await writeFile(
+      join(packageDir, 'skills', 'package-skill', 'SKILL.md'),
+      [
+        '---',
+        'name: package-skill',
+        'description: Skill from a package',
+        '---',
+        '# Skill',
+        '',
+      ].join('\n'),
+    );
+    await writeFile(
+      join(packageDir, 'prompts', 'package-prompt.md'),
+      ['---', 'description: Prompt from a package', '---', 'Do it.'].join('\n'),
+    );
+    await writeFile(join(agentDir, 'settings.json'), JSON.stringify({ packages: [packageDir] }));
+
+    const commands = await new PiCommandCatalog(agentDir).list(cwd);
+    expect(commands.find((command) => command.name === 'skill:package-skill')).toMatchObject({
+      source: 'skill',
+      description: 'Skill from a package',
+    });
+    expect(commands.find((command) => command.name === 'package-prompt')).toMatchObject({
+      source: 'prompt',
+      description: 'Prompt from a package',
     });
   });
 });

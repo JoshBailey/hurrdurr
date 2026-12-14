@@ -177,10 +177,12 @@ and deleting a legacy session that has no managed workspace.
 - Commands: because `herdr-core send` pastes into Pi's interactive editor, any raw
   leading `/` or `!`/`!!` would execute there. Hurrdurr therefore rejects
   command-shaped text on the prompt route and exposes a structured command route.
-  The server catalog mirrors Pi 1.10's built-in menu policy, discovers conventional
-  user/project prompt templates and skills, rejects unknown/unavailable commands,
-  validates arguments, and requires `confirm: true` for context or resource-changing
-  commands. Interactive selectors, lifecycle, auth, trust, and share commands stay
+  The server catalog mirrors Pi 1.10's built-in menu policy and uses Pi's package
+  resolution for prompt templates and skills (conventional user/project directories,
+  `~/.agents/skills`, installed packages, and settings paths), including skills with
+  `disable-model-invocation` that remain manual `/skill:<name>` commands. It rejects
+  unknown/unavailable commands, validates arguments, and requires `confirm: true`
+  for context or resource-changing commands. Interactive selectors, lifecycle, auth, trust, and share commands stay
   terminal-only so the PWA cannot leave Pi blocked in a modal it cannot drive.
 - Stop: use `interrupt`; this aborts the turn without closing the terminal.
 - Approvals and pre-persistence fallback: read the visible terminal and send

@@ -1,7 +1,14 @@
 import { readdir, readFile, stat } from 'node:fs/promises';
+import { homedir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 
-import { CONFIG_DIR_NAME, loadSkills, parseFrontmatter } from '@earendil-works/pi-coding-agent';
+import {
+  CONFIG_DIR_NAME,
+  DefaultPackageManager,
+  loadSkills,
+  parseFrontmatter,
+  SettingsManager,
+} from '@earendil-works/pi-coding-agent';
 
 import type { SessionCommandInfo } from '../shared/types';
 
@@ -211,97 +218,159 @@ async function isLoadableFile(path: string, isFile: boolean, isSymlink: boolean)
   }
 }
 
-/**
- * Loads prompt templates from the same conventional directories Pi scans for direct
- * `.md` children. Settings/package-provided explicit prompt paths are not modelled here;
- * missing commands default to unavailable in the palette, never to raw pass-through.
- */
-async function discoverPromptTemplates(
-  cwd: string,
-  agentDir: string,
-): Promise<SessionCommandInfo[]> {
-  const directories = [
-    { path: join(agentDir, 'prompts'), scope: 'user' },
-    { path: resolve(cwd, CONFIG_DIR_NAME, 'prompts'), scope: 'project' },
-  ];
-  const templates = new Map<string, SessionCommandInfo>();
-  for (const directory of directories) {
-    let entries;
-    try {
-      entries = await readdir(directory.path, { withFileTypes: true });
-    } catch {
-      continue;
-    }
-    // Pi's project/user discovery order keeps the user template when names collide.
-    for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
-      if (!entry.name.endsWith('.md')) continue;
-      const path = join(directory.path, entry.name);
-      if (!(await isLoadableFile(path, entry.isFile(), entry.isSymbolicLink()))) continue;
-      const name = basename(entry.name, '.md');
-      if (!name || BUILTIN_NAMES.has(name) || templates.has(name)) continue;
-      try {
-        const raw = await readFile(path, 'utf8');
-        const { frontmatter, body } = parseFrontmatter<Record<string, unknown>>(raw);
-        const description =
-          typeof frontmatter.description === 'string' && frontmatter.description.trim()
-            ? frontmatter.description.trim()
-            : templateDescription(body);
-        const argumentHint =
-          typeof frontmatter['argument-hint'] === 'string' && frontmatter['argument-hint'].trim()
-            ? frontmatter['argument-hint'].trim()
-            : undefined;
-        templates.set(name, {
-          name,
-          description: description || `Prompt template (${directory.scope})`,
-          ...(argumentHint ? { argumentHint } : {}),
-          source: 'prompt',
-          policy: 'run',
-        });
-      } catch {
-        // A malformed template is simply not offered; Pi reports its own diagnostics.
-      }
-    }
+async function addPromptTemplate(
+  path: string,
+  templates: Map<string, SessionCommandInfo>,
+): Promise<void> {
+  const name = basename(path, '.md');
+  if (!name || BUILTIN_NAMES.has(name) || templates.has(name)) return;
+  try {
+    const raw = await readFile(path, 'utf8');
+    const { frontmatter, body } = parseFrontmatter<Record<string, unknown>>(raw);
+    const description =
+      typeof frontmatter.description === 'string' && frontmatter.description.trim()
+        ? frontmatter.description.trim()
+        : templateDescription(body);
+    const argumentHint =
+      typeof frontmatter['argument-hint'] === 'string' && frontmatter['argument-hint'].trim()
+        ? frontmatter['argument-hint'].trim()
+        : undefined;
+    templates.set(name, {
+      name,
+      description: description || 'Prompt template',
+      ...(argumentHint ? { argumentHint } : {}),
+      source: 'prompt',
+      policy: 'run',
+    });
+  } catch {
+    // A malformed template is simply not offered; Pi reports its own diagnostics.
   }
+}
+
+/** Handles both resolved `.md` files and directories from the fallback scan. */
+async function addPromptResource(
+  path: string,
+  templates: Map<string, SessionCommandInfo>,
+): Promise<void> {
+  let info;
+  try {
+    info = await stat(path);
+  } catch {
+    return;
+  }
+  if (info.isFile()) {
+    if (path.endsWith('.md')) await addPromptTemplate(path, templates);
+    return;
+  }
+  if (!info.isDirectory()) return;
+  let entries;
+  try {
+    entries = await readdir(path, { withFileTypes: true });
+  } catch {
+    return;
+  }
+  for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+    if (!entry.name.endsWith('.md')) continue;
+    const file = join(path, entry.name);
+    if (!(await isLoadableFile(file, entry.isFile(), entry.isSymbolicLink()))) continue;
+    await addPromptTemplate(file, templates);
+  }
+}
+
+async function promptCommandsFromPaths(paths: string[]): Promise<SessionCommandInfo[]> {
+  const templates = new Map<string, SessionCommandInfo>();
+  for (const path of paths) await addPromptResource(path, templates);
   return [...templates.values()];
 }
 
-function discoverSkillCommands(cwd: string, agentDir: string): SessionCommandInfo[] {
-  try {
-    const { skills } = loadSkills({ cwd, agentDir, skillPaths: [], includeDefaults: true });
-    return skills
-      .filter((skill) => {
-        const name = `skill:${skill.name}`;
-        return !BUILTIN_NAMES.has(name);
-      })
-      .map((skill) => ({
-        name: `skill:${skill.name}`,
-        description: skill.description,
-        source: 'skill' as const,
-        policy: 'run' as const,
-      }));
-  } catch {
-    return [];
-  }
+/**
+ * Skills are exposed as `skill:<name>` commands regardless of `disable-model-invocation`:
+ * that flag hides a skill from automatic model selection, not from the user's manual
+ * `/skill:name` command (for example `/skill:grill-me`).
+ */
+function skillCommandsFromSkills(
+  skills: ReturnType<typeof loadSkills>['skills'],
+): SessionCommandInfo[] {
+  return skills
+    .filter((skill) => {
+      const name = `skill:${skill.name}`;
+      return !BUILTIN_NAMES.has(name);
+    })
+    .map((skill) => ({
+      name: `skill:${skill.name}`,
+      description: skill.description,
+      source: 'skill' as const,
+      policy: 'run' as const,
+    }));
+}
+
+/**
+ * Use Pi's own package manager resolution so package-provided skills/prompts,
+ * `~/.agents/skills`, project `.agents/skills`, and settings-defined paths match Pi's
+ * command menu. `onMissing: skip` prevents this read-only discovery from installing
+ * packages or touching the network.
+ */
+async function discoverPiResources(
+  cwd: string,
+  agentDir: string,
+): Promise<{ prompts: SessionCommandInfo[]; skills: SessionCommandInfo[] }> {
+  const settingsManager = SettingsManager.create(cwd, agentDir);
+  const packageManager = new DefaultPackageManager({
+    cwd,
+    agentDir,
+    settingsManager,
+    commandOutput: 'capture',
+    builtinExtensions: [],
+  });
+  const resolved = await packageManager.resolve(async () => 'skip');
+  const skillPaths = resolved.skills.filter((resource) => resource.enabled).map((r) => r.path);
+  const skills = loadSkills({ cwd, agentDir, skillPaths, includeDefaults: false }).skills;
+  const prompts = await promptCommandsFromPaths(
+    resolved.prompts.filter((resource) => resource.enabled).map((r) => r.path),
+  );
+  return { prompts, skills: skillCommandsFromSkills(skills) };
+}
+
+/** Fallback when package resolution fails: conventional directories only. */
+async function discoverConventionalResources(
+  cwd: string,
+  agentDir: string,
+): Promise<{ prompts: SessionCommandInfo[]; skills: SessionCommandInfo[] }> {
+  const prompts = await promptCommandsFromPaths([
+    join(agentDir, 'prompts'),
+    resolve(cwd, CONFIG_DIR_NAME, 'prompts'),
+  ]);
+  const skillPaths = [
+    join(agentDir, 'skills'),
+    join(homedir(), '.agents', 'skills'),
+    resolve(cwd, CONFIG_DIR_NAME, 'skills'),
+    resolve(cwd, '.agents', 'skills'),
+  ];
+  const skills = loadSkills({ cwd, agentDir, skillPaths, includeDefaults: false }).skills;
+  return { prompts, skills: skillCommandsFromSkills(skills) };
 }
 
 /**
  * Discoverable Pi slash commands for a session's working directory. The built-ins are
- * curated here; prompt templates and skills are discovered from the same locations Pi
- * uses for conventional resources. Extension commands are intentionally absent until
- * they can be loaded/inspected without executing extension code in the backend.
+ * curated here; prompt templates and skills come from Pi's resolved resources (including
+ * package skills and `disable-model-invocation` skills). Extension commands are
+ * intentionally absent until they can be loaded/inspected without executing extension
+ * code in the backend.
  */
 export class PiCommandCatalog {
   constructor(private readonly agentDir: string) {}
 
   async list(cwd: string): Promise<SessionCommandInfo[]> {
     const builtins = builtinCommands();
-    const [templates, skills] = await Promise.all([
-      discoverPromptTemplates(cwd, this.agentDir),
-      Promise.resolve(discoverSkillCommands(cwd, this.agentDir)),
-    ]);
+    let resources;
+    try {
+      resources = await discoverPiResources(cwd, this.agentDir);
+    } catch {
+      resources = await discoverConventionalResources(cwd, this.agentDir);
+    }
     const seen = new Set(builtins.map((command) => command.name));
     const commands = [...builtins];
-    for (const command of [...templates, ...skills]) {
+    for (const command of [...resources.prompts, ...resources.skills]) {
       if (seen.has(command.name)) continue;
       seen.add(command.name);
       commands.push(command);

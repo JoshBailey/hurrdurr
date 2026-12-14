@@ -98,11 +98,13 @@ at 1440×900 and mobile screenshots at 390×844.
   reach Pi's interactive editor by accident.
 - Slash commands use a structured API and a server-owned policy. Built-ins that
   work headlessly (`/name`, `/model`, `/thinking`, `/compact`, `/reload`) are
-  validated and, where needed, confirmed; prompt templates and skills are
-  discovered from conventional user/project directories; interactive,
+  validated and, where needed, confirmed; prompt templates and skills use Pi's
+  package resolution (user/project directories, `~/.agents/skills`, installed
+  packages, and settings paths). Skills with `disable-model-invocation` such as
+  `grill-me` remain available as manual `/skill:<name>` commands. Interactive,
   lifecycle, auth, trust, and share commands are advertised as terminal-only and
-  rejected. Extension commands and settings/package-provided template paths are
-  not discovered yet, so unknown commands are rejected rather than forwarded.
+  rejected. Extension commands remain absent from the catalog, so unknown
+  commands are rejected rather than forwarded.
 - Uploaded attachments are decoded on the server into owner-only directories beneath
   `HURRDURR_STATE_DIR/attachments`, outside session worktrees. Pi receives their
   absolute paths and can inspect text or supported images with its tools. Attachment

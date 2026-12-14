@@ -88,7 +88,7 @@ mutation on purpose.
 | `src/server/prompt-attachments.ts` | Decode/stage prompt attachments, format prompt text with paths.                        |
 | `src/server/local-files.ts`        | Read-only allowlisted file reads for `/api/files`.                                     |
 | `src/server/transcript-images.ts`  | Content-addressed store for images embedded in Pi JSONL; serves `/api/images/:id`.     |
-| `src/server/pi-commands.ts`        | Curated Pi slash-command policy; conventional prompt-template/skill discovery.         |
+| `src/server/pi-commands.ts`        | Curated Pi command policy; Pi package-resolved prompt-template/skill discovery.        |
 | `src/server/pi-models.ts`          | Parse `pi --list-models --offline` table; TTL cache.                                   |
 | `src/server/file-watcher.ts`       | chokidar watcher over `piSessionsDir`; emits `changed` / `watch-error`.                |
 | `src/server/status-monitor.ts`     | Backend status polling that pushes notices when a session stops working.               |
@@ -273,36 +273,36 @@ only place mutation policy lives.
 
 ## HTTP API
 
-| Method | Path                                               | Service call                                             |
-| ------ | -------------------------------------------------- | -------------------------------------------------------- |
-| GET    | `/api/health`                                      | inline `{ok:true}`                                       |
-| GET    | `/api/bootstrap`                                   | `service.bootstrap()`                                    |
-| GET    | `/api/push/key`                                    | inline `{publicKey}`                                     |
-| POST   | `/api/push/subscriptions`                          | `push.addSubscription()` (idempotent per endpoint)       |
-| DELETE | `/api/push/subscriptions`                          | `push.removeSubscription()`                              |
-| POST   | `/api/push/test`                                   | `push.send(testNotice())`; 409 with no subscribers       |
-| GET    | `/api/push/events`                                 | `pushEvents.recent()` (device milestones, newest first)  |
-| POST   | `/api/push/events`                                 | `pushEvents.record()` (device milestone report)          |
-| GET    | `/api/files?path&cwd`                              | `files.read()`                                           |
-| GET    | `/api/images/:imageId`                             | `images.read()`; immutable caching                       |
-| GET    | `/api/models`                                      | `models.list()` (never fails)                            |
-| GET    | `/api/sessions/live/:paneId?expectedPath`          | `service.liveDetail()`                                   |
-| GET    | `/api/sessions/live/:paneId/commands?expectedPath` | `service.commands()` (curated policy + templates/skills) |
-| GET    | `/api/sessions/history?path`                       | `service.historyDetail()`                                |
-| GET    | `/api/sessions/live/:paneId/diff?expectedPath`     | `service.liveDiff()`                                     |
-| GET    | `/api/sessions/history/diff?path`                  | `service.historyDiff()`                                  |
-| POST   | `/api/sessions/history/workspace/archive`          | `service.archiveWorkspace()`                             |
-| POST   | `/api/sessions/history/delete`                     | `service.deleteSession()`                                |
-| POST   | `/api/sessions`                                    | `service.create()` (201)                                 |
-| POST   | `/api/sessions/resume`                             | `service.resume()` (201)                                 |
-| POST   | `/api/sessions/live/:paneId/prompt`                | `service.prompt()` (rejects `/` and `!` prompts)         |
-| POST   | `/api/sessions/live/:paneId/command`               | `service.runCommand()` (structured, validated policy)    |
-| POST   | `/api/sessions/live/:paneId/name`                  | `service.rename()`                                       |
-| POST   | `/api/sessions/live/:paneId/model`                 | `service.changeModel()`                                  |
-| POST   | `/api/sessions/live/:paneId/stop`                  | `service.stop()`                                         |
-| POST   | `/api/sessions/live/:paneId/keys`                  | `service.approvalKeys()`                                 |
-| POST   | `/api/sessions/live/:paneId/close`                 | `service.close()`                                        |
-| GET    | `/api/events`                                      | SSE: `ready`, `sessions-changed`, `transcript-changed`   |
+| Method | Path                                               | Service call                                                  |
+| ------ | -------------------------------------------------- | ------------------------------------------------------------- |
+| GET    | `/api/health`                                      | inline `{ok:true}`                                            |
+| GET    | `/api/bootstrap`                                   | `service.bootstrap()`                                         |
+| GET    | `/api/push/key`                                    | inline `{publicKey}`                                          |
+| POST   | `/api/push/subscriptions`                          | `push.addSubscription()` (idempotent per endpoint)            |
+| DELETE | `/api/push/subscriptions`                          | `push.removeSubscription()`                                   |
+| POST   | `/api/push/test`                                   | `push.send(testNotice())`; 409 with no subscribers            |
+| GET    | `/api/push/events`                                 | `pushEvents.recent()` (device milestones, newest first)       |
+| POST   | `/api/push/events`                                 | `pushEvents.record()` (device milestone report)               |
+| GET    | `/api/files?path&cwd`                              | `files.read()`                                                |
+| GET    | `/api/images/:imageId`                             | `images.read()`; immutable caching                            |
+| GET    | `/api/models`                                      | `models.list()` (never fails)                                 |
+| GET    | `/api/sessions/live/:paneId?expectedPath`          | `service.liveDetail()`                                        |
+| GET    | `/api/sessions/live/:paneId/commands?expectedPath` | `service.commands()` (curated policy + Pi-resolved resources) |
+| GET    | `/api/sessions/history?path`                       | `service.historyDetail()`                                     |
+| GET    | `/api/sessions/live/:paneId/diff?expectedPath`     | `service.liveDiff()`                                          |
+| GET    | `/api/sessions/history/diff?path`                  | `service.historyDiff()`                                       |
+| POST   | `/api/sessions/history/workspace/archive`          | `service.archiveWorkspace()`                                  |
+| POST   | `/api/sessions/history/delete`                     | `service.deleteSession()`                                     |
+| POST   | `/api/sessions`                                    | `service.create()` (201)                                      |
+| POST   | `/api/sessions/resume`                             | `service.resume()` (201)                                      |
+| POST   | `/api/sessions/live/:paneId/prompt`                | `service.prompt()` (rejects `/` and `!` prompts)              |
+| POST   | `/api/sessions/live/:paneId/command`               | `service.runCommand()` (structured, validated policy)         |
+| POST   | `/api/sessions/live/:paneId/name`                  | `service.rename()`                                            |
+| POST   | `/api/sessions/live/:paneId/model`                 | `service.changeModel()`                                       |
+| POST   | `/api/sessions/live/:paneId/stop`                  | `service.stop()`                                              |
+| POST   | `/api/sessions/live/:paneId/keys`                  | `service.approvalKeys()`                                      |
+| POST   | `/api/sessions/live/:paneId/close`                 | `service.close()`                                             |
+| GET    | `/api/events`                                      | SSE: `ready`, `sessions-changed`, `transcript-changed`        |
 
 Error envelope is always `{error:{code,message}}`. Every mutating live request carries
 `expectedPath` so a recycled pane cannot be acted on by mistake.
