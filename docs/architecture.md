@@ -538,10 +538,20 @@ dist/client/                          # Vite build output served in production
   capability-URL subscription endpoints: never log it, never return it from an API, never
   commit it. `GET /api/push/key` exposes the public key only.
 - Colours are tokens only: component rules never hard-code a hex. Light is Rosé Pine Dawn and
-  dark is Rosé Pine, selected by `prefers-color-scheme`. The dark block swaps the `--rp-*`
-  palette plus the directional tokens (`--shade`, `--scrim`, `--shadow`, `--*-ink`, glows);
-  adding a rule that mixes a palette colour toward `--rp-text` for shading will invert in dark
-  mode, so shade with `--shade` and ink fills with a `--*-ink` token.
+  dark is Rosé Pine, selected by `prefers-color-scheme`, and both use the raw palette roles for
+  text, fills, borders and syntax: base = primary background and sidebars, surface =
+  panels/inputs, overlay = active/hovered/elevated surfaces, subtle/muted = secondary/low
+  contrast text, highlight-med/high = selection and borders, and pine/love/gold/foam/iris =
+  affirmative, destructive, warning, informational, and hint/changed semantics (also the syntax
+  roles). Soft tints and hover feedback are alpha/shade mixes of raw roles over surface or
+  transparent. Light mode intentionally keeps the strict Dawn palette even where its accent
+  contrast is low. The dark block swaps the `--rp-*` palette plus the directional tokens
+  (`--shade`, `--scrim`, `--shadow`, `--fill-sheen`, `--*-ink`, glows, the derived
+  `--pine-bright` shade, and `--border-strong`). Adding a rule that mixes a palette colour
+  toward `--rp-text` for shading will invert in dark mode, so shade with `--shade`, ink fills
+  with a `--*-ink` token, and give code/chip surfaces an explicit `--text` foreground instead
+  of inheriting bubble ink. The web manifest cannot vary its `theme_color` or
+  `background_color` by scheme; `index.html` carries the scheme-aware `theme-color` metas.
 
 ## Where to change what
 
