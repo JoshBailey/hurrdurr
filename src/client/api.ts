@@ -4,6 +4,7 @@ import type {
   CreateSessionInput,
   ModelInfo,
   MutationResult,
+  PiDefaults,
   PromptAttachment,
   RunSessionCommandInput,
   ServerEvent,
@@ -12,6 +13,7 @@ import type {
   SessionDiff,
   SessionSummary,
   SessionWorkspaceInfo,
+  UpdatePiSettingsInput,
 } from '../shared/types';
 
 interface ApiErrorBody {
@@ -197,6 +199,12 @@ export const api = {
       request<BootstrapData>('/api/bootstrap', { signal: read }),
     ),
   models: () => request<{ models: ModelInfo[] }>('/api/models'),
+  settings: () => request<{ defaults: PiDefaults }>('/api/settings'),
+  updateSettings: (input: UpdatePiSettingsInput) =>
+    request<{ defaults: PiDefaults }>('/api/settings', {
+      method: 'PUT',
+      body: JSON.stringify(input),
+    }),
   commands: (session: SessionSummary) => {
     if (!session.paneId) throw new ApiError('Live session has no pane ID.', 'invalid_session', 400);
     const query = session.path ? `?expectedPath=${encodeURIComponent(session.path)}` : '';

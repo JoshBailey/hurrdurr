@@ -97,6 +97,22 @@ describe('NewSessionDialog', () => {
     expect(projectSelect.className).not.toContain('field-highlight');
   });
 
+  it('shows the configured default model as the override placeholder', () => {
+    render(
+      <NewSessionDialog
+        projects={projects}
+        defaultModel="openrouter/~deepseek/deepseek-flash-latest"
+        busy={false}
+        onCancel={vi.fn()}
+        onCreate={vi.fn()}
+      />,
+    );
+
+    expect((screen.getByLabelText(/^Model\b/) as HTMLInputElement).placeholder).toBe(
+      'Pi default: openrouter/~deepseek/deepseek-flash-latest',
+    );
+  });
+
   it('keeps the model override collapsed under advanced options', () => {
     render(
       <NewSessionDialog projects={projects} busy={false} onCancel={vi.fn()} onCreate={vi.fn()} />,

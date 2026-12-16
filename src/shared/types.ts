@@ -180,6 +180,19 @@ export interface ModelInfo {
   id: string;
 }
 
+/** Pi's global default model and thinking level, as exposed in Settings. */
+export interface PiDefaults {
+  /** Exact `provider/id` from the catalog, or null when no default is set. */
+  model: string | null;
+  thinkingLevel: ThinkingLevel | null;
+}
+
+/** Partial update for Settings; null clears a default, undefined leaves it unchanged. */
+export interface UpdatePiSettingsInput {
+  defaultModel?: string | null;
+  defaultThinkingLevel?: ThinkingLevel | null;
+}
+
 export type SessionCommandSource = 'builtin' | 'prompt' | 'skill';
 export type SessionCommandPolicy = 'run' | 'confirm' | 'unavailable';
 

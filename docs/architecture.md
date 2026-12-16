@@ -90,6 +90,7 @@ mutation on purpose.
 | `src/server/transcript-images.ts`  | Content-addressed store for images embedded in Pi JSONL; serves `/api/images/:id`.     |
 | `src/server/pi-commands.ts`        | Curated Pi command policy; Pi package-resolved prompt-template/skill discovery.        |
 | `src/server/pi-models.ts`          | Parse `pi --list-models --offline` table; TTL cache.                                   |
+| `src/server/pi-settings.ts`        | Read/update Pi global default model/effort in `settings.json`, preserving other keys.  |
 | `src/server/file-watcher.ts`       | chokidar watcher over `piSessionsDir`; emits `changed` / `watch-error`.                |
 | `src/server/status-monitor.ts`     | Backend status polling that pushes notices when a session stops working.               |
 | `src/server/push-service.ts`       | VAPID keys, subscription store (`$HURRDURR_STATE_DIR/push`), Web Push delivery.        |
@@ -286,6 +287,8 @@ only place mutation policy lives.
 | GET    | `/api/files?path&cwd`                              | `files.read()`                                                |
 | GET    | `/api/images/:imageId`                             | `images.read()`; immutable caching                            |
 | GET    | `/api/models`                                      | `models.list()` (never fails)                                 |
+| GET    | `/api/settings`                                    | `settings.read()` (Pi default model and thinking level)       |
+| PUT    | `/api/settings`                                    | `settings.update()` (validated against model catalog)         |
 | GET    | `/api/sessions/live/:paneId?expectedPath`          | `service.liveDetail()`                                        |
 | GET    | `/api/sessions/live/:paneId/commands?expectedPath` | `service.commands()` (curated policy + Pi-resolved resources) |
 | GET    | `/api/sessions/history?path`                       | `service.historyDetail()`                                     |
@@ -317,6 +320,7 @@ Error envelope is always `{error:{code,message}}`. Every mutating live request c
 | `SessionHome.tsx`        | Live/history list, tabs, search, status badges, resume/archive/delete actions.              |
 | `SessionView.tsx`        | Session header, stats/context meter, approval panel, transcript/changes tabs, scroll jumps. |
 | `ModelPicker.tsx`        | Shared fuzzy model combobox + effort select for new and running sessions.                   |
+| `SettingsDialog.tsx`     | Top-level Settings dialog for Pi default model and reasoning effort.                        |
 | `model-search.ts`        | Token/subsequence ranking for the model combobox.                                           |
 | `ChangeModelDialog.tsx`  | Live-session model/effort change form, submitted through the API.                           |
 | `PromptComposer.tsx`     | Draft, attachments, slash palette/tooltips, paste, Enter-to-send, stop.                     |
@@ -426,6 +430,7 @@ Error envelope is always `{error:{code,message}}`. Every mutating live request c
   sessions/<project-slug>/*.jsonl     # Pi sessions; authoritative transcripts (deletable)
   sessions/<project-slug>/<basename>/ # per-session subagent artifacts (deleted with the JSONL)
   models.json                         # model catalog + context windows
+  settings.json                       # Pi global settings; Hurrdurr updates only default model/effort
   bin/pi                              # Pi binary used for the catalog
 $HURRDURR_STATE_DIR/                  # default ~/.local/state/hurrdurr
   workspaces/<key>.json               # SessionWorkspace metadata (0600)
@@ -515,6 +520,10 @@ dist/client/                          # Vite build output served in production
 - `PiSessionStore.summary()` outside the cache window synthesizes a minimal summary
   instead of parsing the file; do not treat its empty `cwd` as real.
 - Model catalog failures degrade to `{models: []}` — the model field is free text.
+- Settings writes Pi's global `settings.json` atomically and preserves unrelated keys; a
+  non-catalog default model is rejected so Pi cannot silently fall back on startup.
+  New sessions with no model override rely on Pi's own defaults, so they pick up the
+  saved settings without extra CLI arguments.
 - Client acceptance of a new server response shape is explicit (`isSessionDiff`); stale
   service workers/backends surface as `incompatible_diff_response`.
 - `projectTasks` and `projectSubagents` are memoized on `items`.
@@ -554,6 +563,7 @@ dist/client/                          # Vite build output served in production
 | Transcript scroll jump controls       | `client/SessionView.tsx` (`previousUserMessage`), `client/styles.css` `.scroll-jump-bar`                               |
 | Slash command policy or discovery     | `server/pi-commands.ts`, `server/session-service.ts` `runCommand`, `client/PromptComposer.tsx`                         |
 | Model or effort picker                | `client/ModelPicker.tsx`, `client/ChangeModelDialog.tsx`, `server/session-service.ts` `changeModel`                    |
+| Pi default settings                   | `server/pi-settings.ts`, `client/SettingsDialog.tsx`, `shared/types.ts`                                                |
 | Tool card presentation                | `client/ToolCall.tsx` (`presentTool`, `COLLAPSIBLE_KINDS`)                                                             |
 | Markdown/link/image policy            | `shared/file-links.ts`, `client/Markdown.tsx`                                                                          |
 | Task or subagent panels               | `client/TaskPanel.tsx`, `client/SubagentPanel.tsx`                                                                     |

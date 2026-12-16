@@ -17,6 +17,10 @@ rather than mirroring the whole terminal.
 - Change a live session's model and reasoning effort from the model badge in its
   stats bar, using the same catalog picker as new sessions. Changes go through Pi's
   own `/model` and `/thinking` commands, so they persist on the session branch.
+- Set machine-wide Pi defaults for new sessions from the top-level Settings dialog:
+  choose a default model from Pi's catalog and a default reasoning effort. The values
+  are stored in Pi's own `settings.json`, so terminal Pi sessions share them, and other
+  Pi settings are preserved.
 - Rename a live session from its header. The name is saved with the Pi session
   through Pi's `/name` command and mirrored to the Herdr Core terminal label.
 - Use Pi slash commands from a validated palette in the composer. Built-ins,

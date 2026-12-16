@@ -4,14 +4,17 @@ import type {
   BootstrapData,
   CreateSessionInput,
   ModelInfo,
+  PiDefaults,
   SessionDetail,
   SessionSummary,
+  UpdatePiSettingsInput,
 } from '../shared/types';
 import { OPEN_SESSION_EVENT } from '../shared/notifications';
 import { api, isAbortError, isConnectionError, subscribe } from './api';
 import { NewSessionDialog } from './NewSessionDialog';
 import { RefreshScheduler } from './refresh-scheduler';
 import { SessionHome } from './SessionHome';
+import { SettingsDialog } from './SettingsDialog';
 import { SessionView } from './SessionView';
 import { withStableItems } from './transcript-items';
 import { useMediaQuery } from './useMediaQuery';
@@ -125,6 +128,8 @@ export default function App() {
   const [initializing, setInitializing] = useState(true);
   const [busy, setBusy] = useState(false);
   const [newOpen, setNewOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsDefaults, setSettingsDefaults] = useState<PiDefaults | undefined>(undefined);
   const [models, setModels] = useState<ModelInfo[]>([]);
   const [error, setError] = useState<string | undefined>(undefined);
   // Set when the device cannot reach the backend at all, which for a tailnet-only service
@@ -539,7 +544,7 @@ export default function App() {
   }, [refreshAfterResume]);
 
   useEffect(() => {
-    if (!newOpen) return;
+    if (!newOpen && !settingsOpen) return;
     let cancelled = false;
     void api
       .models()
@@ -551,7 +556,41 @@ export default function App() {
     return () => {
       cancelled = true;
     };
+  }, [newOpen, settingsOpen]);
+
+  useEffect(() => {
+    if (!newOpen) return;
+    let cancelled = false;
+    void api
+      .settings()
+      .then((result) => {
+        if (!cancelled) setSettingsDefaults(result.defaults);
+      })
+      // The configured default only improves the placeholder; failure leaves it generic.
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
   }, [newOpen]);
+
+  useEffect(() => {
+    if (!settingsOpen) return;
+    let cancelled = false;
+    setSettingsDefaults(undefined);
+    void api
+      .settings()
+      .then((result) => {
+        if (!cancelled) setSettingsDefaults(result.defaults);
+      })
+      .catch((cause: unknown) => {
+        if (cancelled) return;
+        setSettingsOpen(false);
+        reportError(cause);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [settingsOpen, reportError]);
 
   const back = () => {
     updateLocationSession(undefined, true);
@@ -581,6 +620,20 @@ export default function App() {
       if (created) await openSession(created);
     } catch (cause) {
       setError(errorMessage(cause));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const saveSettings = async (input: UpdatePiSettingsInput) => {
+    setBusy(true);
+    setError(undefined);
+    try {
+      const result = await api.updateSettings(input);
+      setSettingsDefaults(result.defaults);
+      setSettingsOpen(false);
+    } catch (cause) {
+      reportError(cause);
     } finally {
       setBusy(false);
     }
@@ -679,6 +732,7 @@ export default function App() {
             desktop
             selectedSessionId={selected?.id}
             onNew={() => setNewOpen(true)}
+            onSettings={() => setSettingsOpen(true)}
             onOpen={openSession}
             onResume={resume}
             onArchive={(session) => void archive(session)}
@@ -701,6 +755,7 @@ export default function App() {
           busy={busy}
           notifications={notifications}
           onNew={() => setNewOpen(true)}
+          onSettings={() => setSettingsOpen(true)}
           onOpen={openSession}
           onResume={resume}
           onArchive={(session) => void archive(session)}
@@ -732,9 +787,21 @@ export default function App() {
         <NewSessionDialog
           projects={data.projects}
           models={models}
+          defaultModel={settingsDefaults?.model ?? undefined}
           busy={busy}
           onCancel={() => setNewOpen(false)}
           onCreate={create}
+        />
+      )}
+      {settingsOpen && (
+        <SettingsDialog
+          models={models}
+          defaults={settingsDefaults}
+          busy={busy}
+          onCancel={() => {
+            if (!busy) setSettingsOpen(false);
+          }}
+          onSave={(input) => void saveSettings(input)}
         />
       )}
       {busy && selected && <div className="busy-banner">Working with Hurrdurr…</div>}

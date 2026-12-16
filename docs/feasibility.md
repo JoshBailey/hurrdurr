@@ -174,6 +174,13 @@ and deleting a legacy session that has no managed workspace.
     `HC_TERMINAL_ID`, which delivers it as a chat message instead of a slash command.
     The systemd service has no such identity; the adapter also strips `HC_TERMINAL_ID`
     and `HC_SCOPE` so a backend started inside a Herdr terminal behaves the same.
+- Defaults: Pi stores its global default model and effort in
+  `~/.pi/agent/settings.json` as `defaultProvider`, `defaultModel`, and
+  `defaultThinkingLevel`. Hurrdurr's Settings dialog reads and updates only those keys,
+  keeping every other Pi setting intact. The model is validated against
+  `pi --list-models --offline` and split at the first `/` into provider and model ID so
+  it matches Pi's lookup; new sessions pass no `--model` unless the user overrides it at
+  creation, leaving Pi to apply the saved defaults.
 - Commands: because `herdr-core send` pastes into Pi's interactive editor, any raw
   leading `/` or `!`/`!!` would execute there. Hurrdurr therefore rejects
   command-shaped text on the prompt route and exposes a structured command route.

@@ -355,6 +355,107 @@ describe('API integration with isolated Herdr Core', () => {
     expect(busy.json().error.code).toBe('agent_not_idle');
   });
 
+  it('reads and updates Pi default model and thinking level settings', async () => {
+    await mkdir(join(root, 'bin'), { recursive: true });
+    await writeFile(
+      join(root, 'bin', 'pi'),
+      [
+        '#!/bin/sh',
+        'echo "provider    model                       context  max-out  thinking  images"',
+        'echo "openrouter  anthropic/claude-sonnet-5  1M       128K     yes       yes"',
+        'echo "openrouter  z-ai/glm-latest            1M       943.7K   yes       no"',
+        '',
+      ].join('\n'),
+      { mode: 0o755 },
+    );
+    const settingsPath = join(root, 'settings.json');
+    await writeFile(
+      settingsPath,
+      JSON.stringify({
+        theme: 'dark',
+        packages: ['npm:pi-subagents'],
+        defaultProvider: 'openrouter',
+        defaultModel: 'z-ai/glm-latest',
+        defaultThinkingLevel: 'low',
+      }),
+    );
+
+    const initial = await app.inject({ method: 'GET', url: '/api/settings' });
+    expect(initial.statusCode).toBe(200);
+    expect(initial.json()).toEqual({
+      defaults: { model: 'openrouter/z-ai/glm-latest', thinkingLevel: 'low' },
+    });
+
+    const updated = await app.inject({
+      method: 'PUT',
+      url: '/api/settings',
+      payload: {
+        defaultModel: 'openrouter/anthropic/claude-sonnet-5',
+        defaultThinkingLevel: 'high',
+      },
+    });
+    expect(updated.statusCode).toBe(200);
+    expect(updated.json()).toEqual({
+      defaults: {
+        model: 'openrouter/anthropic/claude-sonnet-5',
+        thinkingLevel: 'high',
+      },
+    });
+    expect(JSON.parse(await readFile(settingsPath, 'utf8'))).toEqual({
+      theme: 'dark',
+      packages: ['npm:pi-subagents'],
+      defaultProvider: 'openrouter',
+      defaultModel: 'anthropic/claude-sonnet-5',
+      defaultThinkingLevel: 'high',
+    });
+
+    const cleared = await app.inject({
+      method: 'PUT',
+      url: '/api/settings',
+      payload: { defaultModel: null, defaultThinkingLevel: null },
+    });
+    expect(cleared.statusCode).toBe(200);
+    expect(cleared.json()).toEqual({ defaults: { model: null, thinkingLevel: null } });
+    const clearedFile = JSON.parse(await readFile(settingsPath, 'utf8'));
+    expect(clearedFile.theme).toBe('dark');
+    expect(clearedFile.packages).toEqual(['npm:pi-subagents']);
+    expect(clearedFile.defaultProvider).toBeUndefined();
+    expect(clearedFile.defaultModel).toBeUndefined();
+    expect(clearedFile.defaultThinkingLevel).toBeUndefined();
+  });
+
+  it('rejects non-catalog default models and malformed Pi settings', async () => {
+    const settingsPath = join(root, 'settings.json');
+    const unavailable = await app.inject({
+      method: 'PUT',
+      url: '/api/settings',
+      payload: { defaultModel: 'openrouter/anthropic/claude-sonnet-5' },
+    });
+    expect(unavailable.statusCode).toBe(503);
+    expect(unavailable.json().error.code).toBe('model_catalog_unavailable');
+
+    await writeFile(settingsPath, '{not json');
+    const malformedRead = await app.inject({ method: 'GET', url: '/api/settings' });
+    expect(malformedRead.statusCode).toBe(409);
+    expect(malformedRead.json().error.code).toBe('settings_invalid');
+
+    await writeFile(settingsPath, JSON.stringify({ theme: 'dark' }));
+    await mkdir(join(root, 'bin'), { recursive: true });
+    await writeFile(
+      join(root, 'bin', 'pi'),
+      '#!/bin/sh\nprintf "provider  model  context\\nopenrouter  z-ai/glm-latest  1M\\n"\n',
+      { mode: 0o755 },
+    );
+    const unknown = await app.inject({
+      method: 'PUT',
+      url: '/api/settings',
+      payload: { defaultModel: 'openrouter/not-in-catalog' },
+    });
+    expect(unknown.statusCode).toBe(400);
+    expect(unknown.json().error.code).toBe('unknown_model');
+    expect(JSON.parse(await readFile(settingsPath, 'utf8'))).toEqual({ theme: 'dark' });
+  });
+
   it('shows an explicit rename label and rejects unsafe or invalid names', async () => {
     process.env.FAKE_HERDR_LABELS = JSON.stringify({ 'hurrdurr.rename': 'Renamed elsewhere' });
     const bootstrap = await app.inject({ method: 'GET', url: '/api/bootstrap' });

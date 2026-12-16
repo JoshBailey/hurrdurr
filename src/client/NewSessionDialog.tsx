@@ -12,12 +12,14 @@ import { ModelPicker } from './ModelPicker';
 export function NewSessionDialog({
   projects,
   models = [],
+  defaultModel,
   busy,
   onCancel,
   onCreate,
 }: {
   projects: ProjectInfo[];
   models?: ModelInfo[];
+  defaultModel?: string;
   busy: boolean;
   onCancel: () => void;
   onCreate: (input: { cwd: string; name?: string; model?: string; initialPrompt?: string }) => void;
@@ -136,7 +138,13 @@ export function NewSessionDialog({
           <details className="advanced-options">
             <summary>Advanced options</summary>
             <div className="advanced-options-body">
-              <ModelPicker models={models} model={model} onModelChange={setModel} optional />
+              <ModelPicker
+                models={models}
+                model={model}
+                onModelChange={setModel}
+                optional
+                placeholder={defaultModel ? `Pi default: ${defaultModel}` : 'Pi default'}
+              />
             </div>
           </details>
           <div className="dialog-actions">

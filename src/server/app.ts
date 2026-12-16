@@ -24,6 +24,7 @@ import { HerdrCommandError, HerdrClient } from './herdr';
 import { FILE_CONTENT_SECURITY_POLICY, LocalFileService } from './local-files';
 import { PiCommandCatalog } from './pi-commands';
 import { PiModelCatalog } from './pi-models';
+import { PiSettingsStore } from './pi-settings';
 import { PiSessionStore } from './pi-sessions';
 import { PromptAttachmentStore } from './prompt-attachments';
 import { PUSH_EVENT_KINDS, PushEventLog } from './push-events';
@@ -107,6 +108,10 @@ const changeModelSchema = targetSchema
   .refine((input) => Boolean(input.model || input.thinkingLevel), {
     message: 'Choose a model or a thinking level.',
   });
+const updateSettingsSchema = z.object({
+  defaultModel: modelPattern.nullable().optional(),
+  defaultThinkingLevel: z.enum(THINKING_LEVELS).nullable().optional(),
+});
 const renameSchema = targetSchema.extend({
   name: z
     .string()
@@ -207,6 +212,7 @@ export async function buildApp(config: AppConfig, dependencies: AppDependencies 
     resolve(config.piAgentDir, 'bin', 'pi'),
   );
   const models = new PiModelCatalog(resolve(config.piAgentDir, 'bin', 'pi'));
+  const settings = new PiSettingsStore(config.piAgentDir, models);
   const service = new SessionService(
     config.projectsRoot,
     herdr,
@@ -326,6 +332,10 @@ export async function buildApp(config: AppConfig, dependencies: AppDependencies 
       return { models: [] };
     }
   });
+  app.get('/api/settings', async () => ({ defaults: await settings.read() }));
+  app.put('/api/settings', async (request) => ({
+    defaults: await settings.update(updateSettingsSchema.parse(request.body)),
+  }));
   app.get('/api/sessions/live/:paneId', async (request) => {
     const { paneId } = paneParamsSchema.parse(request.params);
     const { expectedPath } = expectedPathQuerySchema.parse(request.query);

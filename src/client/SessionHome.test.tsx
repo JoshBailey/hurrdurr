@@ -35,7 +35,11 @@ function bootstrap(overrides: Partial<BootstrapData> = {}): BootstrapData {
 const onArchive = vi.fn();
 const onDelete = vi.fn();
 
-function renderHome(data: BootstrapData, onResume = vi.fn()): ReturnType<typeof vi.fn> {
+function renderHome(
+  data: BootstrapData,
+  onResume = vi.fn(),
+  onSettings = vi.fn(),
+): ReturnType<typeof vi.fn> {
   render(
     <SessionHome
       data={data}
@@ -47,6 +51,7 @@ function renderHome(data: BootstrapData, onResume = vi.fn()): ReturnType<typeof 
         disable: vi.fn(),
       }}
       onNew={vi.fn()}
+      onSettings={onSettings}
       onOpen={vi.fn()}
       onResume={onResume}
       onArchive={onArchive}
@@ -61,6 +66,18 @@ function showHistory(): void {
 }
 
 afterEach(() => cleanup());
+
+describe('SessionHome header', () => {
+  it('opens settings from the top-level header', () => {
+    const onSettings = vi.fn();
+    renderHome(bootstrap(), vi.fn(), onSettings);
+
+    const settings = screen.getByRole('button', { name: 'Settings' });
+    expect(settings.getAttribute('title')).toBe('Settings');
+    fireEvent.click(settings);
+    expect(onSettings).toHaveBeenCalledTimes(1);
+  });
+});
 
 describe('SessionHome session cards', () => {
   it('shows the message count without the first-message preview', () => {

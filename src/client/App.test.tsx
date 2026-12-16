@@ -11,6 +11,8 @@ import { requestOpenSession } from './notifications';
 const mocks = vi.hoisted(() => ({
   bootstrap: vi.fn(),
   models: vi.fn(),
+  settings: vi.fn(),
+  updateSettings: vi.fn(),
   liveDetail: vi.fn(),
   historyDetail: vi.fn(),
   workingTreeDiff: vi.fn(),
@@ -27,6 +29,8 @@ vi.mock('./api', async (importOriginal) => {
     api: {
       bootstrap: mocks.bootstrap,
       models: mocks.models,
+      settings: mocks.settings,
+      updateSettings: mocks.updateSettings,
       commands: vi.fn().mockResolvedValue({ commands: [] }),
       liveDetail: mocks.liveDetail,
       historyDetail: mocks.historyDetail,
@@ -107,6 +111,10 @@ beforeEach(() => {
   setDesktop(false);
   mocks.bootstrap.mockResolvedValue(bootstrapData);
   mocks.models.mockResolvedValue({ models: [] });
+  mocks.settings.mockResolvedValue({ defaults: { model: null, thinkingLevel: null } });
+  mocks.updateSettings
+    .mockReset()
+    .mockResolvedValue({ defaults: { model: null, thinkingLevel: null } });
   mocks.liveDetail.mockResolvedValue(sessionDetail);
   mocks.historyDetail.mockResolvedValue(sessionDetail);
   mocks.workingTreeDiff.mockResolvedValue({
@@ -187,6 +195,49 @@ describe('App desktop workspace', () => {
     expect((screen.getByRole('textbox', { name: 'Message Pi' }) as HTMLTextAreaElement).value).toBe(
       'Preserve this draft',
     );
+  });
+});
+
+describe('App settings', () => {
+  it('opens settings from the header and saves Pi defaults', async () => {
+    mocks.models.mockResolvedValue({
+      models: [
+        { provider: 'openrouter', id: '~deepseek/deepseek-flash-latest' },
+        { provider: 'openrouter', id: '~anthropic/claude-sonnet-latest' },
+      ],
+    });
+    mocks.settings.mockResolvedValue({
+      defaults: {
+        model: 'openrouter/~deepseek/deepseek-flash-latest',
+        thinkingLevel: 'medium',
+      },
+    });
+    mocks.updateSettings.mockResolvedValue({
+      defaults: {
+        model: 'openrouter/~anthropic/claude-sonnet-latest',
+        thinkingLevel: 'high',
+      },
+    });
+    render(<App />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Settings' }));
+    const modelInput = (await screen.findByLabelText(/^Default model/)) as HTMLInputElement;
+    await waitFor(() =>
+      expect(modelInput.value).toBe('openrouter/~deepseek/deepseek-flash-latest'),
+    );
+    fireEvent.change(modelInput, {
+      target: { value: 'openrouter/~anthropic/claude-sonnet-latest' },
+    });
+    fireEvent.change(screen.getByLabelText(/^Default effort/), { target: { value: 'high' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+
+    await waitFor(() =>
+      expect(mocks.updateSettings).toHaveBeenCalledWith({
+        defaultModel: 'openrouter/~anthropic/claude-sonnet-latest',
+        defaultThinkingLevel: 'high',
+      }),
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 });
 

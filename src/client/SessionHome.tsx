@@ -17,6 +17,17 @@ function ArchiveIcon() {
   );
 }
 
+function SettingsIcon() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 16 16" width="18" height="18" focusable="false">
+      <path
+        d="M6.6 1.5h2.8l.35 1.82c.38.13.74.32 1.07.56l1.72-.68 1.4 2.42-1.36 1.26c.04.2.06.41.06.62s-.02.42-.06.62l1.36 1.26-1.4 2.42-1.72-.68c-.33.24-.69.43-1.07.56l-.35 1.82H6.6l-.35-1.82a5.1 5.1 0 0 1-1.07-.56l-1.72.68-1.4-2.42 1.36-1.26A3.7 3.7 0 0 1 3.36 7.5c0-.21.02-.42.06-.62L2.06 5.62l1.4-2.42 1.72.68c.33-.24.69-.43 1.07-.56L6.6 1.5Zm1.4 3.75a2.25 2.25 0 1 0 0 4.5 2.25 2.25 0 0 0 0-4.5Z"
+        fill="currentColor"
+      />
+    </svg>
+  );
+}
+
 function DeleteIcon() {
   return (
     <svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16" focusable="false">
@@ -125,6 +136,7 @@ export function SessionHome({
   desktop = false,
   selectedSessionId,
   onNew,
+  onSettings,
   onOpen,
   onResume,
   onArchive,
@@ -136,6 +148,7 @@ export function SessionHome({
   desktop?: boolean;
   selectedSessionId?: string;
   onNew: () => void;
+  onSettings: () => void;
   onOpen: (session: SessionSummary) => void;
   onResume: (path: string) => void;
   onArchive?: (session: SessionSummary) => void;
@@ -165,7 +178,18 @@ export function SessionHome({
           <img className="brand-avatar" src="/icons/icon-192.png" alt="" />
           <h1>hurrdurr</h1>
         </div>
-        <NotificationToggle controls={notifications} />
+        <div className="home-actions">
+          <button
+            className="settings-toggle"
+            type="button"
+            onClick={onSettings}
+            aria-label="Settings"
+            title="Settings"
+          >
+            <SettingsIcon />
+          </button>
+          <NotificationToggle controls={notifications} />
+        </div>
       </header>
       <div className="home-controls">
         <div className="segmented" aria-label="Session type">

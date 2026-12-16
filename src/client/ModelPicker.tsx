@@ -3,7 +3,7 @@ import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 
 import { THINKING_LEVELS, type ModelInfo, type ThinkingLevel } from '../shared/types';
 import { searchModels } from './model-search';
 
-const THINKING_LABELS: Record<ThinkingLevel, string> = {
+export const THINKING_LABELS: Record<ThinkingLevel, string> = {
   off: 'Off',
   minimal: 'Minimal',
   low: 'Low',
@@ -28,6 +28,7 @@ export function ModelPicker({
   onModelChange,
   optional = false,
   autoFocus = false,
+  label = 'Model',
   placeholder = 'Pi default',
   thinkingLevel,
   onThinkingLevelChange,
@@ -36,6 +37,7 @@ export function ModelPicker({
   model: string;
   onModelChange: (value: string) => void;
   optional?: boolean;
+  label?: string;
   autoFocus?: boolean;
   placeholder?: string;
   thinkingLevel?: ThinkingLevel | '';
@@ -129,7 +131,7 @@ export function ModelPicker({
       <div className="model-field" ref={fieldRef}>
         <label>
           <span className="field-label" id={labelId}>
-            Model{' '}
+            {label}{' '}
             {optional && (
               <span className="optional" aria-hidden="true">
                 optional

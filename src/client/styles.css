@@ -239,6 +239,28 @@ summary:focus-visible,
 .icon-button:hover {
   background: var(--surface-raised);
 }
+.home-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+.settings-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  flex: 0 0 44px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--muted);
+}
+.settings-toggle:hover:not(:disabled) {
+  background: var(--surface-raised);
+  color: var(--text);
+}
 .notification-controls {
   position: relative;
   display: inline-flex;
@@ -3157,6 +3179,25 @@ button.subagent-panel-row[aria-expanded='true'] {
   grid-template-columns: 1fr 1.5fr;
   gap: 10px;
   margin-top: 5px;
+}
+.settings-model-field {
+  display: grid;
+  gap: 8px;
+}
+.settings-clear-button {
+  justify-self: start;
+  min-height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 650;
+}
+.settings-clear-button:hover:not(:disabled) {
+  background: var(--surface-raised);
+  color: var(--text);
 }
 .confirm-dialog {
   width: min(100%, 440px);
