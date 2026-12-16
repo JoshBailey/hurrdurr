@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { NewSessionDialog } from './NewSessionDialog';
@@ -156,5 +157,66 @@ describe('NewSessionDialog', () => {
     fireEvent.keyDown(screen.getByLabelText(/^Initial prompt/), { key: 'Enter' });
 
     expect(onCreate).not.toHaveBeenCalled();
+  });
+
+  it('creates a repository and selects it as the session project', async () => {
+    const onCreateRepository = vi.fn().mockResolvedValue({
+      name: 'gamma',
+      path: '/tmp/gamma',
+    });
+    function Harness() {
+      const [availableProjects, setAvailableProjects] = useState(projects);
+      return (
+        <NewSessionDialog
+          projects={availableProjects}
+          busy={false}
+          onCancel={vi.fn()}
+          onCreate={vi.fn()}
+          onCreateRepository={async (input) => {
+            const project = await onCreateRepository(input);
+            setAvailableProjects((current) => [...current, project]);
+            return project;
+          }}
+        />
+      );
+    }
+    render(<Harness />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'New repository' }));
+    fireEvent.change(screen.getByLabelText('Repository name'), {
+      target: { value: 'gamma' },
+    });
+    fireEvent.change(screen.getByLabelText('Visibility'), { target: { value: 'public' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create repository' }));
+
+    await waitFor(() =>
+      expect(onCreateRepository).toHaveBeenCalledWith({ name: 'gamma', visibility: 'public' }),
+    );
+    const projectSelect = screen.getByRole('combobox', { name: 'Project' }) as HTMLSelectElement;
+    expect(projectSelect.value).toBe('/tmp/gamma');
+    expect(screen.queryByLabelText('Repository name')).toBeNull();
+  });
+
+  it('keeps the repository form open when creation fails', async () => {
+    const onCreateRepository = vi.fn().mockRejectedValue(new Error('GitHub failed.'));
+    render(
+      <NewSessionDialog
+        projects={projects}
+        busy={false}
+        onCancel={vi.fn()}
+        onCreate={vi.fn()}
+        onCreateRepository={onCreateRepository}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'New repository' }));
+    fireEvent.change(screen.getByLabelText('Repository name'), {
+      target: { value: 'gamma' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Create repository' }));
+
+    await waitFor(() => expect(onCreateRepository).toHaveBeenCalled());
+    expect((screen.getByLabelText('Repository name') as HTMLInputElement).value).toBe('gamma');
+    expect(screen.getByRole('button', { name: 'Create repository' })).toBeTruthy();
   });
 });

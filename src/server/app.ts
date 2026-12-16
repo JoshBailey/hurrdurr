@@ -29,6 +29,7 @@ import { PiSessionStore } from './pi-sessions';
 import { PromptAttachmentStore } from './prompt-attachments';
 import { PUSH_EVENT_KINDS, PushEventLog } from './push-events';
 import { PushService, type PushSender } from './push-service';
+import { RepositoryService } from './repositories';
 import { SessionService } from './session-service';
 import { SessionWorkspaceStore } from './session-workspaces';
 import { StatusMonitor } from './status-monitor';
@@ -47,6 +48,18 @@ const createSchema = z.object({
   name: z.string().trim().max(100).optional(),
   model: modelPattern.optional(),
   initialPrompt: z.string().trim().max(100_000).optional(),
+});
+const createRepositorySchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(1, 'Enter a repository name.')
+    .max(100, 'Repository names are limited to 100 characters.')
+    .regex(
+      /^[A-Za-z0-9][A-Za-z0-9._-]*$/,
+      'Use letters, digits, dots, underscores, or hyphens, starting with a letter or digit.',
+    ),
+  visibility: z.enum(['private', 'public']).optional(),
 });
 const resumeSchema = z.object({ path: z.string().min(1).max(4096) });
 const promptAttachmentSchema = z.object({
@@ -222,6 +235,7 @@ export async function buildApp(config: AppConfig, dependencies: AppDependencies 
     new PromptAttachmentStore(resolve(config.stateDir, 'attachments')),
     new PiCommandCatalog(config.piAgentDir),
   );
+  const repositories = new RepositoryService(config.projectsRoot, config.ghBin);
   const files = new LocalFileService(config.fileRoots);
   const watcher = new SessionFileWatcher();
   // Names are appended as session_info entries, which do not change the live revision.
@@ -265,6 +279,11 @@ export async function buildApp(config: AppConfig, dependencies: AppDependencies 
 
   app.get('/api/health', async () => ({ ok: true }));
   app.get('/api/bootstrap', async () => service.bootstrap());
+  app.post('/api/projects', async (request, reply) => {
+    const project = await repositories.create(createRepositorySchema.parse(request.body));
+    reply.code(201);
+    return { ok: true, project };
+  });
   app.get('/api/push/key', async () => ({ publicKey: push.publicKey }));
   app.post('/api/push/subscriptions', async (request) => {
     const subscription = await push.addSubscription(pushSubscriptionSchema.parse(request.body));

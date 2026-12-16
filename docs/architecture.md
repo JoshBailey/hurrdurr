@@ -74,35 +74,36 @@ mutation on purpose.
 
 ## Server module map
 
-| File                               | Responsibility                                                                         |
-| ---------------------------------- | -------------------------------------------------------------------------------------- |
-| `src/server/index.ts`              | Process entry: config, listen, signal handling.                                        |
-| `src/server/app.ts`                | Composition root, zod schemas, hooks, all routes, SSE, error mapping, static hosting.  |
-| `src/server/config.ts`             | `AppConfig`, env parsing, file-root allowlist defaults.                                |
-| `src/server/herdr.ts`              | Only Herdr Core boundary: CLI adapter, terminal normalization, Pi identity discovery.  |
-| `src/server/pi-sessions.ts`        | Pi JSONL discovery, active-branch projection, usage/context math, path authorization.  |
-| `src/server/session-service.ts`    | Live-session mapping, mutation guards, orchestration, bootstrap aggregation.           |
-| `src/server/session-workspaces.ts` | Per-session worktrees, branches, metadata, archive/activate/remove.                    |
-| `src/server/git.ts`                | Only `git` spawn surface; bounded output, timeouts, exit-code policy.                  |
-| `src/server/git-diff.ts`           | Baseline-relative session patch including untracked files.                             |
-| `src/server/prompt-attachments.ts` | Decode/stage prompt attachments, format prompt text with paths.                        |
-| `src/server/local-files.ts`        | Read-only allowlisted file reads for `/api/files`.                                     |
-| `src/server/transcript-images.ts`  | Content-addressed store for images embedded in Pi JSONL; serves `/api/images/:id`.     |
-| `src/server/pi-commands.ts`        | Curated Pi command policy; Pi package-resolved prompt-template/skill discovery.        |
-| `src/server/pi-models.ts`          | Parse `pi --list-models --offline` table; TTL cache.                                   |
-| `src/server/pi-settings.ts`        | Read/update Pi global default model/effort in `settings.json`, preserving other keys.  |
-| `src/server/file-watcher.ts`       | chokidar watcher over `piSessionsDir`; emits `changed` / `watch-error`.                |
-| `src/server/status-monitor.ts`     | Backend status polling that pushes notices when a session stops working.               |
-| `src/server/push-service.ts`       | VAPID keys, subscription store (`$HURRDURR_STATE_DIR/push`), Web Push delivery.        |
-| `src/server/push-events.ts`        | In-memory device-reported push milestones for `/api/push/events` diagnostics.          |
-| `src/server/errors.ts`             | `ServiceError` and `assertCondition` — the service-layer error vocabulary.             |
-| `src/shared/types.ts`              | API and transcript contracts shared by server and client.                              |
-| `src/shared/attachments.ts`        | Attachment and prompt-body limits shared by server schema and composer.                |
-| `src/shared/file-links.ts`         | Path/link classification shared by `/api/files` and Markdown rendering.                |
-| `src/shared/images.ts`             | Transcript image ID pattern and `/api/images/:id` URL builder.                         |
-| `src/shared/notifications.ts`      | Settled-status rules, transition tracker, and notice text shared by server and client. |
-| `src/shared/workspace-paths.ts`    | Display-only workspace-relative path rewriting for tool titles.                        |
-| `src/shared/run-commands.ts`       | Display-only stripping of Pi's leading absolute `cd` wrapper from run titles.          |
+| File                               | Responsibility                                                                               |
+| ---------------------------------- | -------------------------------------------------------------------------------------------- |
+| `src/server/index.ts`              | Process entry: config, listen, signal handling.                                              |
+| `src/server/app.ts`                | Composition root, zod schemas, hooks, all routes, SSE, error mapping, static hosting.        |
+| `src/server/config.ts`             | `AppConfig`, env parsing, file-root allowlist defaults.                                      |
+| `src/server/herdr.ts`              | Only Herdr Core boundary: CLI adapter, terminal normalization, Pi identity discovery.        |
+| `src/server/repositories.ts`       | Create projects beneath `PROJECTS_ROOT`: Git init, starter commit, GitHub repo, origin push. |
+| `src/server/pi-sessions.ts`        | Pi JSONL discovery, active-branch projection, usage/context math, path authorization.        |
+| `src/server/session-service.ts`    | Live-session mapping, mutation guards, orchestration, bootstrap aggregation.                 |
+| `src/server/session-workspaces.ts` | Per-session worktrees, branches, metadata, archive/activate/remove.                          |
+| `src/server/git.ts`                | Only `git` spawn surface; bounded output, timeouts, exit-code policy.                        |
+| `src/server/git-diff.ts`           | Baseline-relative session patch including untracked files.                                   |
+| `src/server/prompt-attachments.ts` | Decode/stage prompt attachments, format prompt text with paths.                              |
+| `src/server/local-files.ts`        | Read-only allowlisted file reads for `/api/files`.                                           |
+| `src/server/transcript-images.ts`  | Content-addressed store for images embedded in Pi JSONL; serves `/api/images/:id`.           |
+| `src/server/pi-commands.ts`        | Curated Pi command policy; Pi package-resolved prompt-template/skill discovery.              |
+| `src/server/pi-models.ts`          | Parse `pi --list-models --offline` table; TTL cache.                                         |
+| `src/server/pi-settings.ts`        | Read/update Pi global default model/effort in `settings.json`, preserving other keys.        |
+| `src/server/file-watcher.ts`       | chokidar watcher over `piSessionsDir`; emits `changed` / `watch-error`.                      |
+| `src/server/status-monitor.ts`     | Backend status polling that pushes notices when a session stops working.                     |
+| `src/server/push-service.ts`       | VAPID keys, subscription store (`$HURRDURR_STATE_DIR/push`), Web Push delivery.              |
+| `src/server/push-events.ts`        | In-memory device-reported push milestones for `/api/push/events` diagnostics.                |
+| `src/server/errors.ts`             | `ServiceError` and `assertCondition` — the service-layer error vocabulary.                   |
+| `src/shared/types.ts`              | API and transcript contracts shared by server and client.                                    |
+| `src/shared/attachments.ts`        | Attachment and prompt-body limits shared by server schema and composer.                      |
+| `src/shared/file-links.ts`         | Path/link classification shared by `/api/files` and Markdown rendering.                      |
+| `src/shared/images.ts`             | Transcript image ID pattern and `/api/images/:id` URL builder.                               |
+| `src/shared/notifications.ts`      | Settled-status rules, transition tracker, and notice text shared by server and client.       |
+| `src/shared/workspace-paths.ts`    | Display-only workspace-relative path rewriting for tool titles.                              |
+| `src/shared/run-commands.ts`       | Display-only stripping of Pi's leading absolute `cd` wrapper from run titles.                |
 
 ### `app.ts` — HTTP surface
 
@@ -256,18 +257,23 @@ only place mutation policy lives.
    `formatPromptWithAttachments` appends the absolute paths → `herdr.prompt` → discard on
    any failure. Staged files are intentionally **not** deleted on success: Pi's `read`
    tool needs them. Nothing garbage-collects them.
-5. **Create session** — validate project (immediate child of `PROJECTS_ROOT`, inside a Git
+5. **Create repository** — validate the name → resolve the authenticated `gh` owner →
+   create the directory beneath `PROJECTS_ROOT` → `git init -b main` + starter README
+   commit → `gh repo create <owner>/<name> --private|--public` → SSH `origin` remote →
+   `git push --set-upstream origin main`. Any failure removes the local directory and
+   best-effort deletes a just-created remote.
+6. **Create session** — validate project (immediate child of `PROJECTS_ROOT`, inside a Git
    repo) → worktree/branch/baseline → `startSession` with a fresh Pi session id → optional
    prompt. **Resume** — `validatePath` → `workspaces.activate` (recreate worktree from the
    retained branch if archived) → `startSession --session <path>`.
-6. **Live updates** — `SessionFileWatcher` (chokidar, `.jsonl`, depth 2, 100ms debounce,
+7. **Live updates** — `SessionFileWatcher` (chokidar, `.jsonl`, depth 2, 100ms debounce,
    `awaitWriteFinish`) → `invalidateHistory()` and SSE `transcript-changed`; SSE also polls
    `liveRevision()` every 2s and emits `sessions-changed` when the tuple
    `[paneId, status, turn, path]` changes. The first poll never emits, so the page re-reads
    state itself when the stream opens or the page becomes visible again.
-7. **Session diff** — `liveDiff` requires the workspace worktree to be the pane's cwd
+8. **Session diff** — `liveDiff` requires the workspace worktree to be the pane's cwd
    (realpath compare), then `readSessionDiff`; `historyDiff` uses the archived branch tree.
-8. **Host file fetch** — Markdown link → `resolveFileLink` → `GET /api/files?path=&cwd=` →
+9. **Host file fetch** — Markdown link → `resolveFileLink` → `GET /api/files?path=&cwd=` →
    `LocalFileService.read`: `realpath` containment in `fileRoots`, reject `.git` path
    segments, `stat` → `O_NONBLOCK` open → `fstat` (FIFO-safe, TOCTOU-resistant),
    regular file only, 25 MiB cap, content-type/disposition/CSP `sandbox`.
@@ -278,6 +284,7 @@ only place mutation policy lives.
 | ------ | -------------------------------------------------- | ------------------------------------------------------------- |
 | GET    | `/api/health`                                      | inline `{ok:true}`                                            |
 | GET    | `/api/bootstrap`                                   | `service.bootstrap()`                                         |
+| POST   | `/api/projects`                                    | `repositories.create()` (201; validates name, `visibility`)   |
 | GET    | `/api/push/key`                                    | inline `{publicKey}`                                          |
 | POST   | `/api/push/subscriptions`                          | `push.addSubscription()` (idempotent per endpoint)            |
 | DELETE | `/api/push/subscriptions`                          | `push.removeSubscription()`                                   |
@@ -317,6 +324,7 @@ Error envelope is always `{error:{code,message}}`. Every mutating live request c
 | `main.tsx`               | Mount `<App/>`; register the service worker in production builds only.                      |
 | `App.tsx`                | All routing/selection state, bootstrap, SSE subscription, drafts, errors.                   |
 | `api.ts`                 | Typed fetch wrappers, `ApiError`, connection classification, `subscribe()`.                 |
+| `NewSessionDialog.tsx`   | Project/model selection and inline new GitHub-backed repository creation.                   |
 | `SessionHome.tsx`        | Live/history list, tabs, search, status badges, resume/archive/delete actions.              |
 | `SessionView.tsx`        | Session header, stats/context meter, approval panel, transcript/changes tabs, scroll jumps. |
 | `ModelPicker.tsx`        | Shared fuzzy model combobox + effort select for new and running sessions.                   |
@@ -443,7 +451,8 @@ dist/client/                          # Vite build output served in production
 
 ## Invariants
 
-- Herdr and git are only ever spawned with argument arrays and `shell:false`.
+- Herdr, git, and gh are only ever spawned with argument arrays and `shell:false`;
+  `gh` runs with `GH_PROMPT_DISABLED=1` and `GIT_TERMINAL_PROMPT=0`.
 - Re-read live Core state before every mutation; never trust a cached pane.
 - Never guess a session's JSONL path from cwd, title, or timestamps — only
   `pi.session`, `PI_SESSION_FILE`, or a unique intercom id resolved against Pi's header.
@@ -559,6 +568,7 @@ dist/client/                          # Vite build output served in production
 | ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
 | New endpoint or request field         | `server/app.ts` schema + handler, `client/api.ts`, `shared/types.ts`                                                   |
 | New service rule or mutation guard    | `server/session-service.ts` (`assertCondition`, `resolveTarget`)                                                       |
+| Repository creation/GitHub sync       | `server/repositories.ts`, `server/app.ts` `/api/projects`, `client/NewSessionDialog.tsx`                               |
 | New Core subcommand / argv            | `server/herdr.ts`, `test/fixtures/fake-herdr.mjs`, argv assertion                                                      |
 | Transcript item shape or tool pairing | `server/pi-sessions.ts` `projectTranscript`, `shared/types.ts`                                                         |
 | Usage/context math                    | `server/pi-sessions.ts` (`addUsage`, `projectContextUsage`)                                                            |

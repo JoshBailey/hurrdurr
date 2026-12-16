@@ -73,3 +73,10 @@ describe('loadConfig Herdr binary', () => {
     expect(loadConfig({ HERDR_BIN: '/opt/bin/herdr-core' }).herdrBin).toBe('/opt/bin/herdr-core');
   });
 });
+
+describe('loadConfig GitHub CLI binary', () => {
+  it('defaults to gh and honors an explicit GH_BIN override', () => {
+    expect(loadConfig({}).ghBin).toBe('gh');
+    expect(loadConfig({ GH_BIN: '/opt/bin/gh' }).ghBin).toBe('/opt/bin/gh');
+  });
+});

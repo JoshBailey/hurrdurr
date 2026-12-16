@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
-import { mkdtemp, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 
 import type { FastifyInstance } from 'fastify';
@@ -17,6 +17,7 @@ let root: string;
 let app: FastifyInstance;
 let sessionPath: string;
 let projectPath: string;
+let fakeGh: string;
 const fakeHerdr = resolve('test/fixtures/fake-herdr.mjs');
 const execFileAsync = promisify(execFile);
 const previousEnv = { ...process.env };
@@ -39,6 +40,17 @@ beforeEach(async () => {
     sessionPath,
     `${JSON.stringify({ type: 'session', version: 3, id: 'fixture', timestamp: '2026-01-01T00:00:00.000Z', cwd: projectPath })}\n${JSON.stringify({ type: 'message', id: 'a', parentId: null, timestamp: '2026-01-01T00:00:01.000Z', message: { role: 'user', content: 'Hello from fixture', timestamp: 1 } })}\n`,
   );
+  fakeGh = join(root, 'bin', 'gh');
+  await mkdir(dirname(fakeGh), { recursive: true });
+  await writeFile(
+    fakeGh,
+    `#!/bin/sh
+if [ -n "$FAKE_GH_LOG" ]; then printf '%s\\n' "$*" >> "$FAKE_GH_LOG"; fi
+if [ "$1" = "api" ] && [ "$2" = "user" ]; then echo "JoshBailey"; exit 0; fi
+exit 0
+`,
+    { mode: 0o755 },
+  );
   process.env.FAKE_HERDR_PANE_ID = 'w1:p1';
   process.env.FAKE_HERDR_CWD = projectPath;
   process.env.FAKE_PI_SESSION = sessionPath;
@@ -47,6 +59,7 @@ beforeEach(async () => {
   app = await buildApp(
     loadConfig({
       HERDR_BIN: fakeHerdr,
+      GH_BIN: fakeGh,
       PROJECTS_ROOT: join(root, 'projects'),
       PI_AGENT_DIR: join(root),
       HURRDURR_STATE_DIR: join(root, 'state'),
@@ -87,6 +100,74 @@ describe('API integration with isolated Herdr Core', () => {
     });
     expect(detail.statusCode).toBe(200);
     expect(detail.json().items[0]).toMatchObject({ role: 'user' });
+  });
+
+  it('creates a GitHub-backed project beneath PROJECTS_ROOT', async () => {
+    const remotesRoot = join(root, 'remotes');
+    const bare = join(remotesRoot, 'JoshBailey', 'fresh.git');
+    await mkdir(dirname(bare), { recursive: true });
+    await execFileAsync('git', ['init', '--bare', '--quiet', bare]);
+    process.env.GIT_CONFIG_COUNT = '1';
+    process.env.GIT_CONFIG_KEY_0 = `url.${remotesRoot}/.insteadOf`;
+    process.env.GIT_CONFIG_VALUE_0 = 'git@github.com:';
+    process.env.GIT_AUTHOR_NAME = 'Hurrdurr Tests';
+    process.env.GIT_AUTHOR_EMAIL = 'tests@example.invalid';
+    process.env.GIT_COMMITTER_NAME = 'Hurrdurr Tests';
+    process.env.GIT_COMMITTER_EMAIL = 'tests@example.invalid';
+    const ghLog = join(root, 'gh-project.log');
+    process.env.FAKE_GH_LOG = ghLog;
+
+    const invalid = await app.inject({
+      method: 'POST',
+      url: '/api/projects',
+      payload: { name: 'bad name' },
+    });
+    expect(invalid.statusCode).toBe(400);
+    expect(invalid.json().error.code).toBe('invalid_request');
+
+    const existing = await app.inject({
+      method: 'POST',
+      url: '/api/projects',
+      payload: { name: 'demo' },
+    });
+    expect(existing.statusCode).toBe(409);
+    expect(existing.json().error.code).toBe('repository_exists');
+
+    const created = await app.inject({
+      method: 'POST',
+      url: '/api/projects',
+      payload: { name: 'fresh', visibility: 'public' },
+    });
+    expect(created.statusCode).toBe(201);
+    const projectPathFresh = join(await realpath(join(root, 'projects')), 'fresh');
+    expect(created.json()).toEqual({
+      ok: true,
+      project: { name: 'fresh', path: projectPathFresh },
+    });
+
+    const bootstrap = await app.inject({ method: 'GET', url: '/api/bootstrap' });
+    expect(bootstrap.json().projects).toEqual([
+      { name: 'demo', path: projectPath },
+      { name: 'fresh', path: projectPathFresh },
+    ]);
+    const remote = await execFileAsync('git', [
+      '-C',
+      projectPathFresh,
+      'config',
+      '--get',
+      'remote.origin.url',
+    ]);
+    expect(remote.stdout.trim()).toBe('git@github.com:JoshBailey/fresh.git');
+    const upstream = await execFileAsync('git', [
+      '-C',
+      projectPathFresh,
+      'rev-parse',
+      '--abbrev-ref',
+      '--symbolic-full-name',
+      '@{u}',
+    ]);
+    expect(upstream.stdout.trim()).toBe('origin/main');
+    expect(await readFile(ghLog, 'utf8')).toContain('repo create JoshBailey/fresh --public');
   });
 
   it('rejects misleading diffs for legacy shared-checkout sessions', async () => {

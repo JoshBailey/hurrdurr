@@ -2,9 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import type {
   BootstrapData,
+  CreateRepositoryInput,
   CreateSessionInput,
   ModelInfo,
   PiDefaults,
+  ProjectInfo,
   SessionDetail,
   SessionSummary,
   UpdatePiSettingsInput,
@@ -625,6 +627,22 @@ export default function App() {
     }
   };
 
+  const createRepository = async (input: CreateRepositoryInput): Promise<ProjectInfo> => {
+    setBusy(true);
+    setError(undefined);
+    try {
+      const result = await api.createRepository(input);
+      const dataNow = await api.bootstrap();
+      applyBootstrap(dataNow);
+      return result.project;
+    } catch (cause) {
+      setError(errorMessage(cause));
+      throw cause;
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const saveSettings = async (input: UpdatePiSettingsInput) => {
     setBusy(true);
     setError(undefined);
@@ -791,6 +809,7 @@ export default function App() {
           busy={busy}
           onCancel={() => setNewOpen(false)}
           onCreate={create}
+          onCreateRepository={createRepository}
         />
       )}
       {settingsOpen && (

@@ -40,6 +40,7 @@ const replacements: Record<string, string> = {
       join(process.env.XDG_STATE_HOME ?? join(homedir(), '.local', 'state'), 'hurrdurr'),
   ),
   HERDR_BIN: process.env.HERDR_BIN ?? 'herdr-core',
+  GH_BIN: process.env.GH_BIN ?? 'gh',
   PUBLIC_ORIGIN_LINE: publicOrigin
     ? `Environment="PUBLIC_ORIGIN=${systemdValue(publicOrigin)}"`
     : '# Optional: Environment="PUBLIC_ORIGIN=https://your-machine.your-tailnet.ts.net"',

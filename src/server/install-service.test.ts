@@ -46,6 +46,7 @@ describe('systemd service installer', () => {
     expect(unit).toContain('PUBLIC_ORIGIN=https://agent.example.ts.net');
     expect(unit).toContain('HURRDURR_FILE_ROOTS=/srv/artifacts:/srv/screenshots');
     expect(unit).toContain('HURRDURR_PUSH_SUBJECT=mailto:hurrdurr@example.com');
+    expect(unit).toContain('GH_BIN=gh');
     expect(unit).toContain(`ExecStart=${process.execPath}`);
     expect(unit).not.toMatch(/@[A-Z_]+@/);
   });

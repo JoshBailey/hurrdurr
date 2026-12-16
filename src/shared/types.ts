@@ -155,6 +155,13 @@ export interface CreateSessionInput {
   initialPrompt?: string;
 }
 
+export type RepositoryVisibility = 'private' | 'public';
+
+export interface CreateRepositoryInput {
+  name: string;
+  visibility?: RepositoryVisibility;
+}
+
 /**
  * Pi thinking levels, ordered from the least to the most reasoning work. Pi clamps them
  * to what the selected model supports, so the UI offers the full set.

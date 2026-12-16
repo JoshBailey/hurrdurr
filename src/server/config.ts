@@ -5,6 +5,8 @@ export interface AppConfig {
   host: string;
   port: number;
   herdrBin: string;
+  /** GitHub CLI used when creating new repositories. */
+  ghBin: string;
   projectsRoot: string;
   piAgentDir: string;
   piSessionsDir: string;
@@ -58,6 +60,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     host: env.HOST ?? '127.0.0.1',
     port,
     herdrBin: env.HERDR_BIN ?? 'herdr-core',
+    ghBin: env.GH_BIN ?? 'gh',
     projectsRoot,
     piAgentDir,
     piSessionsDir: join(piAgentDir, 'sessions'),

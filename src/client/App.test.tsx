@@ -10,6 +10,7 @@ import { requestOpenSession } from './notifications';
 
 const mocks = vi.hoisted(() => ({
   bootstrap: vi.fn(),
+  createRepository: vi.fn(),
   models: vi.fn(),
   settings: vi.fn(),
   updateSettings: vi.fn(),
@@ -28,6 +29,7 @@ vi.mock('./api', async (importOriginal) => {
     ...actual,
     api: {
       bootstrap: mocks.bootstrap,
+      createRepository: mocks.createRepository,
       models: mocks.models,
       settings: mocks.settings,
       updateSettings: mocks.updateSettings,
@@ -110,6 +112,7 @@ beforeEach(() => {
   window.history.replaceState({}, '', '/');
   setDesktop(false);
   mocks.bootstrap.mockResolvedValue(bootstrapData);
+  mocks.createRepository.mockReset();
   mocks.models.mockResolvedValue({ models: [] });
   mocks.settings.mockResolvedValue({ defaults: { model: null, thinkingLevel: null } });
   mocks.updateSettings
@@ -771,6 +774,36 @@ describe('App resumed selection', () => {
 
     expect(screen.getByRole('button', { name: 'End session' })).toBeTruthy();
     expect(new URL(window.location.href).searchParams.get('session')).toBe('live:t99');
+  });
+});
+
+describe('App repository creation', () => {
+  it('creates a repository from the New Session dialog and selects it', async () => {
+    const project = { name: 'new-repo', path: '/tmp/new-repo' };
+    mocks.createRepository.mockResolvedValue({ ok: true, project });
+    mocks.bootstrap
+      .mockResolvedValueOnce(bootstrapData)
+      .mockResolvedValue({ ...bootstrapData, projects: [project] });
+
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: 'New Session' }));
+    fireEvent.click(screen.getByRole('button', { name: 'New repository' }));
+    fireEvent.change(screen.getByLabelText('Repository name'), {
+      target: { value: 'new-repo' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Create repository' }));
+
+    await waitFor(() =>
+      expect(mocks.createRepository).toHaveBeenCalledWith({
+        name: 'new-repo',
+        visibility: 'private',
+      }),
+    );
+    await waitFor(() =>
+      expect((screen.getByRole('combobox', { name: 'Project' }) as HTMLSelectElement).value).toBe(
+        '/tmp/new-repo',
+      ),
+    );
   });
 });
 

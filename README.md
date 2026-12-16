@@ -34,6 +34,11 @@ rather than mirroring the whole terminal.
   its model from this machine's Pi catalog with fuzzy search (for example
   "deepseek latest"), with an explicit session ID and an isolated Git worktree
   that maps to structured history as soon as Pi persists it.
+- Create a new GitHub-backed repository from the New Session dialog. Hurrdurr
+  creates the project directory, commits a starter `README.md` on `main`,
+  creates the GitHub repository as private or public, configures an SSH
+  `origin` remote, and pushes `main` with upstream tracking so the project syncs
+  like existing projects.
 - Resume any historical Pi JSONL session in a new Herdr Core terminal and
   managed worktree. Resuming an archived session recreates its worktree from
   the retained session branch.
@@ -150,6 +155,8 @@ at 1440×900 and mobile screenshots at 390×844.
 
 - Node.js 22 or newer
 - Git with worktree support available on the host for isolated session diffs
+- GitHub CLI (`gh`) installed and authenticated for the service user, with SSH
+  access to GitHub, to create new repositories
 - Herdr Core 0.1.20 or a compatible newer release
 - Pi session JSONL compatible with the installed Pi CLI. The backend uses the
   `@earendil-works/pi-coding-agent` parser at `^1.10.0` (matching the current Pi 1.10.0);
@@ -181,6 +188,7 @@ systemd unit.
 | Variable                | Default                                       | Purpose                                                  |
 | ----------------------- | --------------------------------------------- | -------------------------------------------------------- |
 | `HERDR_BIN`             | `herdr-core`                                  | Herdr Core executable                                    |
+| `GH_BIN`                | `gh`                                          | GitHub CLI used when creating new repositories           |
 | `HOST`                  | `127.0.0.1`                                   | Backend listen address; keep loopback-only               |
 | `PORT`                  | `8787`                                        | Backend port                                             |
 | `PROJECTS_ROOT`         | `~/projects`                                  | Only immediate children can host new sessions            |
@@ -189,6 +197,18 @@ systemd unit.
 | `HURRDURR_STATE_DIR`    | `${XDG_STATE_HOME:-~/.local/state}/hurrdurr`  | Workspaces, attachments, and extracted transcript images |
 | `PUBLIC_ORIGIN`         | unset                                         | Optional HTTPS origin allowed for mutations              |
 | `HURRDURR_PUSH_SUBJECT` | `PUBLIC_ORIGIN`, else `mailto:hurrdurr@$USER` | VAPID contact address sent to the browser push service   |
+
+### New repositories
+
+New repositories are created beneath `PROJECTS_ROOT` from the **New repository**
+control in the New Session dialog. The server validates the name, initializes a
+local Git repository on `main` with a starter `README.md` and initial commit,
+creates the GitHub repository through `gh repo create` (private by default), adds
+`git@github.com:<owner>/<name>.git` as `origin`, and pushes `main` with
+`--set-upstream`. The new project is selected for the session immediately. If
+creation or push fails, the local directory and any just-created remote are
+rolled back. The service user must have `gh auth login` completed and SSH access
+to GitHub; otherwise repository creation reports an actionable error in the app.
 
 ### Session workspaces
 
@@ -243,8 +263,8 @@ systemctl --user enable --now hurrdurr.service
 ```
 
 `PUBLIC_ORIGIN` is optional but recommended. `PROJECTS_ROOT`, `PI_AGENT_DIR`,
-`HURRDURR_STATE_DIR`, `HURRDURR_FILE_ROOTS`, `HURRDURR_PUSH_SUBJECT`, `HERDR_BIN`, `HOST`,
-and `PORT` can be overridden in the same command.
+`HURRDURR_STATE_DIR`, `HURRDURR_FILE_ROOTS`, `HURRDURR_PUSH_SUBJECT`, `HERDR_BIN`, `GH_BIN`,
+`HOST`, and `PORT` can be overridden in the same command.
 `SYSTEMD_USER_DIR` changes where the unit is written, which is also useful for
 installer testing.
 

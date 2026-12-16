@@ -1,8 +1,10 @@
 import type {
   BootstrapData,
   ChangeSessionModelInput,
+  CreateRepositoryInput,
   CreateSessionInput,
   ModelInfo,
+  ProjectInfo,
   MutationResult,
   PiDefaults,
   PromptAttachment,
@@ -266,6 +268,8 @@ export const api = {
   },
   create: (input: CreateSessionInput) =>
     request<MutationResult & { paneId: string }>('/api/sessions', post(input)),
+  createRepository: (input: CreateRepositoryInput) =>
+    request<MutationResult & { project: ProjectInfo }>('/api/projects', post(input)),
   resume: (path: string) =>
     request<MutationResult & { paneId: string }>('/api/sessions/resume', post({ path })),
   prompt: (session: SessionSummary, text: string, attachments: PromptAttachment[] = []) =>
