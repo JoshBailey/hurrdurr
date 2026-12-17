@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 
 import type { ToolItem, TranscriptItem } from '../shared/types';
 
@@ -190,7 +190,9 @@ function projectTasks(items: TranscriptItem[]): SessionTask[] {
 
 export function TaskPanel({ items }: { items: TranscriptItem[] }) {
   const tasks = useMemo(() => projectTasks(items), [items]);
+  const [expanded, setExpanded] = useState(true);
   const panelRef = useRef<HTMLElement>(null);
+  const listId = useId();
   const stateRevision = tasks.map((task) => `${task.key}:${task.status}`).join('\n');
 
   useEffect(() => {
@@ -201,11 +203,27 @@ export function TaskPanel({ items }: { items: TranscriptItem[] }) {
   if (!tasks.length) return null;
 
   return (
-    <section className="task-panel" aria-label="Session tasks" tabIndex={0} ref={panelRef}>
-      <div className="task-panel-heading">
-        <strong>Tasks</strong>
-      </div>
-      <ul className="task-panel-list" aria-label="Task list">
+    <section
+      className="task-panel"
+      aria-label="Session tasks"
+      tabIndex={expanded ? 0 : -1}
+      ref={panelRef}
+    >
+      <button
+        className="task-panel-heading"
+        type="button"
+        aria-expanded={expanded}
+        aria-controls={listId}
+        onClick={() => setExpanded((value) => !value)}
+      >
+        <span className="subagent-panel-title">
+          <span className="subagent-panel-chevron" aria-hidden="true">
+            ▸
+          </span>
+          <strong>Tasks</strong>
+        </span>
+      </button>
+      <ul className="task-panel-list" id={listId} aria-label="Task list" hidden={!expanded}>
         {tasks.map((task) => (
           <li className={`task-panel-item ${taskStatusClass(task.status)}`} key={task.key}>
             <span className="task-panel-subject">{task.subject}</span>

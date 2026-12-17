@@ -586,7 +586,9 @@ function CollapsibleToolHeader({
           {visibleTarget && <code>{visibleTarget}</code>}
         </span>
         {status && <ToolStatusIcon status={status} />}
-        <span className="tool-disclosure">{expanded ? 'Hide' : 'Details'}</span>
+        <span className="tool-disclosure" aria-hidden="true">
+          ▸
+        </span>
       </button>
     </header>
   );

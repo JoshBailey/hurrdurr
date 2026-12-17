@@ -329,7 +329,9 @@ export function SubagentActionCard({ tool }: { tool: ToolItem }) {
           </span>
           {outcome && <span className="subagent-action-outcome">{outcome}</span>}
           {icon && <SubagentStatusIcon status={icon} />}
-          <span className="tool-disclosure">{expanded ? 'Hide' : 'Details'}</span>
+          <span className="tool-disclosure" aria-hidden="true">
+            ▸
+          </span>
         </button>
       </header>
       {expanded && (

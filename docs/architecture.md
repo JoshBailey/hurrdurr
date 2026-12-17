@@ -386,17 +386,21 @@ Error envelope is always `{error:{code,message}}`. Every mutating live request c
 
 `SessionDetail.items` → `Transcript`:
 
-- `message` → `MessageCard` (`You`, `Pi`, compaction, branch summary, custom type);
-  user messages go through `UserContent` (fenced code, attached-file footer, skill blocks).
-  Assistant messages split into muted `.message-thinking` reasoning segments and a
-  left-aligned `.assistant-content` bubble that mirrors the user bubble.
+- `message` → `MessageCard` (no role caption for chat turns; compaction, branch summary,
+  and custom messages keep their caption). User messages go through `UserContent` (fenced
+  code, attached-file footer, skill blocks). Assistant messages split into muted
+  `.message-thinking` reasoning segments and a left-aligned `.assistant-content` bubble
+  that mirrors the user bubble. Tool cards share the assistant response column via the
+  `.transcript` `--assistant-inset` variable.
 - `tool` → `SubagentActionCard` when it is a subagent control call, else `StandardToolCard`
-  (`presentTool` derives kind/action/target; bash/read/search/fetch/generic are collapsible;
-  images force expansion; diffs and JSON use `DiffPatch`/`JsonBlock`).
+  (`presentTool` derives kind/action/target; bash/read/search/fetch/generic are collapsible
+  with a caret disclosure; images force expansion; diffs and JSON use
+  `DiffPatch`/`JsonBlock`).
 - `bash` → `BashCard`.
 - Items consumed by `TaskPanel` (`isDedicatedTaskTool`) or `SubagentPanel`
   (`isDedicatedSubagentItem`) are filtered out — but only when successful, so failed
-  dedicated tools still render as visible cards.
+  dedicated tools still render as visible cards. Both panels collapse from their heading;
+  running subagent rows expand to show the full delegated prompt.
 - Markdown never enables raw HTML. Safety comes from the `a`/`img` component overrides that
   call `resolveFileLink`; unresolved links degrade to a path chip.
 - Every rendered anchor uses `target="_blank"` with `rel="noopener noreferrer"`, including

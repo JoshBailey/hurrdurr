@@ -226,6 +226,25 @@ describe('SubagentPanel', () => {
     ).toBeDefined();
   });
 
+  it('expands an in-progress subagent to show its full prompt', () => {
+    const longPrompt =
+      'Inspect every renderer entry point and report the exact parent/child wiring, including any cases where the delegated prompt is longer than the single-line preview so the row has more text than it can display in the collapsed panel.';
+    const { container } = renderExpanded([asyncLaunch({ agent: 'Explore', task: longPrompt })]);
+
+    expect(container.querySelector('.subagent-prompt-text')).toBeNull();
+    const collapseTarget = screen.getByText(/^Inspect every renderer entry point/, {
+      selector: '.subagent-panel-task',
+    });
+    expect(collapseTarget.textContent?.endsWith('…')).toBe(true);
+
+    const toggle = screen.getByRole('button', { name: /^Show prompt for Explore: running$/ });
+    fireEvent.click(toggle);
+
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(container.querySelector('.subagent-prompt-text')?.textContent).toBe(longPrompt);
+    expect(screen.getByRole('button', { name: /^Hide prompt for Explore: running$/ })).toBe(toggle);
+  });
+
   it('summarizes the fleet with running agents and elapsed time', () => {
     const launch = makeTool(
       { agent: 'reviewer', task: 'Audit the server' },

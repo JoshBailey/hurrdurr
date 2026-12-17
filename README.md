@@ -64,6 +64,8 @@ at 1440×900 and mobile screenshots at 390×844.
 
 ![Desktop session workspace with a persistent session sidebar, conversation, and session diff](docs/screenshots/desktop-workspace.png)
 
+![Desktop transcript with unlabeled chat turns, tool cards aligned to assistant bubbles, caret disclosures, and a collapsible task pane](docs/screenshots/transcript-tool-alignment.png)
+
 ### Mobile
 
 | Session launcher                                                                                                       | Rich conversation                                                                                             |
@@ -71,6 +73,8 @@ at 1440×900 and mobile screenshots at 390×844.
 | ![Live session list with status badge](docs/screenshots/session-list.png)                                              | ![Collapsed Run and Read cards, pinned task progress, and mobile composer](docs/screenshots/conversation.png) |
 | **Session changes**                                                                                                    | **Tool and task details**                                                                                     |
 | ![Session changes with file totals, branch details, and highlighted code diff](docs/screenshots/working-tree-diff.png) | ![Edit tool with highlighted diff and pinned task status](docs/screenshots/tool-diff.png)                     |
+
+![Mobile view with a collapsed task pane and an expanded running subagent prompt](docs/screenshots/subagent-prompt-task-pane.png)
 
 ### Pi command palette
 

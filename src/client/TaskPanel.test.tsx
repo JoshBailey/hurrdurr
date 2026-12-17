@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import type { ToolItem } from '../shared/types';
@@ -52,6 +52,24 @@ describe('TaskPanel', () => {
     ).toBeNull();
     expect(within(panel).queryByRole('heading')).toBeNull();
     expect(within(panel).queryByText('1 task')).toBeNull();
+  });
+
+  it('collapses and expands the task list from its header', () => {
+    render(<TaskPanel items={[createdTask()]} />);
+
+    const toggle = screen.getByRole('button', { name: 'Tasks' });
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByRole('list', { name: 'Task list' })).toBeDefined();
+
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByRole('list', { name: 'Task list' })).toBeNull();
+    expect(screen.queryByRole('img', { name: 'Pending' })).toBeNull();
+
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByRole('list', { name: 'Task list' })).toBeDefined();
+    expect(screen.getByRole('img', { name: 'Pending' })).toBeDefined();
   });
 
   it('shows task creation progress and reconciles the returned task ID', () => {

@@ -1011,9 +1011,14 @@ summary:focus-visible,
   background: color-mix(in srgb, var(--iris-fill) 80%, var(--rp-text));
 }
 .transcript {
+  --assistant-inset: 12vw;
   width: min(100%, 820px);
   margin: 0 auto;
   padding: 18px 12px 30px;
+}
+/* Tool cards share the assistant response column width and right alignment. */
+.transcript > .tool-call {
+  margin-right: var(--assistant-inset);
 }
 .transcript:has(+ .working-indicator) {
   padding-bottom: 0;
@@ -1033,7 +1038,7 @@ summary:focus-visible,
   margin-left: 12vw;
 }
 .message.assistant {
-  margin-right: 12vw;
+  margin-right: var(--assistant-inset);
 }
 .message.user .user-content {
   /* Mirror the idle submit button: the accent fill with its paired ink keeps the user's
@@ -1439,14 +1444,19 @@ summary:focus-visible,
   margin-top: -3px;
 }
 .tool-disclosure {
+  display: inline-block;
   flex: none;
   margin-left: auto;
   padding-top: 0;
   color: var(--accent);
-  font-size: 10px;
-  /* Match the title line box so the disclosure sits on the first title line. */
+  font-size: 12px;
+  /* Match the title line box so the caret sits on the first title line. */
   line-height: 18px;
-  font-weight: 700;
+  transform-origin: 50% 50%;
+  transition: transform 120ms ease;
+}
+.tool-card-toggle[aria-expanded='true'] .tool-disclosure {
+  transform: rotate(90deg);
 }
 .subagent-action .tool-title {
   overflow: hidden;
@@ -1676,6 +1686,19 @@ button.subagent-panel-row[aria-expanded='true'] {
   padding: 8px 0 2px;
   border-top: 1px dashed var(--border);
 }
+.subagent-prompt {
+  margin: 0 0 6px;
+  padding: 8px 0 2px;
+  border-top: 1px dashed var(--border);
+}
+.subagent-prompt-text {
+  margin: 0;
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
 .subagent-report-text {
   max-height: min(45vh, 420px);
   overflow-y: auto;
@@ -1805,14 +1828,16 @@ button.subagent-panel-row[aria-expanded='true'] {
   color: var(--muted);
   font-size: 11px;
 }
-.subagent-panel-heading {
+.subagent-panel-heading,
+.task-panel-heading {
   border: 0;
   border-radius: 0;
   font: inherit;
   text-align: left;
   transition: background 120ms ease;
 }
-.subagent-panel-heading:hover {
+.subagent-panel-heading:hover,
+.task-panel-heading:hover {
   background: var(--surface-raised);
 }
 .subagent-panel-title {
@@ -1829,7 +1854,8 @@ button.subagent-panel-row[aria-expanded='true'] {
   transform-origin: 50% 50%;
   transition: transform 120ms ease;
 }
-.subagent-panel-heading[aria-expanded='true'] .subagent-panel-chevron {
+.subagent-panel-heading[aria-expanded='true'] .subagent-panel-chevron,
+.task-panel-heading[aria-expanded='true'] .subagent-panel-chevron {
   transform: rotate(90deg);
 }
 .subagent-panel-heading strong,
@@ -3590,11 +3616,11 @@ button.subagent-panel-row[aria-expanded='true'] {
   .desktop-transcript-panel .composer {
     width: 100%;
   }
+  .desktop-transcript-panel .transcript {
+    --assistant-inset: min(12%, 80px);
+  }
   .desktop-transcript-panel .message.user {
     margin-left: min(12%, 80px);
-  }
-  .desktop-transcript-panel .message.assistant {
-    margin-right: min(12%, 80px);
   }
   .desktop-session-content > .working-tree-view {
     min-width: 0;

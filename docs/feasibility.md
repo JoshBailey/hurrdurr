@@ -74,8 +74,9 @@ and per-child states even when Pi marks those context notices `display: false`.
 Their structured details are retained by the API projection, and the panel splits
 their plain-text body into the delegated result and the per-child output previews
 that Pi-subagents only inline in that notice, dropping the correlation footer the
-parent agent needs. Rows also show a delegated-task snippet and the fleet span from
-launch and settlement timestamps. Other hidden custom messages remain omitted, and
+parent agent needs. Rows also show a delegated-task snippet (expanding a non-finished row reveals the full
+prompt), the task panel collapses from its header, and the fleet span comes from launch
+and settlement timestamps. Other hidden custom messages remain omitted, and
 Hurrdurr does not read async run-state files, subscribe to child activity, or expose
 subagent mutation controls.
 

@@ -86,19 +86,19 @@ function AssistantContent({ content, cwd }: { content: DisplayContent[]; cwd?: s
 // Items keep their identity across refreshes (see transcript-items.ts), so memoizing here
 // is what stops a live session from re-parsing every Markdown block on each update.
 const MessageCard = memo(function MessageCard({ item, cwd }: { item: MessageItem; cwd?: string }) {
+  // User and assistant bubbles already read as chat turns; only non-chat transcript
+  // entries need a role caption so their origin stays clear.
   const label =
-    item.role === 'user'
-      ? 'You'
-      : item.role === 'assistant'
-        ? 'Pi'
-        : item.role === 'compaction'
-          ? 'Context compacted'
-          : item.role === 'branchSummary'
-            ? 'Branch summary'
-            : (item.customType ?? 'Extension');
+    item.role === 'compaction'
+      ? 'Context compacted'
+      : item.role === 'branchSummary'
+        ? 'Branch summary'
+        : item.role === 'custom'
+          ? (item.customType ?? 'Extension')
+          : undefined;
   return (
     <article className={`message ${item.role}`} data-role={item.role}>
-      <div className="message-label">{label}</div>
+      {label && <div className="message-label">{label}</div>}
       {item.role === 'user' ? (
         <UserContent content={item.content} cwd={cwd} />
       ) : item.role === 'assistant' ? (

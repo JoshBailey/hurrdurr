@@ -725,7 +725,45 @@ describe('Transcript assistant messages', () => {
       .filter((child) => !child.classList.contains('message-label'))
       .map((child) => (child.classList.contains('message-thinking') ? 'thinking' : 'bubble'));
     expect(kinds).toEqual(['bubble', 'thinking', 'bubble']);
-    expect(article?.textContent).toBe('PiFirst.Reconsider.Second.');
+    expect(article?.textContent).toBe('First.Reconsider.Second.');
+  });
+
+  it('omits You/Pi labels for chat turns but keeps captions on non-chat entries', () => {
+    const { container } = render(
+      <Transcript
+        items={[
+          {
+            id: 'user',
+            type: 'message',
+            role: 'user',
+            content: [{ type: 'text', text: 'Hello' }],
+            timestamp: 1,
+          },
+          {
+            id: 'assistant',
+            type: 'message',
+            role: 'assistant',
+            content: [{ type: 'text', text: 'Hi' }],
+            timestamp: 2,
+          },
+          {
+            id: 'compaction',
+            type: 'message',
+            role: 'compaction',
+            content: [{ type: 'text', text: 'Summary' }],
+            timestamp: 3,
+          },
+        ]}
+      />,
+    );
+
+    expect(container.querySelector('.message.user .message-label')).toBeNull();
+    expect(container.querySelector('.message.assistant .message-label')).toBeNull();
+    expect(container.querySelector('.message.compaction .message-label')?.textContent).toBe(
+      'Context compacted',
+    );
+    expect(screen.queryByText('You')).toBeNull();
+    expect(screen.queryByText('Pi')).toBeNull();
   });
 });
 

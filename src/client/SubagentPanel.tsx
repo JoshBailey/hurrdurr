@@ -28,8 +28,10 @@ interface SessionSubagent {
   label: string;
   agent: string;
   status: SubagentStatus;
-  /** First line of the delegated task, collapsed for the row. */
+  /** Collapsed one-line preview of the delegated task shown on the row. */
   task?: string;
+  /** Full delegated prompt, revealed when an in-progress row is expanded. */
+  prompt?: string;
   /** Correlation ids, kept for matching notices and child reports. */
   runId?: string;
   workflowKey?: string;
@@ -148,6 +150,7 @@ function parallelChildren(tool: ToolItem, status: SubagentStatus): SessionSubage
     // Pi-subagents names keyless parallel tasks `task-1`, `task-2`, … in its notices; matching
     // that numbering keeps per-child completions attached to the row they belong to.
     const key = text(task.key) ?? `task-${index + 1}`;
+    const prompt = text(task.task);
     return [
       {
         key,
@@ -155,7 +158,8 @@ function parallelChildren(tool: ToolItem, status: SubagentStatus): SessionSubage
         label,
         agent: text(task.agent) ?? 'Subagent',
         status,
-        ...(taskSnippet(task.task) ? { task: taskSnippet(task.task) } : {}),
+        ...(taskSnippet(prompt) ? { task: taskSnippet(prompt) } : {}),
+        ...(prompt ? { prompt } : {}),
       },
     ];
   });
@@ -415,6 +419,7 @@ function projectSubagents(items: TranscriptItem[]): SessionSubagent[] {
       const label =
         text(item.arguments.agent) ??
         (item.arguments.workflow === 'parallel' ? 'Parallel workflow' : 'Workflow');
+      const prompt = text(item.arguments.task);
       const run: SubagentRun = {
         key: id ? `run:${id}` : `call:${item.callId}`,
         ...(id ? { runId: id } : {}),
@@ -422,7 +427,8 @@ function projectSubagents(items: TranscriptItem[]): SessionSubagent[] {
         agent: text(item.arguments.agent) ?? label,
         status,
         startedAt: item.timestamp,
-        ...(taskSnippet(item.arguments.task) ? { task: taskSnippet(item.arguments.task) } : {}),
+        ...(taskSnippet(prompt) ? { task: taskSnippet(prompt) } : {}),
+        ...(prompt ? { prompt } : {}),
         children: parallelChildren(item, status),
       };
       runs.set(run.key, run);
@@ -517,6 +523,7 @@ function projectSubagents(items: TranscriptItem[]): SessionSubagent[] {
         agent: run.agent,
         status: run.status,
         ...(run.task ? { task: run.task } : {}),
+        ...(run.prompt ? { prompt: run.prompt } : {}),
         ...(run.runId ? { runId: run.runId } : {}),
         ...(run.startedAt !== undefined ? { startedAt: run.startedAt } : {}),
         ...(run.endedAt !== undefined ? { endedAt: run.endedAt } : {}),
@@ -664,6 +671,26 @@ function ResultMarkIcon() {
   );
 }
 
+function hasReadableReport(report: SubagentReport | undefined): report is SubagentReport {
+  return Boolean(
+    report &&
+    (report.summary.trim() ||
+      report.error ||
+      report.warnings.length ||
+      report.children.length ||
+      report.paths.length),
+  );
+}
+
+/** In-progress rows reveal their full delegated prompt; finished rows reveal their result. */
+function hasExpandablePrompt(subagent: SessionSubagent): boolean {
+  return !TERMINAL_STATUSES.has(subagent.status) && Boolean(subagent.prompt);
+}
+
+function isExpandableSubagent(subagent: SessionSubagent): boolean {
+  return hasReadableReport(subagent.report) || hasExpandablePrompt(subagent);
+}
+
 function SubagentRow({
   subagent,
   cwd,
@@ -684,14 +711,10 @@ function SubagentRow({
       ? subagent.task
       : undefined;
   const report = subagent.report;
-  const hasReport = Boolean(
-    report &&
-    (report.summary.trim() ||
-      report.error ||
-      report.warnings.length ||
-      report.children.length ||
-      report.paths.length),
-  );
+  const hasReport = hasReadableReport(report);
+  const prompt = hasExpandablePrompt(subagent) ? subagent.prompt : undefined;
+  const expandable = hasReport || Boolean(prompt);
+  const disclosureLabel = hasReport ? 'result from' : 'prompt for';
 
   const content = (
     <>
@@ -709,14 +732,14 @@ function SubagentRow({
     <li
       className={`task-panel-item subagent-panel-item ${subagent.status}${expanded ? ' is-expanded' : ''}`}
     >
-      {hasReport ? (
+      {expandable ? (
         // The whole row is the disclosure target, so a missed tap on a 24px chip is not the only way in.
         <button
           className="subagent-panel-row"
           type="button"
           aria-expanded={expanded}
           aria-controls={bodyId}
-          aria-label={`${expanded ? 'Hide' : 'Show'} result from ${subject}: ${subagent.status}`}
+          aria-label={`${expanded ? 'Hide' : 'Show'} ${disclosureLabel} ${subject}: ${subagent.status}`}
           onClick={onToggle}
         >
           {content}
@@ -724,8 +747,18 @@ function SubagentRow({
       ) : (
         <div className="subagent-panel-row">{content}</div>
       )}
-      {expanded && report && hasReport && (
-        <SubagentReportView report={report} cwd={cwd} id={bodyId} />
+      {expanded && expandable && (
+        <div className="subagent-panel-detail" id={bodyId}>
+          {prompt && (
+            <div className="subagent-prompt">
+              <div className="tool-section-label">Prompt</div>
+              <p className="subagent-prompt-text">{prompt}</p>
+            </div>
+          )}
+          {report && hasReport && (
+            <SubagentReportView report={report} cwd={cwd} id={`${bodyId}-report`} />
+          )}
+        </div>
       )}
     </li>
   );
@@ -762,7 +795,7 @@ export function SubagentPanel({ items, cwd }: { items: TranscriptItem[]; cwd?: s
   useEffect(() => {
     if (
       expandedRow &&
-      !subagents.some((subagent) => subagent.key === expandedRow && subagent.report)
+      !subagents.some((subagent) => subagent.key === expandedRow && isExpandableSubagent(subagent))
     ) {
       setExpandedRow(undefined);
     }
