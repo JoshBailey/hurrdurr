@@ -3529,7 +3529,7 @@ button.subagent-panel-row[aria-expanded='true'] {
 @media (min-width: 1200px) {
   .desktop-workspace {
     display: grid;
-    grid-template-columns: 300px minmax(0, 1fr);
+    grid-template-columns: clamp(320px, 22vw, 340px) minmax(0, 1fr);
     height: 100dvh;
     overflow: hidden;
   }
@@ -3546,6 +3546,7 @@ button.subagent-panel-row[aria-expanded='true'] {
   }
   .session-sidebar .home-header {
     flex: none;
+    flex-wrap: wrap;
     gap: 8px;
     margin-bottom: 16px;
     padding: 0 4px;
@@ -3559,11 +3560,7 @@ button.subagent-panel-row[aria-expanded='true'] {
     border-radius: 13px;
   }
   .session-sidebar .home-header h1 {
-    font-size: 27px;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    font-size: 30px;
   }
   .session-sidebar .home-controls {
     position: static;
