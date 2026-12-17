@@ -21,8 +21,8 @@ or a desktop, without exposing a terminal to the public internet.
   what is still running.
 - **Pi-native controls** — change a live model or effort, manage machine-wide defaults,
   and run validated slash commands from the composer.
-- **Always reachable** — installable PWA, Web Push notifications, and a desktop layout
-  that keeps conversation and changes side by side.
+- **Always reachable** — installable PWA, Web Push notifications, automatic light and dark
+  themes, and a desktop layout that keeps conversation and changes side by side.
 
 All screenshots below use synthetic demo sessions.
 
@@ -118,6 +118,14 @@ Tap the bell in the session list on any device to subscribe it to Web Push. The 
 watches live status, so alerts still arrive when Hurrdurr is backgrounded, locked, or
 closed: a finished turn, an idle session, a pending approval, or an error. Full delivery
 details and operator diagnostics are in [docs/operations.md](docs/operations.md#notifications).
+
+## Light and dark
+
+Hurrdurr follows your device's light or dark color preference automatically.
+
+![Desktop workspace in dark mode](docs/screenshots/desktop-workspace-dark.png)
+
+<img src="docs/screenshots/conversation-dark.png" width="390" alt="Mobile conversation in dark mode">
 
 ## Quick start
 
