@@ -9,8 +9,9 @@ sessions running in Herdr Core** on this machine. It provides structured transcr
 controls over a private Tailscale network; it is not a generic terminal mirror,
 a public hosted service, or a multi-agent interface.
 
-Read `README.md` for user setup and `docs/feasibility.md` for the verified
-Herdr Core and Pi integration contracts.
+Read `README.md` for the product tour and quick start, `docs/operations.md` for
+user setup and operations, and `docs/feasibility.md` for the verified Herdr Core
+and Pi integration contracts.
 
 ## Commands
 
@@ -129,6 +130,6 @@ local origins. Test generation with `SYSTEMD_USER_DIR` pointed at a temporary
 directory. Run `systemctl --user daemon-reload` and restart the service after
 installing deployment changes.
 
-Update `README.md` and `docs/feasibility.md` when setup, security assumptions,
-or verified integration behavior changes. Make atomic commits with tests and
-the working tree in a clean, reviewable state.
+Update `README.md`, `docs/operations.md`, and `docs/feasibility.md` when setup,
+security assumptions, or verified integration behavior changes. Make atomic
+commits with tests and the working tree in a clean, reviewable state.

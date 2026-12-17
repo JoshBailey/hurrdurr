@@ -6,7 +6,8 @@ one or two files your task actually touches.
 
 Companions:
 
-- `README.md` — user-facing capabilities, setup, configuration, operating the service.
+- `README.md` — user-facing capabilities, product tour, and quick start.
+- `docs/operations.md` — configuration, session workspaces, systemd, notifications, and troubleshooting.
 - `docs/feasibility.md` — verified Herdr Core / Pi integration contracts and rationale.
 - `AGENTS.md` — mandatory commands, safety rules, and testing expectations.
 
@@ -576,7 +577,7 @@ dist/client/                          # Vite build output served in production
 | New Core subcommand / argv            | `server/herdr.ts`, `test/fixtures/fake-herdr.mjs`, argv assertion                                                      |
 | Transcript item shape or tool pairing | `server/pi-sessions.ts` `projectTranscript`, `shared/types.ts`                                                         |
 | Usage/context math                    | `server/pi-sessions.ts` (`addUsage`, `projectContextUsage`)                                                            |
-| Workspace metadata or layout          | `server/session-workspaces.ts` + `SessionWorkspaceInfo`, README                                                        |
+| Workspace metadata or layout          | `server/session-workspaces.ts` + `SessionWorkspaceInfo`, `docs/operations.md`                                          |
 | Diff contents or limits               | `server/git-diff.ts`, `server/git.ts`                                                                                  |
 | Attachment limits or staging          | `shared/attachments.ts`, `server/prompt-attachments.ts`, composer                                                      |
 | File allowlist / served types         | `server/config.ts` `parseFileRoots`, `server/local-files.ts`                                                           |
@@ -594,7 +595,7 @@ dist/client/                          # Vite build output served in production
 | Notifications                         | `server/status-monitor.ts`, `push-service.ts`, `shared/notifications.ts`, `public/sw.js`, `client/useNotifications.ts` |
 | Layout/breakpoints                    | `client/styles.css` + `App.tsx` media query                                                                            |
 | Colours or dark mode                  | `client/styles.css` token blocks, `index.html` `theme-color`, `manifest.webmanifest`                                   |
-| Env var or config                     | `server/config.ts`, `scripts/install-service.ts`, systemd template, `.env.example`, README                             |
+| Env var or config                     | `server/config.ts`, `scripts/install-service.ts`, systemd template, `.env.example`, `docs/operations.md`               |
 | Service worker cache                  | `public/sw.js` (+ bump `CACHE`, update `client/sw.test.ts`)                                                            |
 | PWA icons                             | `scripts/generate-icons.ts` → `public/icons/*` and `sw.js` `CORE`                                                      |
 
@@ -618,8 +619,8 @@ dist/client/                          # Vite build output served in production
   `npm audit`. UI changes additionally need 390×844, 1280×720, and 1440×900 viewport
   checks plus a PWA/manifest/service-worker sanity pass.
 - Deployment: regenerate the unit only when paths or env change;
-  `systemctl --user daemon-reload` then restart. Keep `docs/feasibility.md` and `README.md`
-  in sync when integration behavior or security assumptions change.
+  `systemctl --user daemon-reload` then restart. Keep `docs/feasibility.md`, `README.md`,
+  and `docs/operations.md` in sync when integration behavior or security assumptions change.
 
 ## Known limits (by design)
 
