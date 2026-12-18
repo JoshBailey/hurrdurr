@@ -49,6 +49,34 @@ function previousUserMessage(element: HTMLElement): HTMLElement | undefined {
   return target;
 }
 
+function assistantMessages(element: HTMLElement): HTMLElement[] {
+  return Array.from(element.querySelectorAll<HTMLElement>('.message[data-role="assistant"]'));
+}
+
+/**
+ * Finds the oversized assistant response that currently contains the top of the viewport.
+ * Short replies already sit close to the previous prompt, and a response that has scrolled
+ * completely past the top edge is no longer the one being read.
+ */
+function currentLongAssistantMessage(element: HTMLElement): HTMLElement | undefined {
+  const viewportHeight = element.clientHeight;
+  if (viewportHeight <= 0) return undefined;
+  const top = element.getBoundingClientRect().top;
+  const minimumHeight = viewportHeight * 1.5;
+  let target: HTMLElement | undefined;
+  for (const message of assistantMessages(element)) {
+    const rect = message.getBoundingClientRect();
+    if (
+      rect.top < top - SCROLL_EDGE_TOLERANCE &&
+      rect.bottom > top &&
+      rect.height >= minimumHeight
+    ) {
+      target = message;
+    }
+  }
+  return target;
+}
+
 function ContextMeter({ usage }: { usage: ContextUsage }) {
   const { tokens, contextWindow, percent } = usage;
   const windowLabel = number.format(contextWindow);
@@ -213,6 +241,7 @@ export function SessionView({
   const [view, setView] = useState<'transcript' | 'changes'>('transcript');
   const [showScrollToLatest, setShowScrollToLatest] = useState(false);
   const [showScrollToPreviousInput, setShowScrollToPreviousInput] = useState(false);
+  const [showScrollToResponseStart, setShowScrollToResponseStart] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const stickToBottom = useRef(true);
   const isLive = summary.kind === 'live';
@@ -264,6 +293,7 @@ export function SessionView({
       setShowScrollToLatest(element.scrollHeight - element.scrollTop - element.clientHeight >= 100);
       setShowScrollToPreviousInput(previousUserMessage(element) !== undefined);
     }
+    setShowScrollToResponseStart(currentLongAssistantMessage(element) !== undefined);
   }, [detail, showSideBySide, view]);
 
   useEffect(() => {
@@ -310,6 +340,7 @@ export function SessionView({
     element.scrollTop = element.scrollHeight;
     setShowScrollToLatest(false);
     setShowScrollToPreviousInput(false);
+    setShowScrollToResponseStart(currentLongAssistantMessage(element) !== undefined);
     element.focus({ preventScroll: true });
   };
 
@@ -327,6 +358,22 @@ export function SessionView({
     // The prompt that just moved to the top edge is now on screen, so the button stays
     // only while another prompt is still above it.
     setShowScrollToPreviousInput(previousUserMessage(element) !== undefined);
+    setShowScrollToResponseStart(currentLongAssistantMessage(element) !== undefined);
+    element.focus({ preventScroll: true });
+  };
+
+  // Like the previous-input jump, this is a reading aid: it never resumes bottom-following.
+  const scrollToResponseStart = () => {
+    const element = scrollRef.current;
+    if (!element) return;
+    const message = currentLongAssistantMessage(element);
+    if (!message) return;
+    stickToBottom.current = false;
+    const offset = message.getBoundingClientRect().top - element.getBoundingClientRect().top;
+    element.scrollTop = Math.max(0, element.scrollTop + offset - SCROLL_EDGE_TOLERANCE);
+    setShowScrollToLatest(element.scrollHeight - element.scrollTop - element.clientHeight >= 100);
+    setShowScrollToPreviousInput(previousUserMessage(element) !== undefined);
+    setShowScrollToResponseStart(currentLongAssistantMessage(element) !== undefined);
     element.focus({ preventScroll: true });
   };
 
@@ -511,6 +558,9 @@ export function SessionView({
                       setShowScrollToPreviousInput(
                         !isAtBottom && previousUserMessage(element) !== undefined,
                       );
+                      setShowScrollToResponseStart(
+                        currentLongAssistantMessage(element) !== undefined,
+                      );
                     }}
                   >
                     {!detail ? (
@@ -533,6 +583,17 @@ export function SessionView({
                       </>
                     )}
                   </div>
+                  {showScrollToResponseStart && (
+                    <button
+                      className="scroll-jump-button response-start"
+                      type="button"
+                      onClick={scrollToResponseStart}
+                      aria-label="Scroll to start of response"
+                      title="Jump to the start of this response"
+                    >
+                      <span aria-hidden="true">↑</span> Start
+                    </button>
+                  )}
                   {(showScrollToPreviousInput || showScrollToLatest) && (
                     <div className="scroll-jump-bar">
                       {showScrollToPreviousInput && (

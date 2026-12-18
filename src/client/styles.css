@@ -1051,6 +1051,33 @@ summary:focus-visible,
 .scroll-jump-button.latest-prompt:hover {
   background: color-mix(in srgb, var(--iris-fill) 80%, var(--rp-text));
 }
+/* Docked to the transcript's right gutter so a long answer can offer its own start
+   without adding a third pill to the bottom bar or covering text. Uses the same solid
+   pine action treatment as Previous input. */
+.scroll-jump-button.response-start {
+  position: absolute;
+  z-index: 2;
+  top: 28%;
+  right: 0;
+  flex-direction: column;
+  gap: 0;
+  width: 44px;
+  min-height: 64px;
+  padding: 6px 2px;
+  border-radius: 14px 0 0 14px;
+  background: var(--accent);
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-pine) 65%, var(--shade));
+  color: var(--accent-ink);
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.scroll-jump-button.response-start span {
+  font-size: 18px;
+}
+.scroll-jump-button.response-start:hover {
+  background: var(--accent-hover);
+}
 .transcript {
   --assistant-inset: 12vw;
   width: min(100%, 820px);
@@ -3889,6 +3916,10 @@ button.subagent-panel-row[aria-expanded='true'] {
   }
   .desktop-transcript-panel .transcript {
     --assistant-inset: min(12%, 80px);
+  }
+  .desktop-transcript-panel .scroll-jump-button.response-start {
+    /* Clear the native scrollbar on desktop while staying in the assistant gutter. */
+    right: 16px;
   }
   .desktop-transcript-panel .message.user {
     margin-left: min(12%, 80px);

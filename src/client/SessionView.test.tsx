@@ -307,17 +307,17 @@ describe('SessionView transcript scrolling', () => {
    * and every message keeps a fixed document offset, so its rect moves as the reader
    * scrolls. Jump targets are measured from these rects, not from a cached index.
    */
-  function setLayout(scroller: HTMLDivElement, documentTops: [Element, number][]) {
+  function setLayout(scroller: HTMLDivElement, documentTops: [Element, number, number?][]) {
     setRect(scroller, 100);
-    for (const [element, documentTop] of documentTops) {
+    for (const [element, documentTop, documentHeight = 40] of documentTops) {
       Object.defineProperty(element, 'getBoundingClientRect', {
         configurable: true,
         value: () => {
           const top = 100 + documentTop - scroller.scrollTop;
           return {
             top,
-            bottom: top + 40,
-            height: 40,
+            bottom: top + documentHeight,
+            height: documentHeight,
             left: 0,
             right: 400,
             width: 400,
@@ -488,6 +488,71 @@ describe('SessionView transcript scrolling', () => {
     scroller.scrollTop = 1900;
     fireEvent.scroll(scroller);
     expect(screen.getByRole('button', { name: 'Scroll to previous user message' })).toBeTruthy();
+  });
+
+  it('offers a response-start jump deep inside a long answer', () => {
+    const summary = liveSession('working');
+    const detail = conversationDetail(summary, 1);
+    render(<SessionView summary={summary} detail={detail} {...props()} />);
+    const scroller = screen.getByRole('region', {
+      name: 'Session transcript',
+    }) as HTMLDivElement;
+    setScrollMetrics(scroller, () => 2400);
+    const [prompt, answer] = Array.from(scroller.querySelectorAll<HTMLElement>('.message'));
+    if (!prompt || !answer) throw new Error('Expected a prompt and answer');
+    setLayout(scroller, [
+      [prompt, 100],
+      [answer, 200, 1600],
+    ]);
+
+    scroller.scrollTop = 800;
+    fireEvent.scroll(scroller);
+    const jump = screen.getByRole('button', { name: 'Scroll to start of response' });
+    fireEvent.click(jump);
+
+    // The answer's top lands at the 8px reading tolerance, so the control retires and the
+    // previous-input jump remains for earlier context.
+    expect(scroller.scrollTop).toBe(192);
+    expect(screen.queryByRole('button', { name: 'Scroll to start of response' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Scroll to previous user message' })).toBeTruthy();
+    expect(document.activeElement).toBe(scroller);
+  });
+
+  it('keeps the response-start jump hidden for short answers and past the answer', () => {
+    const summary = liveSession('working');
+    const detail = conversationDetail(summary, 2);
+    render(<SessionView summary={summary} detail={detail} {...props()} />);
+    const scroller = screen.getByRole('region', {
+      name: 'Session transcript',
+    }) as HTMLDivElement;
+    setScrollMetrics(scroller, () => 2800);
+    const [prompt, answer, nextPrompt, nextAnswer] = Array.from(
+      scroller.querySelectorAll<HTMLElement>('.message'),
+    );
+    if (!prompt || !answer || !nextPrompt || !nextAnswer) {
+      throw new Error('Expected two turns');
+    }
+    // The first answer fills the viewport top but is not tall enough to count as long.
+    setLayout(scroller, [
+      [prompt, 100],
+      [answer, 200, 500],
+      [nextPrompt, 800],
+      [nextAnswer, 900],
+    ]);
+    scroller.scrollTop = 400;
+    fireEvent.scroll(scroller);
+    expect(screen.queryByRole('button', { name: 'Scroll to start of response' })).toBeNull();
+
+    // A tall answer that has fully scrolled past the top edge is no longer being read.
+    setLayout(scroller, [
+      [prompt, 100],
+      [answer, 200, 1600],
+      [nextPrompt, 1900],
+      [nextAnswer, 2000],
+    ]);
+    scroller.scrollTop = 2200;
+    fireEvent.scroll(scroller);
+    expect(screen.queryByRole('button', { name: 'Scroll to start of response' })).toBeNull();
   });
 });
 
