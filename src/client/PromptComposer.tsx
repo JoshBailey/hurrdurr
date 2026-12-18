@@ -13,21 +13,14 @@ import {
   MAX_TOTAL_ATTACHMENT_BYTES,
 } from '../shared/attachments';
 import type { AgentStatus, PromptAttachment, SessionCommandInfo } from '../shared/types';
+import { CommandHint, CommandPalette } from './CommandPalette';
+import { parseCommandDraft, unavailableCommandReason } from './command-draft';
 import { SubmitButton } from './SubmitButton';
+import { useCommandPalette } from './useCommandPalette';
 
 interface DraftAttachment extends PromptAttachment {
   id: string;
   size: number;
-}
-
-interface CommandDraft {
-  /** Text after `/` before the first whitespace, used to filter the palette. */
-  query: string;
-  /** Command name as typed (without `/`). */
-  name: string;
-  /** Everything after the command name. */
-  argument: string;
-  hasArguments: boolean;
 }
 
 let attachmentSequence = 0;
@@ -36,24 +29,6 @@ function formatFileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KiB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MiB`;
-}
-
-function parseCommandDraft(draft: string): CommandDraft | undefined {
-  if (!draft.startsWith('/')) return undefined;
-  const rest = draft.slice(1);
-  const separator = rest.search(/\s/);
-  if (separator === -1) {
-    return { query: rest, name: rest, argument: '', hasArguments: false };
-  }
-  const name = rest.slice(0, separator);
-  const argument = rest.slice(separator + 1);
-  return { query: name, name, argument, hasArguments: true };
-}
-
-function sourceLabel(command: SessionCommandInfo): string {
-  if (command.source === 'prompt') return 'Template';
-  if (command.source === 'skill') return 'Skill';
-  return 'Built-in';
 }
 
 function readAttachment(file: File): Promise<DraftAttachment> {
@@ -109,37 +84,19 @@ export function PromptComposer({
   const [attachmentError, setAttachmentError] = useState<string>();
   const [commandError, setCommandError] = useState<string>();
   const [readingFiles, setReadingFiles] = useState(false);
-  const [paletteIndex, setPaletteIndex] = useState(0);
-  const [paletteDismissed, setPaletteDismissed] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const submittingRef = useRef(false);
   const hasContent = Boolean(draft.trim()) || attachments.length > 0;
   const unavailable = busy || readingFiles;
-  const commandDraft = parseCommandDraft(draft);
-  const paletteOpen = Boolean(
-    commandDraft && !commandDraft.hasArguments && !paletteDismissed && canPrompt,
-  );
-  const query = commandDraft?.query.toLowerCase() ?? '';
-  const visibleCommands = paletteOpen
-    ? commands
-        .filter((command) => command.name.toLowerCase().includes(query))
-        .sort((a, b) => {
-          if (!query) return 0;
-          const aStarts = a.name.toLowerCase().startsWith(query) ? 0 : 1;
-          const bStarts = b.name.toLowerCase().startsWith(query) ? 0 : 1;
-          return aStarts - bStarts;
-        })
-    : [];
-  const activeIndex = visibleCommands.length
-    ? Math.min(paletteIndex, visibleCommands.length - 1)
-    : 0;
-  const activeCommand = visibleCommands[activeIndex];
-  const exactCommand =
-    commandDraft && commandDraft.name
-      ? commands.find((command) => command.name === commandDraft.name)
-      : undefined;
-  const commandLine = commandDraft?.hasArguments ? exactCommand : undefined;
+  const palette = useCommandPalette({
+    draft,
+    commands,
+    enabled: canPrompt,
+    onDraftChange,
+    onCommandError: setCommandError,
+    textareaRef,
+  });
 
   useEffect(() => {
     const textarea = textareaRef.current;
@@ -149,27 +106,9 @@ export function PromptComposer({
   }, [draft]);
 
   const changeDraft = (value: string) => {
-    setPaletteDismissed(false);
-    setPaletteIndex(0);
+    palette.resetPalette();
     setCommandError(undefined);
     onDraftChange(value);
-  };
-
-  const completeCommand = (command: SessionCommandInfo) => {
-    if (command.policy === 'unavailable') {
-      setCommandError(command.reason ?? `/${command.name} is only available in Pi's terminal.`);
-      return;
-    }
-    if (command.source !== 'builtin' && command.argumentHint === undefined) {
-      // A prompt template or skill accepts optional free text; leave the cursor ready for it.
-      changeDraft(`/${command.name} `);
-    } else if (command.argumentHint !== undefined) {
-      changeDraft(`/${command.name} `);
-    } else {
-      changeDraft(`/${command.name}`);
-    }
-    setPaletteDismissed(true);
-    textareaRef.current?.focus();
   };
 
   const addFiles = async (files: File[]) => {
@@ -275,7 +214,7 @@ export function PromptComposer({
         return;
       }
       if (command.policy === 'unavailable') {
-        setCommandError(command.reason ?? `/${command.name} is only available in Pi's terminal.`);
+        setCommandError(unavailableCommandReason(command));
         return;
       }
       if (!onRunCommand) {
@@ -321,28 +260,7 @@ export function PromptComposer({
   };
 
   const keyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (paletteOpen && visibleCommands.length > 0) {
-      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-        event.preventDefault();
-        const delta = event.key === 'ArrowDown' ? 1 : -1;
-        setPaletteIndex((activeIndex + delta + visibleCommands.length) % visibleCommands.length);
-        return;
-      }
-      if (event.key === 'Tab' || event.key === 'Enter') {
-        if (event.nativeEvent.isComposing) return;
-        const command = visibleCommands[activeIndex];
-        if (command) {
-          event.preventDefault();
-          completeCommand(command);
-          return;
-        }
-      }
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        setPaletteDismissed(true);
-        return;
-      }
-    }
+    if (palette.handleKeyDown(event)) return;
     if (event.key !== 'Enter' || event.shiftKey) return;
     if (event.nativeEvent.isComposing) return;
     event.preventDefault();
@@ -351,91 +269,18 @@ export function PromptComposer({
 
   return (
     <div className="composer-wrap">
-      {paletteOpen && (
-        <div className="command-palette" role="listbox" aria-label="Pi commands">
-          <div className="command-palette-header">
-            <strong>Pi commands</strong>
-            <span>↑↓ browse · Enter/Tab complete · Esc close</span>
-          </div>
-          {visibleCommands.length === 0 ? (
-            <p className="command-palette-empty">
-              {commands.length === 0
-                ? 'Loading commands…'
-                : `No commands match “/${commandDraft?.query ?? ''}”.`}
-            </p>
-          ) : (
-            <div className="command-options">
-              {visibleCommands.map((command, index) => (
-                <button
-                  key={command.name}
-                  className="command-option"
-                  type="button"
-                  role="option"
-                  aria-selected={index === activeIndex}
-                  data-active={index === activeIndex}
-                  data-unavailable={command.policy === 'unavailable'}
-                  title={`/${command.name}${command.argumentHint ? ` ${command.argumentHint}` : ''} — ${command.description}`}
-                  onMouseEnter={() => setPaletteIndex(index)}
-                  onClick={() => completeCommand(command)}
-                >
-                  <span className="command-option-head">
-                    <code>/{command.name}</code>
-                    {command.argumentHint && (
-                      <span className="command-argument-hint">{command.argumentHint}</span>
-                    )}
-                    {command.policy === 'confirm' && (
-                      <span className="command-badge command-badge-confirm">Confirm</span>
-                    )}
-                    {command.policy === 'unavailable' && (
-                      <span className="command-badge command-badge-unavailable">Terminal only</span>
-                    )}
-                    <span className={`command-source command-source-${command.source}`}>
-                      {sourceLabel(command)}
-                    </span>
-                  </span>
-                  <span className="command-option-description">{command.description}</span>
-                </button>
-              ))}
-            </div>
-          )}
-          {activeCommand && (activeCommand.reason || activeCommand.confirmation) && (
-            <p className="command-detail">
-              {activeCommand.policy === 'unavailable'
-                ? activeCommand.reason
-                : activeCommand.confirmation}
-            </p>
-          )}
-        </div>
+      {palette.paletteOpen && (
+        <CommandPalette
+          commands={commands}
+          visibleCommands={palette.visibleCommands}
+          query={palette.query}
+          activeIndex={palette.activeIndex}
+          onActiveChange={palette.setPaletteIndex}
+          onSelect={palette.selectCommand}
+        />
       )}
-      {commandDraft?.hasArguments && commandDraft.name && (
-        <div className={`command-hint${commandLine ? '' : ' command-hint-warning'}`} role="status">
-          {commandLine ? (
-            <>
-              <span className="command-hint-head">
-                <code>/{commandLine.name}</code>
-                {commandLine.argumentHint && (
-                  <span className="command-argument-hint">{commandLine.argumentHint}</span>
-                )}
-                {commandLine.policy === 'confirm' && (
-                  <span className="command-badge command-badge-confirm">Confirm</span>
-                )}
-                {commandLine.policy === 'unavailable' && (
-                  <span className="command-badge command-badge-unavailable">Terminal only</span>
-                )}
-                <span className={`command-source command-source-${commandLine.source}`}>
-                  {sourceLabel(commandLine)}
-                </span>
-              </span>
-              <span>
-                {commandLine.reason ?? commandLine.confirmation ?? commandLine.description}
-              </span>
-            </>
-          ) : (
-            <span>
-              Unknown command — choose a command from the palette or use Pi&apos;s terminal.
-            </span>
-          )}
-        </div>
+      {palette.commandDraft && (
+        <CommandHint draft={palette.commandDraft} command={palette.commandLine} />
       )}
       {attachments.length > 0 && (
         <ul className="attachment-list" aria-label="Pending attachments">

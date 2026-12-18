@@ -208,6 +208,10 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify(input),
     }),
+  projectCommands: (cwd: string) =>
+    request<{ commands: SessionCommandInfo[] }>(
+      `/api/projects/commands?path=${encodeURIComponent(cwd)}`,
+    ),
   commands: (session: SessionSummary) => {
     if (!session.paneId) throw new ApiError('Live session has no pane ID.', 'invalid_session', 400);
     const query = session.path ? `?expectedPath=${encodeURIComponent(session.path)}` : '';

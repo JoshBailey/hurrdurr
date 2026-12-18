@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { mkdtemp, mkdir, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -441,6 +441,90 @@ describe('SessionService structured commands', () => {
   });
 });
 
+describe('SessionService project commands', () => {
+  async function projectCommandService() {
+    const root = await mkdtemp(join(tmpdir(), 'hurrdurr-project-commands-'));
+    tempDirs.push(root);
+    const projectsRoot = join(root, 'projects');
+    const project = join(projectsRoot, 'demo');
+    const nested = join(project, 'nested');
+    const outside = join(root, 'outside');
+    const agentDir = join(root, 'agent');
+    await mkdir(nested, { recursive: true });
+    await mkdir(outside, { recursive: true });
+    await mkdir(join(project, '.pi', 'prompts'), { recursive: true });
+    await mkdir(join(project, '.agents', 'skills', 'release-notes'), { recursive: true });
+    await mkdir(agentDir, { recursive: true });
+    await writeFile(
+      join(project, '.pi', 'prompts', 'review.md'),
+      [
+        '---',
+        'description: Review project changes',
+        'argument-hint: "[focus]"',
+        '---',
+        'Review.',
+      ].join('\n'),
+    );
+    await writeFile(
+      join(project, '.agents', 'skills', 'release-notes', 'SKILL.md'),
+      ['---', 'name: release-notes', 'description: Draft release notes', '---', '# Notes'].join(
+        '\n',
+      ),
+    );
+    const list = vi.fn((cwd: string) => new PiCommandCatalog(agentDir).list(cwd));
+    const herdr = { snapshot: vi.fn() } as unknown as HerdrClient;
+    const service = new SessionService(
+      projectsRoot,
+      herdr,
+      new PiSessionStore('/sessions'),
+      new SessionWorkspaceStore('/unused'),
+      catalog(),
+      undefined,
+      { list } as unknown as PiCommandCatalog,
+    );
+    return { service, herdr, list, project, nested, outside };
+  }
+
+  it('discovers builtins, prompt templates, and skills for a project without Herdr Core', async () => {
+    const { service, herdr, list, project } = await projectCommandService();
+
+    const commands = await service.projectCommands(project);
+
+    expect(list).toHaveBeenCalledWith(await realpath(project));
+    expect(commands.find((command) => command.name === 'compact')).toMatchObject({
+      source: 'builtin',
+      policy: 'confirm',
+    });
+    expect(commands.find((command) => command.name === 'review')).toMatchObject({
+      source: 'prompt',
+      policy: 'run',
+      description: 'Review project changes',
+      argumentHint: '[focus]',
+    });
+    expect(commands.find((command) => command.name === 'skill:release-notes')).toMatchObject({
+      source: 'skill',
+      policy: 'run',
+      description: 'Draft release notes',
+    });
+    expect(herdr.snapshot).not.toHaveBeenCalled();
+  });
+
+  it('rejects missing, nested, and outside-root paths without discovery', async () => {
+    const { service, list, project, nested, outside } = await projectCommandService();
+
+    await expect(service.projectCommands(join(project, 'missing'))).rejects.toMatchObject({
+      code: 'project_not_found',
+    });
+    await expect(service.projectCommands(nested)).rejects.toMatchObject({
+      code: 'invalid_project',
+    });
+    await expect(service.projectCommands(outside)).rejects.toMatchObject({
+      code: 'invalid_project',
+    });
+    expect(list).not.toHaveBeenCalled();
+  });
+});
+
 describe('SessionService async subagent activity', () => {
   it('pulses liveRevision when an active run status changes and repeats when idle', async () => {
     const root = await mkdtemp(join(tmpdir(), 'hurrdurr-live-revision-'));
@@ -644,6 +728,253 @@ describe('bootstrap repository labels', () => {
     expect(bootstrap.historicalSessions.map((session) => session.path)).toEqual([
       '/sessions/archived.jsonl',
     ]);
+  });
+});
+
+describe('SessionService create initial input', () => {
+  const models: ModelInfo[] = [{ provider: 'openrouter', id: 'anthropic/claude-sonnet-5' }];
+
+  async function createFixture(
+    options: {
+      status?: HerdrAgent['agent_status'];
+      promptError?: Error;
+      fireError?: Error;
+      commandCatalog?: PiCommandCatalog;
+    } = {},
+  ) {
+    const root = await mkdtemp(join(tmpdir(), 'hurrdurr-create-'));
+    tempDirs.push(root);
+    const projectsRoot = join(root, 'projects');
+    const project = join(projectsRoot, 'demo');
+    const agentDir = join(root, 'agent');
+    await mkdir(project, { recursive: true });
+    await mkdir(agentDir, { recursive: true });
+    const started = {
+      ...agent(options.status ?? 'idle'),
+      cwd: project,
+      foreground_cwd: project,
+    };
+    const herdr = {
+      snapshot: vi.fn().mockResolvedValue({
+        version: '0.9.5',
+        protocol: 22,
+        agents: [started],
+        workspaces: [],
+      } satisfies HerdrSnapshot),
+      startSession: vi.fn().mockResolvedValue({ paneId: started.pane_id, agent: started }),
+      prompt: options.promptError
+        ? vi.fn().mockRejectedValue(options.promptError)
+        : vi.fn().mockResolvedValue(undefined),
+      fire: options.fireError
+        ? vi.fn().mockRejectedValue(options.fireError)
+        : vi.fn().mockResolvedValue(undefined),
+      rename: vi.fn().mockResolvedValue(undefined),
+      close: vi.fn().mockResolvedValue(undefined),
+    } as unknown as HerdrClient;
+    const workspaces = {
+      create: vi.fn().mockResolvedValue({ worktreePath: project }),
+      cwd: vi.fn().mockReturnValue(project),
+      rollback: vi.fn().mockResolvedValue(undefined),
+    } as unknown as SessionWorkspaceStore;
+    const service = new SessionService(
+      projectsRoot,
+      herdr,
+      new PiSessionStore('/sessions'),
+      workspaces,
+      catalog(models),
+      undefined,
+      options.commandCatalog ?? new PiCommandCatalog(agentDir),
+    );
+    return { service, herdr, workspaces, project };
+  }
+
+  it('rejects invalid prompts and commands before creating a workspace or terminal', async () => {
+    const { service, herdr, workspaces, project } = await createFixture();
+    const cases: Array<{ input: Parameters<SessionService['create']>[0]; code: string }> = [
+      { input: { cwd: project, initialPrompt: '/share' }, code: 'command_requires_command_route' },
+      { input: { cwd: project, initialPrompt: '  !id' }, code: 'shell_command_not_allowed' },
+      {
+        input: {
+          cwd: project,
+          initialPrompt: 'plain text',
+          initialCommand: { name: 'name', argument: 'Both' },
+        },
+        code: 'invalid_request',
+      },
+      { input: { cwd: project, initialCommand: { name: 'quit' } }, code: 'command_unavailable' },
+      { input: { cwd: project, initialCommand: { name: 'mystery' } }, code: 'unknown_command' },
+      {
+        input: { cwd: project, initialCommand: { name: 'compact' } },
+        code: 'confirmation_required',
+      },
+      {
+        input: { cwd: project, initialCommand: { name: 'name', argument: '  ' } },
+        code: 'argument_required',
+      },
+      {
+        input: { cwd: project, initialCommand: { name: 'name', argument: 'a'.repeat(101) } },
+        code: 'invalid_session_name',
+      },
+      {
+        input: { cwd: project, initialCommand: { name: 'thinking', argument: 'enormous' } },
+        code: 'invalid_thinking_level',
+      },
+      {
+        input: { cwd: project, initialCommand: { name: 'model', argument: 'sonnet' } },
+        code: 'unknown_model',
+      },
+      {
+        input: { cwd: project, initialCommand: { name: 'reload', argument: 'extra' } },
+        code: 'argument_not_supported',
+      },
+      {
+        input: { cwd: project, initialCommand: { name: 'bad/name' } },
+        code: 'invalid_command',
+      },
+    ];
+
+    for (const { input, code } of cases) {
+      await expect(service.create(input)).rejects.toMatchObject({ code });
+    }
+    expect(workspaces.create).not.toHaveBeenCalled();
+    expect(herdr.startSession).not.toHaveBeenCalled();
+    expect(herdr.prompt).not.toHaveBeenCalled();
+    expect(herdr.fire).not.toHaveBeenCalled();
+  });
+
+  it.each(['idle', 'done', 'error'] as const)(
+    'sends a plain initial prompt after startup while %s',
+    async (status) => {
+      const { service, herdr, workspaces, project } = await createFixture({ status });
+
+      const result = await service.create({ cwd: project, initialPrompt: '  Start working  ' });
+
+      expect(result).toEqual({ paneId: 'w1:p1' });
+      expect(herdr.prompt).toHaveBeenCalledWith('w1:p1', 'Start working');
+      expect(herdr.close).not.toHaveBeenCalled();
+      expect(workspaces.rollback).not.toHaveBeenCalled();
+    },
+  );
+
+  it('runs a structured initial command through the live command path', async () => {
+    const { service, herdr, workspaces, project } = await createFixture();
+
+    await service.create({
+      cwd: project,
+      initialCommand: { name: 'name', argument: 'Palette session' },
+    });
+
+    expect(herdr.prompt).toHaveBeenCalledWith('w1:p1', '/name Palette session');
+    expect(herdr.rename).toHaveBeenCalledWith('w1:p1', 'Palette session');
+    expect(herdr.close).not.toHaveBeenCalled();
+    expect(workspaces.rollback).not.toHaveBeenCalled();
+  });
+
+  it('returns background delivery for a confirmed compact initial command', async () => {
+    const { service, herdr, project } = await createFixture();
+
+    const { delivery } = await service.create({
+      cwd: project,
+      initialCommand: { name: 'compact', argument: 'keep decisions', confirm: true },
+    });
+    await delivery;
+
+    expect(herdr.fire).toHaveBeenCalledWith('w1:p1', '/compact keep decisions');
+  });
+
+  it.each(['blocked', 'unknown'] as const)(
+    'closes the new pane and rolls back when the terminal is %s',
+    async (status) => {
+      const { service, herdr, workspaces, project } = await createFixture({ status });
+
+      await expect(service.create({ cwd: project, initialPrompt: 'hello' })).rejects.toMatchObject({
+        code: 'agent_not_idle',
+      });
+
+      const sessionId = vi.mocked(workspaces.create).mock.calls[0]?.[0];
+      expect(herdr.prompt).not.toHaveBeenCalled();
+      expect(herdr.close).toHaveBeenCalledWith('w1:p1');
+      expect(workspaces.rollback).toHaveBeenCalledWith(sessionId);
+    },
+  );
+
+  it('re-checks the command catalog after startup before typing anything', async () => {
+    const command = {
+      name: 'review',
+      description: 'Review',
+      source: 'prompt' as const,
+      policy: 'run' as const,
+    };
+    const commandCatalog = {
+      find: vi.fn().mockResolvedValueOnce(command).mockResolvedValueOnce(undefined),
+    } as unknown as PiCommandCatalog;
+    const { service, herdr, workspaces, project } = await createFixture({ commandCatalog });
+
+    await expect(
+      service.create({ cwd: project, initialCommand: { name: 'review' } }),
+    ).rejects.toMatchObject({ code: 'unknown_command' });
+    expect(herdr.prompt).not.toHaveBeenCalled();
+    expect(herdr.close).toHaveBeenCalledWith('w1:p1');
+    expect(workspaces.rollback).toHaveBeenCalled();
+  });
+
+  it('closes the new pane and rolls back when command delivery fails', async () => {
+    const { service, herdr, workspaces, project } = await createFixture({
+      promptError: new Error('send failed'),
+    });
+
+    await expect(
+      service.create({
+        cwd: project,
+        initialCommand: { name: 'name', argument: 'Palette session' },
+      }),
+    ).rejects.toThrow('send failed');
+
+    expect(herdr.close).toHaveBeenCalledWith('w1:p1');
+    expect(workspaces.rollback).toHaveBeenCalled();
+  });
+
+  it('leaves the session live when a background initial command delivery fails', async () => {
+    const { service, herdr, workspaces, project } = await createFixture({
+      fireError: new Error('fire failed'),
+    });
+
+    const { delivery } = await service.create({
+      cwd: project,
+      initialCommand: { name: 'compact', confirm: true },
+    });
+    await expect(delivery).rejects.toThrow('fire failed');
+
+    expect(herdr.fire).toHaveBeenCalledWith('w1:p1', '/compact');
+    expect(herdr.close).not.toHaveBeenCalled();
+    expect(workspaces.rollback).not.toHaveBeenCalled();
+  });
+
+  it('surfaces workspace_cleanup_failed when post-start cleanup fails', async () => {
+    const { service, herdr, workspaces, project } = await createFixture({
+      promptError: new Error('send failed'),
+    });
+    vi.mocked(workspaces.rollback).mockRejectedValue(new Error('workspace busy'));
+
+    await expect(service.create({ cwd: project, initialPrompt: 'hello' })).rejects.toMatchObject({
+      code: 'workspace_cleanup_failed',
+    });
+    expect(herdr.close).toHaveBeenCalledWith('w1:p1');
+    expect(workspaces.rollback).toHaveBeenCalled();
+  });
+
+  it('still rolls back the workspace when closing the failed pane rejects', async () => {
+    const { service, herdr, workspaces, project } = await createFixture({
+      promptError: new Error('send failed'),
+    });
+    vi.mocked(herdr.close).mockRejectedValue(new Error('pane gone'));
+
+    await expect(service.create({ cwd: project, initialPrompt: 'hello' })).rejects.toMatchObject({
+      code: 'workspace_cleanup_failed',
+    });
+    const sessionId = vi.mocked(workspaces.create).mock.calls[0]?.[0];
+    expect(herdr.close).toHaveBeenCalledWith('w1:p1');
+    expect(workspaces.rollback).toHaveBeenCalledWith(sessionId);
   });
 });
 

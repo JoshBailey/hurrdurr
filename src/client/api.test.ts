@@ -61,6 +61,26 @@ describe('api.prompt', () => {
   });
 });
 
+describe('api.projectCommands', () => {
+  it('encodes the project path and parses the command catalog', async () => {
+    const commands = [
+      {
+        name: 'compact',
+        source: 'builtin',
+        policy: 'confirm',
+        description: 'Compact the conversation',
+      },
+    ];
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ commands }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(api.projectCommands('/tmp/my project/a?b')).resolves.toEqual({ commands });
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(
+      '/api/projects/commands?path=%2Ftmp%2Fmy%20project%2Fa%3Fb',
+    );
+  });
+});
+
 describe('api.sessionDiff', () => {
   it('rejects the legacy response instead of letting the diff panel crash', async () => {
     vi.stubGlobal(

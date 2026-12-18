@@ -16,6 +16,7 @@ import {
   type SessionDetail,
   type SessionSummary,
   type SubagentActivity,
+  type ThinkingLevel,
 } from '../shared/types';
 import { assertCondition, ServiceError } from './errors';
 import { readSessionDiff } from './git-diff';
@@ -43,6 +44,69 @@ const ALLOWED_KEYS = new Set([
   'tab',
   'space',
 ]);
+
+interface ParsedSessionCommand {
+  name: string;
+  argument: string;
+}
+
+function assertPlainPromptText(text: string): void {
+  const leading = text.trimStart();
+  // A slash or bang typed into the regular prompt box would be interpreted by Pi's
+  // interactive editor as a command or shell execution. Commands must use the
+  // structured endpoint so policy, arguments, and confirmation are enforced.
+  assertCondition(
+    !leading.startsWith('/'),
+    400,
+    'command_requires_command_route',
+    'Choose a command from the palette to run Pi slash commands.',
+  );
+  assertCondition(
+    !leading.startsWith('!'),
+    400,
+    'shell_command_not_allowed',
+    'Shell commands cannot be sent from Hurrdurr. Run them in the Pi terminal instead.',
+  );
+}
+
+function normalizeCommandInput(input: RunSessionCommandInput): ParsedSessionCommand {
+  const name = input.name.trim();
+  const argument = (input.argument ?? '').trim();
+  assertCondition(
+    /^[A-Za-z0-9][A-Za-z0-9:_-]{0,119}$/.test(name),
+    400,
+    'invalid_command',
+    'Invalid Pi command name.',
+  );
+  assertCondition(
+    !/[\u0000-\u001f\u007f]/.test(argument),
+    400,
+    'invalid_command_argument',
+    'Command arguments cannot contain control characters.',
+  );
+  return { name, argument };
+}
+
+function normalizeSessionName(name: string): string {
+  const clean = name.trim();
+  assertCondition(
+    clean.length > 0 && clean.length <= 100 && !/[\u0000-\u001f\u007f]/.test(clean),
+    400,
+    'invalid_session_name',
+    'Session names must be 1–100 characters without control characters.',
+  );
+  return clean;
+}
+
+function validateThinkingLevel(argument: string): ThinkingLevel {
+  assertCondition(
+    (THINKING_LEVELS as readonly string[]).includes(argument),
+    400,
+    'invalid_thinking_level',
+    `Thinking level must be one of: ${THINKING_LEVELS.join(', ')}.`,
+  );
+  return argument as ThinkingLevel;
+}
 
 /** The selectable Pi models on this machine; `PiModelCatalog` is the real implementation. */
 export interface ModelCatalog {
@@ -434,8 +498,52 @@ export class SessionService {
     return canonical;
   }
 
-  async create(input: CreateSessionInput): Promise<{ paneId: string }> {
+  private async cleanupNewSession(sessionId: string, paneId?: string): Promise<void> {
+    let failure: unknown;
+    // Close and rollback are attempted independently: a pane that is already gone makes
+    // close() fail, and that must not strand the workspace behind it.
+    if (paneId) {
+      try {
+        // Only the just-started pane is ours to close; never re-resolve by path here
+        // because a failed command may have left the pane reporting stale state.
+        await this.herdr.close(paneId);
+      } catch (error) {
+        failure = error;
+      }
+    }
+    try {
+      await this.workspaces.rollback(sessionId);
+    } catch (error) {
+      failure ??= error;
+    }
+    if (failure !== undefined) {
+      throw new ServiceError(
+        500,
+        'workspace_cleanup_failed',
+        `Session startup failed and its workspace was retained: ${failure instanceof Error ? failure.message : 'cleanup failed'}`,
+      );
+    }
+  }
+
+  async create(input: CreateSessionInput): Promise<{ paneId: string; delivery?: Promise<void> }> {
+    assertCondition(
+      !(input.initialPrompt !== undefined && input.initialCommand !== undefined),
+      400,
+      'invalid_request',
+      'Provide either initialPrompt or initialCommand, not both.',
+    );
+    if (input.initialPrompt !== undefined) assertPlainPromptText(input.initialPrompt);
     const projectPath = await this.validateProject(input.cwd);
+    // Validate the structured command against the selected project before allocating a
+    // worktree or pane, so policy and argument failures create nothing. Execution still
+    // re-checks the live pane after startup.
+    if (input.initialCommand) {
+      await this.validateCommand(
+        projectPath,
+        normalizeCommandInput(input.initialCommand),
+        input.initialCommand.confirm,
+      );
+    }
     const sessionId = randomUUID();
     const workspace = await this.workspaces.create(sessionId, projectPath);
     const cwd = this.workspaces.cwd(workspace);
@@ -454,19 +562,26 @@ export class SessionService {
         piArgs: piArgs.length > 0 ? piArgs : undefined,
       });
     } catch (error) {
-      try {
-        await this.workspaces.rollback(sessionId);
-      } catch (cleanupError) {
-        throw new ServiceError(
-          500,
-          'workspace_cleanup_failed',
-          `Session startup failed and its workspace was retained: ${cleanupError instanceof Error ? cleanupError.message : 'cleanup failed'}`,
-        );
-      }
+      await this.cleanupNewSession(sessionId);
       throw error;
     }
-    if (input.initialPrompt?.trim()) {
-      await this.herdr.prompt(started.paneId, input.initialPrompt.trim());
+    const initialPrompt = input.initialPrompt?.trim();
+    let delivery: Promise<void> | undefined;
+    try {
+      if (input.initialCommand) {
+        ({ delivery } = await this.runCommand(started.paneId, input.initialCommand));
+      } else if (initialPrompt) {
+        await this.prompt(started.paneId, initialPrompt);
+      }
+    } catch (error) {
+      await this.cleanupNewSession(sessionId, started.paneId);
+      throw error;
+    }
+    if (delivery) {
+      // Background delivery failures happen after the caller owns the session, so they are
+      // reported (the route logs them) and the session stays open for retry, matching the
+      // live command route. Only awaited post-start work rolls back.
+      return { paneId: started.paneId, delivery };
     }
     return { paneId: started.paneId };
   }
@@ -506,13 +621,7 @@ export class SessionService {
   }
 
   async rename(paneId: string, name: string, expectedPath?: string): Promise<void> {
-    const clean = name.trim();
-    assertCondition(
-      clean.length > 0 && clean.length <= 100 && !/[\u0000-\u001f\u007f]/.test(clean),
-      400,
-      'invalid_session_name',
-      'Session names must be 1–100 characters without control characters.',
-    );
+    const clean = normalizeSessionName(name);
     const agent = await this.resolveTarget(paneId, expectedPath);
     // `/name` is typed into Pi's editor. A blocked approval dialog owns the keyboard,
     // so sending it there could select an unrelated approval option.
@@ -570,23 +679,7 @@ export class SessionService {
     this.assertCanPrompt(agent);
     const commands: string[] = [];
     if (model) {
-      // Pi only selects a model when the argument resolves exactly; otherwise it opens its
-      // own interactive picker, which this PWA cannot drive and which would leave the
-      // terminal waiting for input. The catalog is the same machine-local list the picker
-      // offers, so an exact match here is what Pi will select there.
-      const available = await this.models.list().catch(() => {
-        throw new ServiceError(
-          503,
-          'model_catalog_unavailable',
-          'The Pi model catalog is unavailable. Try again, or change the model in the terminal.',
-        );
-      });
-      assertCondition(
-        available.some((candidate) => `${candidate.provider}/${candidate.id}` === model),
-        400,
-        'unknown_model',
-        'Choose a model from the Pi catalog on this machine.',
-      );
+      await this.assertModelAvailable(model);
       commands.push(`/model ${model}`);
     }
     if (thinkingLevel) {
@@ -601,6 +694,39 @@ export class SessionService {
   }
 
   /**
+   * Pi only selects a model when the argument resolves exactly; otherwise it opens its
+   * own interactive picker, which this PWA cannot drive and which would leave the
+   * terminal waiting for input. The catalog is the same machine-local list the picker
+   * offers, so an exact match here is what Pi will select there.
+   */
+  private async assertModelAvailable(model: string): Promise<void> {
+    const available = await this.models.list().catch(() => {
+      throw new ServiceError(
+        503,
+        'model_catalog_unavailable',
+        'The Pi model catalog is unavailable. Try again, or change the model in the terminal.',
+      );
+    });
+    assertCondition(
+      available.some((candidate) => `${candidate.provider}/${candidate.id}` === model),
+      400,
+      'unknown_model',
+      'Choose a model from the Pi catalog on this machine.',
+    );
+  }
+
+  /**
+   * Discover the slash commands advertised for a selected project before a session exists.
+   * The project boundary is validated first so the endpoint never probes arbitrary paths;
+   * discovery only drives the New Session palette, and execution re-checks the catalog and
+   * policy after the session starts.
+   */
+  async projectCommands(cwd: string): Promise<SessionCommandInfo[]> {
+    const projectPath = await this.validateProject(cwd);
+    return this.commandCatalog.list(projectPath);
+  }
+
+  /**
    * Discover the slash commands advertised for a live session's working directory.
    * Discovery only drives the UI palette; execution re-checks the catalog and policy.
    */
@@ -610,32 +736,17 @@ export class SessionService {
   }
 
   /**
-   * Run one structured slash command. Raw command-shaped prompt text never reaches Pi
-   * through `prompt()`; every command is classified here, validated, and only then typed
-   * into Pi's interactive editor through a serialized per-pane chain.
+   * Validate command policy and arguments for a cwd without contacting Herdr Core.
+   * `create()` reuses this against the selected project before allocating a workspace;
+   * `runCommand()` runs it against the live pane as the authoritative check.
    */
-  async runCommand(
-    paneId: string,
-    input: RunSessionCommandInput,
-    expectedPath?: string,
-  ): Promise<{ delivery?: Promise<void> }> {
-    const name = input.name.trim();
-    const argument = (input.argument ?? '').trim();
-    assertCondition(
-      /^[A-Za-z0-9][A-Za-z0-9:_-]{0,119}$/.test(name),
-      400,
-      'invalid_command',
-      'Invalid Pi command name.',
-    );
-    assertCondition(
-      !/[\u0000-\u001f\u007f]/.test(argument),
-      400,
-      'invalid_command_argument',
-      'Command arguments cannot contain control characters.',
-    );
-    const agent = await this.resolveTarget(paneId, expectedPath);
-    this.assertCanPrompt(agent);
-    const command = await this.commandCatalog.find(agent.foreground_cwd || agent.cwd || '', name);
+  private async validateCommand(
+    cwd: string,
+    parsed: ParsedSessionCommand,
+    confirm?: boolean,
+  ): Promise<SessionCommandInfo> {
+    const { name, argument } = parsed;
+    const command = await this.commandCatalog.find(cwd, name);
     assertCondition(
       command,
       400,
@@ -651,7 +762,7 @@ export class SessionService {
     const requireConfirmation = () => {
       if (command.policy !== 'confirm') return;
       assertCondition(
-        input.confirm === true,
+        confirm === true,
         400,
         'confirmation_required',
         `Confirm /${name} before running it.`,
@@ -668,6 +779,58 @@ export class SessionService {
 
     if (command.source !== 'builtin') {
       requireConfirmation();
+      return command;
+    }
+    if (name === 'name') {
+      requireArgument();
+      normalizeSessionName(argument);
+    } else if (name === 'model') {
+      requireArgument();
+      await this.assertModelAvailable(argument);
+    } else if (name === 'thinking') {
+      requireArgument();
+      validateThinkingLevel(argument);
+    } else if (name === 'compact') {
+      requireConfirmation();
+    } else if (name === 'reload') {
+      assertCondition(
+        argument.length === 0,
+        400,
+        'argument_not_supported',
+        '/reload does not take an argument.',
+      );
+      requireConfirmation();
+    } else {
+      throw new ServiceError(
+        400,
+        'command_unavailable',
+        `/${name} cannot run from Hurrdurr. Use Pi's terminal instead.`,
+      );
+    }
+    return command;
+  }
+
+  /**
+   * Run one structured slash command. Raw command-shaped prompt text never reaches Pi
+   * through `prompt()`; every command is classified here, validated, and only then typed
+   * into Pi's interactive editor through a serialized per-pane chain.
+   */
+  async runCommand(
+    paneId: string,
+    input: RunSessionCommandInput,
+    expectedPath?: string,
+  ): Promise<{ delivery?: Promise<void> }> {
+    const parsed = normalizeCommandInput(input);
+    const agent = await this.resolveTarget(paneId, expectedPath);
+    this.assertCanPrompt(agent);
+    const command = await this.validateCommand(
+      agent.foreground_cwd || agent.cwd || '',
+      parsed,
+      input.confirm,
+    );
+    const { name, argument } = parsed;
+
+    if (command.source !== 'builtin') {
       // Prompt templates and skills expand into a normal visible turn, so they use the
       // regular prompt send path and the Stop button remains available.
       const line = `/${name}${argument ? ` ${argument}` : ''}`;
@@ -676,48 +839,21 @@ export class SessionService {
     }
 
     if (name === 'name') {
-      requireArgument();
       await this.rename(agent.pane_id, argument, expectedPath);
       return {};
     }
     if (name === 'model') {
-      requireArgument();
       return this.changeModel(agent.pane_id, { model: argument }, expectedPath);
     }
     if (name === 'thinking') {
-      requireArgument();
-      assertCondition(
-        (THINKING_LEVELS as readonly string[]).includes(argument),
-        400,
-        'invalid_thinking_level',
-        `Thinking level must be one of: ${THINKING_LEVELS.join(', ')}.`,
-      );
       return this.changeModel(
         agent.pane_id,
-        { thinkingLevel: argument as (typeof THINKING_LEVELS)[number] },
+        { thinkingLevel: validateThinkingLevel(argument) },
         expectedPath,
       );
     }
 
-    let line: string;
-    if (name === 'compact') {
-      line = `/compact${argument ? ` ${argument}` : ''}`;
-    } else if (name === 'reload') {
-      assertCondition(
-        argument.length === 0,
-        400,
-        'argument_not_supported',
-        '/reload does not take an argument.',
-      );
-      line = '/reload';
-    } else {
-      throw new ServiceError(
-        400,
-        'command_unavailable',
-        `/${name} cannot run from Hurrdurr. Use Pi's terminal instead.`,
-      );
-    }
-    requireConfirmation();
+    const line = name === 'compact' ? `/compact${argument ? ` ${argument}` : ''}` : '/reload';
     const delivery = this.serializeSessionMutation(agent.pane_id, async () => {
       await this.herdr.fire(agent.pane_id, line);
     });
@@ -730,22 +866,7 @@ export class SessionService {
     attachments: PromptAttachment[] = [],
     expectedPath?: string,
   ): Promise<void> {
-    const leading = text.trimStart();
-    // A slash or bang typed into the regular prompt box would be interpreted by Pi's
-    // interactive editor as a command or shell execution. Commands must use the
-    // structured endpoint above so policy, arguments, and confirmation are enforced.
-    assertCondition(
-      !leading.startsWith('/'),
-      400,
-      'command_requires_command_route',
-      'Choose a command from the palette to run Pi slash commands.',
-    );
-    assertCondition(
-      !leading.startsWith('!'),
-      400,
-      'shell_command_not_allowed',
-      'Shell commands cannot be sent from Hurrdurr. Run them in the Pi terminal instead.',
-    );
+    assertPlainPromptText(text);
     let agent = await this.resolveTarget(paneId, expectedPath);
     this.assertCanPrompt(agent);
     if (attachments.length === 0) {

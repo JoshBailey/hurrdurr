@@ -2950,6 +2950,9 @@ button.subagent-panel-row[aria-expanded='true'] {
   color: var(--muted);
   font-size: 12px;
 }
+.command-palette-error {
+  color: var(--danger);
+}
 .command-option {
   display: flex;
   flex-direction: column;
@@ -3249,6 +3252,26 @@ button.subagent-panel-row[aria-expanded='true'] {
 }
 .dialog textarea {
   resize: vertical;
+}
+.initial-prompt-field {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+}
+.new-session-prompt {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+}
+.new-session-prompt .command-palette,
+.new-session-prompt .command-hint,
+.new-session-prompt .command-error {
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+}
+.new-session-prompt .command-options {
+  max-height: min(30dvh, 240px);
 }
 /* Draws the eye to the one field that blocks submission. */
 .dialog select.field-highlight {

@@ -10,7 +10,9 @@ import { requestOpenSession } from './notifications';
 
 const mocks = vi.hoisted(() => ({
   bootstrap: vi.fn(),
+  create: vi.fn(),
   createRepository: vi.fn(),
+  projectCommands: vi.fn(),
   models: vi.fn(),
   settings: vi.fn(),
   updateSettings: vi.fn(),
@@ -29,7 +31,9 @@ vi.mock('./api', async (importOriginal) => {
     ...actual,
     api: {
       bootstrap: mocks.bootstrap,
+      create: mocks.create,
       createRepository: mocks.createRepository,
+      projectCommands: mocks.projectCommands,
       models: mocks.models,
       settings: mocks.settings,
       updateSettings: mocks.updateSettings,
@@ -112,7 +116,9 @@ beforeEach(() => {
   window.history.replaceState({}, '', '/');
   setDesktop(false);
   mocks.bootstrap.mockResolvedValue(bootstrapData);
+  mocks.create.mockReset();
   mocks.createRepository.mockReset();
+  mocks.projectCommands.mockReset().mockResolvedValue({ commands: [] });
   mocks.models.mockResolvedValue({ models: [] });
   mocks.settings.mockResolvedValue({
     defaults: { model: null, thinkingLevel: null },
@@ -898,6 +904,42 @@ describe('App repository creation', () => {
       expect((screen.getByRole('combobox', { name: 'Project' }) as HTMLSelectElement).value).toBe(
         '/tmp/new-repo',
       ),
+    );
+  });
+
+  it('loads the project catalog and creates a session from a selected command', async () => {
+    const project = { name: 'Alpha', path: '/tmp/alpha' };
+    const commands = [
+      {
+        name: 'review',
+        description: 'Review staged changes',
+        argumentHint: '[focus]',
+        source: 'prompt' as const,
+        policy: 'run' as const,
+      },
+    ];
+    mocks.bootstrap.mockResolvedValue({ ...bootstrapData, projects: [project] });
+    mocks.projectCommands.mockResolvedValue({ commands });
+    mocks.create.mockResolvedValue({ ok: true, paneId: 't100' });
+
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: 'New Session' }));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Project' }), {
+      target: { value: '/tmp/alpha' },
+    });
+    await waitFor(() => expect(mocks.projectCommands).toHaveBeenCalledWith('/tmp/alpha'));
+
+    const prompt = screen.getByLabelText(/^Initial prompt/);
+    fireEvent.change(prompt, { target: { value: '/' } });
+    fireEvent.click(await screen.findByRole('option', { name: /\/review/ }));
+    fireEvent.change(prompt, { target: { value: '/review focus' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Start session' }));
+
+    await waitFor(() =>
+      expect(mocks.create).toHaveBeenCalledWith({
+        cwd: '/tmp/alpha',
+        initialCommand: { name: 'review', argument: 'focus' },
+      }),
     );
   });
 });

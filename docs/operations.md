@@ -122,9 +122,10 @@ session must be closed before it can be deleted. No time-based cleanup runs.
 - Terminals without a unique Pi session-path mapping show an explicit warning. The backend
   never guesses a transcript from cwd or timestamps.
 - Prompts are rejected while working, blocked, or unknown; settled errors can be followed by
-  another prompt. There is no steering or follow-up queue. The prompt endpoint also rejects
-  leading `/` and `!`/`!!` so command-shaped text cannot reach Pi's interactive editor by
-  accident.
+  another prompt. There is no steering or follow-up queue. The prompt endpoint and the New
+  Session initial prompt both reject leading `/` and `!`/`!!` so command-shaped text cannot
+  reach Pi's interactive editor by accident; a plain initial prompt is sent only after the
+  new terminal reaches a settled `idle`/`done`/`error` state.
 - Slash commands use a structured API and a server-owned policy. Built-ins that work
   headlessly (`/name`, `/model`, `/thinking`, `/compact`, `/reload`) are validated and,
   where needed, confirmed; prompt templates and skills use Pi's package resolution
@@ -132,7 +133,12 @@ session must be closed before it can be deleted. No time-based cleanup runs.
   Skills with `disable-model-invocation` such as `grill-me` remain available as manual
   `/skill:<name>` commands. Interactive, lifecycle, auth, trust, and share commands are
   advertised as terminal-only and rejected. Extension commands remain absent from the
-  catalog, so unknown commands are rejected rather than forwarded.
+  catalog, so unknown commands are rejected rather than forwarded. A new session may also
+  carry one structured `initialCommand`, validated against the selected project before the
+  worktree or terminal exists and re-checked through the live command path after startup;
+  supplying both `initialPrompt` and `initialCommand` is rejected, and a post-start failure
+  closes the just-started pane and rolls back its workspace. Background command delivery
+  failures are logged without turning a successful 201 response into an error.
 - Uploaded attachments are decoded on the server into owner-only directories beneath
   `HURRDURR_STATE_DIR/attachments`, outside session worktrees. Pi receives their absolute
   paths and can inspect text or supported images with its tools. Attachment directories

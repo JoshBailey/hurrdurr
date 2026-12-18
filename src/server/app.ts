@@ -44,12 +44,40 @@ const modelPattern = z
   .trim()
   .max(200)
   .regex(/^[A-Za-z0-9~*._/@:+][A-Za-z0-9._/@:*+~-]*$/, 'Model must be a Pi model pattern or ID.');
-const createSchema = z.object({
-  cwd: z.string().min(1).max(4096),
-  name: z.string().trim().max(100).optional(),
-  model: modelPattern.optional(),
-  initialPrompt: z.string().trim().max(100_000).optional(),
+const sessionCommandSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(1)
+    .max(120)
+    .regex(/^[A-Za-z0-9][A-Za-z0-9:_-]*$/, 'Use a command name without the leading slash.'),
+  argument: z
+    .string()
+    .trim()
+    .max(2_000)
+    .refine(
+      (value) => !/[\u0000-\u001f\u007f]/.test(value),
+      'Command arguments cannot contain control characters.',
+    )
+    .default(''),
+  confirm: z.boolean().optional(),
 });
+const createSchema = z
+  .object({
+    cwd: z.string().min(1).max(4096),
+    name: z.string().trim().max(100).optional(),
+    model: modelPattern.optional(),
+    initialPrompt: z.string().trim().max(100_000).optional(),
+    initialCommand: sessionCommandSchema.optional(),
+  })
+  .superRefine((input, context) => {
+    if (input.initialPrompt !== undefined && input.initialCommand !== undefined) {
+      context.addIssue({
+        code: 'custom',
+        message: 'Provide either initialPrompt or initialCommand, not both.',
+      });
+    }
+  });
 const createRepositorySchema = z.object({
   name: z
     .string()
@@ -72,24 +100,7 @@ const promptAttachmentSchema = z.object({
     .max(MAX_ATTACHMENT_BASE64_LENGTH)
     .regex(BASE64_PATTERN, 'Attachment data must be valid base64.'),
 });
-const runCommandSchema = targetSchema.extend({
-  name: z
-    .string()
-    .trim()
-    .min(1)
-    .max(120)
-    .regex(/^[A-Za-z0-9][A-Za-z0-9:_-]*$/, 'Use a command name without the leading slash.'),
-  argument: z
-    .string()
-    .trim()
-    .max(2_000)
-    .refine(
-      (value) => !/[\u0000-\u001f\u007f]/.test(value),
-      'Command arguments cannot contain control characters.',
-    )
-    .default(''),
-  confirm: z.boolean().optional(),
-});
+const runCommandSchema = targetSchema.extend(sessionCommandSchema.shape);
 const promptSchema = targetSchema
   .extend({
     text: z.string().trim().max(100_000).default(''),
@@ -172,6 +183,7 @@ const pushEventSchema = z.object({
 });
 const expectedPathQuerySchema = z.object({ expectedPath: z.string().max(4096).optional() });
 const historyQuerySchema = z.object({ path: z.string().min(1).max(4096) });
+const projectCommandsQuerySchema = z.object({ path: z.string().min(1).max(4096) });
 const absolutePathString = (label: string) =>
   z
     .string()
@@ -286,6 +298,10 @@ export async function buildApp(config: AppConfig, dependencies: AppDependencies 
     reply.code(201);
     return { ok: true, project };
   });
+  app.get('/api/projects/commands', async (request) => {
+    const { path } = projectCommandsQuerySchema.parse(request.query);
+    return { commands: await service.projectCommands(path) };
+  });
   app.get('/api/push/key', async () => ({ publicKey: push.publicKey }));
   app.post('/api/push/subscriptions', async (request) => {
     const subscription = await push.addSubscription(pushSubscriptionSchema.parse(request.body));
@@ -390,9 +406,14 @@ export async function buildApp(config: AppConfig, dependencies: AppDependencies 
     return { ok: true };
   });
   app.post('/api/sessions', async (request, reply) => {
-    const result = await service.create(createSchema.parse(request.body));
+    const { paneId, delivery } = await service.create(createSchema.parse(request.body));
+    if (delivery) {
+      void delivery.catch((error: unknown) => {
+        app.log.warn({ err: error, paneId }, 'Pi initial command delivery failed');
+      });
+    }
     reply.code(201);
-    return { ok: true, ...result };
+    return { ok: true, paneId };
   });
   app.post('/api/sessions/resume', async (request, reply) => {
     const result = await service.resume(resumeSchema.parse(request.body).path);

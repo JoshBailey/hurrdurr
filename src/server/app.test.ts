@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { mkdtemp, mkdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
@@ -318,6 +318,90 @@ describe('API integration with isolated Herdr Core', () => {
       .map((line) => JSON.parse(line) as string[])
       .filter((args) => args[0] === 'send');
     expect(invoked).toEqual([]);
+  });
+
+  it('exposes the same command catalog for a project before a session exists', async () => {
+    await mkdir(join(projectPath, '.pi', 'prompts'), { recursive: true });
+    await writeFile(
+      join(projectPath, '.pi', 'prompts', 'review.md'),
+      [
+        '---',
+        'description: Review project changes',
+        'argument-hint: "[focus]"',
+        '---',
+        'Review it.',
+      ].join('\n'),
+    );
+    await mkdir(join(projectPath, '.agents', 'skills', 'release-notes'), { recursive: true });
+    await writeFile(
+      join(projectPath, '.agents', 'skills', 'release-notes', 'SKILL.md'),
+      ['---', 'name: release-notes', 'description: Draft release notes', '---', '# Notes'].join(
+        '\n',
+      ),
+    );
+    const argvLog = join(root, 'project-commands-argv.jsonl');
+    process.env.FAKE_HERDR_ARGV_LOG = argvLog;
+
+    const project = await app.inject({
+      method: 'GET',
+      url: `/api/projects/commands?path=${encodeURIComponent(projectPath)}`,
+    });
+    expect(project.statusCode).toBe(200);
+    const commands = project.json().commands;
+    expect(commands.find((command: { name: string }) => command.name === 'compact')).toMatchObject({
+      source: 'builtin',
+      policy: 'confirm',
+    });
+    expect(commands.find((command: { name: string }) => command.name === 'review')).toMatchObject({
+      source: 'prompt',
+      policy: 'run',
+      description: 'Review project changes',
+      argumentHint: '[focus]',
+    });
+    expect(
+      commands.find((command: { name: string }) => command.name === 'skill:release-notes'),
+    ).toMatchObject({ source: 'skill', policy: 'run', description: 'Draft release notes' });
+    // Project discovery is offline: it must not call Herdr Core at all.
+    await expect(stat(argvLog)).rejects.toMatchObject({ code: 'ENOENT' });
+
+    const live = await app.inject({
+      method: 'GET',
+      url: `/api/sessions/live/w1%3Ap1/commands?expectedPath=${encodeURIComponent(sessionPath)}`,
+    });
+    expect(live.statusCode).toBe(200);
+    for (const name of ['compact', 'review', 'skill:release-notes']) {
+      expect(commands.find((command: { name: string }) => command.name === name)).toEqual(
+        live.json().commands.find((command: { name: string }) => command.name === name),
+      );
+    }
+  });
+
+  it('rejects missing, nested, and outside-root project command paths', async () => {
+    await mkdir(join(projectPath, 'nested'), { recursive: true });
+
+    const missing = await app.inject({
+      method: 'GET',
+      url: `/api/projects/commands?path=${encodeURIComponent(join(projectPath, 'missing'))}`,
+    });
+    expect(missing.statusCode).toBe(404);
+    expect(missing.json().error.code).toBe('project_not_found');
+
+    const nested = await app.inject({
+      method: 'GET',
+      url: `/api/projects/commands?path=${encodeURIComponent(join(projectPath, 'nested'))}`,
+    });
+    expect(nested.statusCode).toBe(400);
+    expect(nested.json().error.code).toBe('invalid_project');
+
+    const outside = await app.inject({
+      method: 'GET',
+      url: `/api/projects/commands?path=${encodeURIComponent(root)}`,
+    });
+    expect(outside.statusCode).toBe(400);
+    expect(outside.json().error.code).toBe('invalid_project');
+
+    const missingParam = await app.inject({ method: 'GET', url: '/api/projects/commands' });
+    expect(missingParam.statusCode).toBe(400);
   });
 
   it('runs structured commands with confirmation and policy gates', async () => {
@@ -895,6 +979,256 @@ describe('API integration with isolated Herdr Core', () => {
     const modelIndex = run.indexOf('--model');
     expect(modelIndex).toBeGreaterThanOrEqual(0);
     expect(run[modelIndex + 1]).toBe('openrouter/anthropic/claude-sonnet-5');
+  });
+
+  it('creates a session and runs a validated initial command after startup', async () => {
+    const argvLog = join(root, 'initial-command-argv.jsonl');
+    process.env.FAKE_HERDR_ARGV_LOG = argvLog;
+
+    const created = await app.inject({
+      method: 'POST',
+      url: '/api/sessions',
+      payload: {
+        cwd: projectPath,
+        name: 'Initial command',
+        initialCommand: { name: 'name', argument: 'Palette session' },
+      },
+    });
+
+    expect(created.statusCode).toBe(201);
+    expect(created.json()).toEqual({ ok: true, paneId: 'w1:p1' });
+    const commands = (await readFile(argvLog, 'utf8'))
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line) as string[]);
+    const runIndex = commands.findIndex((args) => args[0] === 'run');
+    const sendIndex = commands.findIndex((args) => args[0] === 'send');
+    expect(runIndex).toBeGreaterThanOrEqual(0);
+    expect(sendIndex).toBeGreaterThan(runIndex);
+    expect(commands[sendIndex]?.[2]).toBe('/name Palette session');
+    expect(commands.find((args) => args[0] === 'label')).toEqual([
+      'label',
+      'w1:p1',
+      'hurrdurr.name=Palette session',
+      'hurrdurr.rename=Palette session',
+      '--json',
+    ]);
+  });
+
+  it('runs a prompt-template initial command through the prompt path', async () => {
+    await mkdir(join(root, 'prompts'), { recursive: true });
+    await writeFile(join(root, 'prompts', 'review.md'), 'Review this change.\n');
+    const argvLog = join(root, 'initial-template-argv.jsonl');
+    process.env.FAKE_HERDR_ARGV_LOG = argvLog;
+
+    const created = await app.inject({
+      method: 'POST',
+      url: '/api/sessions',
+      payload: {
+        cwd: projectPath,
+        initialCommand: { name: 'review', argument: 'the diff' },
+      },
+    });
+
+    expect(created.statusCode).toBe(201);
+    const commands = (await readFile(argvLog, 'utf8'))
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line) as string[]);
+    expect(commands.find((args) => args[0] === 'send')?.[2]).toBe('/review the diff');
+  });
+
+  it('runs a confirmed compact initial command through background delivery', async () => {
+    const argvLog = join(root, 'initial-compact-argv.jsonl');
+    process.env.FAKE_HERDR_ARGV_LOG = argvLog;
+
+    const created = await app.inject({
+      method: 'POST',
+      url: '/api/sessions',
+      payload: {
+        cwd: projectPath,
+        initialCommand: { name: 'compact', argument: 'keep decisions', confirm: true },
+      },
+    });
+
+    expect(created.statusCode).toBe(201);
+    expect(created.json()).toEqual({ ok: true, paneId: 'w1:p1' });
+    await expect
+      .poll(
+        async () => {
+          const commands = (await readFile(argvLog, 'utf8'))
+            .trim()
+            .split('\n')
+            .map((line) => JSON.parse(line) as string[]);
+          return commands.find((args) => args[0] === 'send')?.[2];
+        },
+        { timeout: 5_000 },
+      )
+      .toBe('/compact keep decisions');
+  });
+
+  it('creates a session with a plain initial prompt after the settled-state check', async () => {
+    const argvLog = join(root, 'initial-prompt-argv.jsonl');
+    process.env.FAKE_HERDR_ARGV_LOG = argvLog;
+
+    const created = await app.inject({
+      method: 'POST',
+      url: '/api/sessions',
+      payload: { cwd: projectPath, initialPrompt: '  Start working  ' },
+    });
+
+    expect(created.statusCode).toBe(201);
+    expect(created.json()).toEqual({ ok: true, paneId: 'w1:p1' });
+    const commands = (await readFile(argvLog, 'utf8'))
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line) as string[]);
+    expect(commands.find((args) => args[0] === 'send')?.[2]).toBe('Start working');
+  });
+
+  it('rejects command-shaped initial prompts without starting a terminal', async () => {
+    const argvLog = join(root, 'initial-prompt-guard-argv.jsonl');
+    process.env.FAKE_HERDR_ARGV_LOG = argvLog;
+
+    for (const [text, code] of [
+      ['/share', 'command_requires_command_route'],
+      ['/model openai/gpt-test', 'command_requires_command_route'],
+      ['!id', 'shell_command_not_allowed'],
+      ['!!pwd', 'shell_command_not_allowed'],
+    ] as const) {
+      const rejected = await app.inject({
+        method: 'POST',
+        url: '/api/sessions',
+        payload: { cwd: projectPath, initialPrompt: text },
+      });
+      expect(rejected.statusCode).toBe(400);
+      expect(rejected.json().error.code).toBe(code);
+    }
+    await expect(stat(argvLog)).rejects.toMatchObject({ code: 'ENOENT' });
+    await expect(stat(join(root, 'state', 'worktrees'))).rejects.toMatchObject({
+      code: 'ENOENT',
+    });
+  });
+
+  it('rejects invalid, unconfirmed, and unavailable initial commands before starting a terminal', async () => {
+    const binDir = join(root, 'bin');
+    await mkdir(binDir, { recursive: true });
+    await writeFile(
+      join(binDir, 'pi'),
+      '#!/bin/sh\nprintf "provider  model  context\\nopenrouter  anthropic/claude-sonnet-5  1M\\n"\n',
+      { mode: 0o755 },
+    );
+    const argvLog = join(root, 'initial-command-guard-argv.jsonl');
+    process.env.FAKE_HERDR_ARGV_LOG = argvLog;
+
+    const cases: Array<{ initialCommand: Record<string, unknown>; code: string }> = [
+      { initialCommand: { name: 'compact' }, code: 'confirmation_required' },
+      { initialCommand: { name: 'quit' }, code: 'command_unavailable' },
+      { initialCommand: { name: 'mystery' }, code: 'unknown_command' },
+      { initialCommand: { name: 'name', argument: '   ' }, code: 'argument_required' },
+      { initialCommand: { name: 'name', argument: 'a'.repeat(101) }, code: 'invalid_session_name' },
+      {
+        initialCommand: { name: 'thinking', argument: 'enormous' },
+        code: 'invalid_thinking_level',
+      },
+      { initialCommand: { name: 'model', argument: 'sonnet' }, code: 'unknown_model' },
+      { initialCommand: { name: 'reload', argument: 'extra' }, code: 'argument_not_supported' },
+      { initialCommand: { name: '/name' }, code: 'invalid_request' },
+    ];
+    for (const { initialCommand, code } of cases) {
+      const rejected = await app.inject({
+        method: 'POST',
+        url: '/api/sessions',
+        payload: { cwd: projectPath, initialCommand },
+      });
+      expect(rejected.statusCode).toBe(400);
+      expect(rejected.json().error.code).toBe(code);
+    }
+    await expect(stat(argvLog)).rejects.toMatchObject({ code: 'ENOENT' });
+    await expect(stat(join(root, 'state', 'worktrees'))).rejects.toMatchObject({
+      code: 'ENOENT',
+    });
+  });
+
+  it('rejects requests providing both initialPrompt and initialCommand', async () => {
+    const argvLog = join(root, 'initial-both-argv.jsonl');
+    process.env.FAKE_HERDR_ARGV_LOG = argvLog;
+
+    const rejected = await app.inject({
+      method: 'POST',
+      url: '/api/sessions',
+      payload: {
+        cwd: projectPath,
+        initialPrompt: 'hello',
+        initialCommand: { name: 'name', argument: 'Both' },
+      },
+    });
+
+    expect(rejected.statusCode).toBe(400);
+    expect(rejected.json().error.code).toBe('invalid_request');
+    await expect(stat(argvLog)).rejects.toMatchObject({ code: 'ENOENT' });
+    await expect(stat(join(root, 'state', 'worktrees'))).rejects.toMatchObject({
+      code: 'ENOENT',
+    });
+  });
+
+  it('blocks an unsettled new terminal and rolls back its workspace', async () => {
+    process.env.FAKE_HERDR_STATUS = 'blocked';
+    const argvLog = join(root, 'blocked-initial-argv.jsonl');
+    process.env.FAKE_HERDR_ARGV_LOG = argvLog;
+
+    const rejected = await app.inject({
+      method: 'POST',
+      url: '/api/sessions',
+      payload: { cwd: projectPath, initialPrompt: 'hello' },
+    });
+
+    expect(rejected.statusCode).toBe(409);
+    expect(rejected.json().error.code).toBe('agent_not_idle');
+    const commands = (await readFile(argvLog, 'utf8'))
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line) as string[]);
+    expect(commands.some((args) => args[0] === 'run')).toBe(true);
+    expect(commands.some((args) => args[0] === 'send')).toBe(false);
+    expect(commands.some((args) => args[0] === 'kill')).toBe(true);
+    expect(await readdir(join(root, 'state', 'worktrees'))).toEqual([]);
+    expect(await readdir(join(root, 'state', 'workspaces'))).toEqual([]);
+  });
+
+  it('logs background initial-command delivery failures without failing creation', async () => {
+    process.env.FAKE_HERDR_SEND_ERROR = 'fake_send_failed';
+    const argvLog = join(root, 'failed-delivery-argv.jsonl');
+    process.env.FAKE_HERDR_ARGV_LOG = argvLog;
+    const warn = vi.spyOn(app.log, 'warn');
+
+    const created = await app.inject({
+      method: 'POST',
+      url: '/api/sessions',
+      payload: { cwd: projectPath, initialCommand: { name: 'thinking', argument: 'low' } },
+    });
+
+    expect(created.statusCode).toBe(201);
+    expect(created.json()).toEqual({ ok: true, paneId: 'w1:p1' });
+    await expect
+      .poll(
+        () => warn.mock.calls.some((call) => call[1] === 'Pi initial command delivery failed'),
+        {
+          timeout: 5_000,
+        },
+      )
+      .toBe(true);
+    const commands = (await readFile(argvLog, 'utf8'))
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line) as string[]);
+    expect(commands.find((args) => args[0] === 'send')?.[2]).toBe('/thinking low');
+    // A failed background command must not kill the pane or roll back the workspace
+    // the client has already opened; it stays live for retry.
+    expect(commands.some((args) => args[0] === 'kill')).toBe(false);
+    expect(await readdir(join(root, 'state', 'worktrees'))).toHaveLength(1);
+    expect(await readdir(join(root, 'state', 'workspaces'))).toHaveLength(1);
+    warn.mockRestore();
   });
 
   it('tracks, archives, and permanently deletes a managed historical session', async () => {

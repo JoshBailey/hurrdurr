@@ -823,6 +823,7 @@ export default function App() {
           onCancel={() => setNewOpen(false)}
           onCreate={create}
           onCreateRepository={createRepository}
+          loadCommands={api.projectCommands}
         />
       )}
       {settingsOpen && (

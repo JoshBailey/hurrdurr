@@ -49,7 +49,14 @@ if (args[0] === 'ls') {
 } else if (args[0] === 'wait') {
   result({ address, reason: status });
 } else if (['send', 'keys', 'interrupt', 'kill', 'label'].includes(args[0])) {
-  result(terminal);
+  if (args[0] === 'send' && process.env.FAKE_HERDR_SEND_ERROR) {
+    process.stderr.write(
+      `${JSON.stringify({ error: { kind: process.env.FAKE_HERDR_SEND_ERROR, message: 'Fake send failure' } })}\n`,
+    );
+    process.exitCode = 1;
+  } else {
+    result(terminal);
+  }
 } else {
   process.stderr.write(
     `${JSON.stringify({ error: { kind: 'invalid_command', message: `Unknown fake command: ${args.join(' ')}` } })}\n`,

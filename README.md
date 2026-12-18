@@ -86,10 +86,12 @@ persistent session sidebar and per-session drafts.
 ## Start something new
 
 Create a Pi session beneath your projects root, optionally with a display name, initial
-prompt, and a model chosen from this machine's Pi catalog with fuzzy search (try
-`deepseek latest`). Need a brand-new project? **New repository** creates a GitHub
-repository, commits a starter `README.md` on `main`, configures the SSH `origin` remote,
-and pushes the first commit so it syncs like your other projects.
+prompt or validated slash command, and a model chosen from this machine's Pi catalog with
+fuzzy search (try `deepseek latest`). Type `/` in the initial prompt to open the same Pi
+command palette as the session composer, scoped to the selected project. Need a brand-new
+project? **New repository** creates a GitHub repository, commits a starter `README.md` on
+`main`, configures the SSH `origin` remote, and pushes the first commit so it syncs like
+your other projects.
 
 | New Pi session                                                                                                     | New GitHub-backed repository                                                               |
 | ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------ |
@@ -110,10 +112,12 @@ overrides, with credential-looking values redacted.
 
 ## Pi commands, without the terminal
 
-Type `/` in the composer to open the validated Pi command palette. Built-ins, prompt
-templates, and skills appear with descriptions, argument hints, and source badges.
-Terminal-only commands explain why they cannot run here, risky commands ask for
-confirmation, and raw `/` or `!` prompt text is rejected rather than forwarded.
+Type `/` in either the session composer or the New Session initial prompt to open the
+shared, validated Pi command palette. Built-ins, prompt templates, and skills appear with
+descriptions, argument hints, and source badges. Terminal-only commands explain why they
+cannot run here, risky commands ask for confirmation, and raw `/` or `!` prompt text is
+rejected rather than forwarded. New-session commands are pre-validated against the selected
+project and run once the session starts.
 
 | Slash command palette                                                                   | Command detail and source                                                         | Risk confirmation                                                                    |
 | --------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
@@ -177,8 +181,8 @@ live in [docs/operations.md](docs/operations.md) and [`.env.example`](.env.examp
   default). Every allowlisted root is readable by any tailnet device, so narrow it if that
   matters.
 - **Commands and prompts are validated.** Raw `/` and `!` prompt text is rejected, slash
-  commands follow a server-owned policy, and blocked terminal dialogs accept only a small
-  allowlist of approval keys.
+  commands (including the New Session initial command) follow a server-owned policy, and
+  blocked terminal dialogs accept only a small allowlist of approval keys.
 - **Push payloads leave the machine; transcripts do not.** Notification payloads transit
   your browser vendor's push service, while VAPID keys and subscription endpoints stay
   owner-only under `HURRDURR_STATE_DIR/push`.

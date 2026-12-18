@@ -228,6 +228,7 @@ export interface CreateSessionInput {
   name?: string;
   model?: string;
   initialPrompt?: string;
+  initialCommand?: RunSessionCommandInput;
 }
 
 export type RepositoryVisibility = 'private' | 'public';

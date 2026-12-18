@@ -198,7 +198,13 @@ and deleting a legacy session that has no managed workspace.
   `--name` and `--model` arguments carry the chosen display name and model
   pattern; the model is validated as a Pi pattern or ID so it cannot become
   another CLI flag. Failed startup rolls back only an untouched newly created
-  workspace.
+  workspace. An optional plain `initialPrompt` is rejected when its trimmed text
+  starts with `/` or `!`, then sent through the prompt guard after startup
+  re-reads settled `idle`/`done`/`error` state. An optional structured
+  `initialCommand` is validated against the selected project's command catalog
+  before the worktree or terminal exists, then executed through the live command
+  path after startup; either post-start failure closes the just-started pane and
+  rolls back the untouched workspace.
 - Model suggestions: `GET /api/models` runs `pi --list-models --offline` against
   the configured Pi binary, parses the provider/model table, and caches it for a
   minute. An unavailable catalog returns an empty list; the dialog still accepts
@@ -275,6 +281,10 @@ and deleting a legacy session that has no managed workspace.
   unknown/unavailable commands, validates arguments, and requires `confirm: true`
   for context or resource-changing commands. Interactive selectors, lifecycle, auth, trust, and share commands stay
   terminal-only so the PWA cannot leave Pi blocked in a modal it cannot drive.
+  `POST /api/sessions` accepts one optional structured `initialCommand`; it is
+  pre-validated against the selected project before workspace allocation and then
+  re-checked and executed through the live command path after startup, while a
+  request with both `initialPrompt` and `initialCommand` is rejected.
 - Stop: use `interrupt`; this aborts the turn without closing the terminal.
 - Approvals and pre-persistence fallback: read the visible terminal and send
   only allowlisted logical keys. Fallback keys are accepted for blocked dialogs
