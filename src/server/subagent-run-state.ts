@@ -23,6 +23,7 @@ const MAX_CACHE_ENTRIES = 256;
 const MAX_ARTIFACT_BYTES = 64 * 1024;
 const MAX_ARTIFACT_TOTAL_BYTES = 256 * 1024;
 const MAX_ARTIFACT_FILES = 32;
+const MAX_STRUCTURED_FILES = 64;
 const MAX_STRUCTURED_CHARS = 64 * 1024;
 
 /**
@@ -551,6 +552,28 @@ export class SubagentRunStore {
       }
     }
     return artifacts;
+  }
+
+  /**
+   * Final `structuredOutput` text keyed by run id for any run whose own status artifact
+   * carries one. Workflow parent steps do not embed child structured outputs, so the caller
+   * passes each step's child run id and reads the child's own `status.json` (cached).
+   */
+  async structuredOutputs(runIds: readonly string[]): Promise<Record<string, string>> {
+    const ids = uniqueRunIds(runIds).slice(0, MAX_STRUCTURED_FILES);
+    if (ids.length === 0) return {};
+    const roots = await this.roots();
+    if (!roots) return {};
+    const outputs: Record<string, string> = {};
+    await Promise.all(
+      ids.map(async (runId) => {
+        const { run } = await this.loadRun(runId, roots);
+        const value =
+          run.structuredOutput ?? run.steps.find((step) => step.structuredOutput)?.structuredOutput;
+        if (value) outputs[runId] = value;
+      }),
+    );
+    return outputs;
   }
 
   /** Run-state projection for the ids referenced by one session's transcript. */

@@ -728,19 +728,6 @@ describe('SubagentPanel', () => {
               label: 'Review work item',
               agent: 'reviewer',
               state: 'completed',
-              structuredOutput: JSON.stringify({
-                verdict: 'ok',
-                summary: 'All acceptance criteria are satisfied.',
-                findings: [
-                  {
-                    severity: 'P2',
-                    title: 'Minor note',
-                    location: 'src/example.ts:10',
-                    evidence: 'Observed detail.',
-                    requiredFix: 'Optional cleanup.',
-                  },
-                ],
-              }),
             },
           ],
         },
@@ -751,6 +738,21 @@ describe('SubagentPanel', () => {
           truncated: false,
           bytes: 54,
         },
+      },
+      structuredOutputs: {
+        'child-review': JSON.stringify({
+          verdict: 'ok',
+          summary: 'All acceptance criteria are satisfied.',
+          findings: [
+            {
+              severity: 'P2',
+              title: 'Minor note',
+              location: 'src/example.ts:10',
+              evidence: 'Observed detail.',
+              requiredFix: 'Optional cleanup.',
+            },
+          ],
+        }),
       },
     };
 

@@ -15,6 +15,7 @@ import {
   type SessionCommandInfo,
   type SessionDetail,
   type SessionSummary,
+  type SubagentActivity,
 } from '../shared/types';
 import { assertCondition, ServiceError } from './errors';
 import { readSessionDiff } from './git-diff';
@@ -294,8 +295,15 @@ export class SessionService {
         }
       }
     }
-    const artifacts = await this.subagentRuns.artifacts(artifactIds, sessionPath);
-    const subagentActivity = Object.keys(artifacts).length ? { ...activity, artifacts } : activity;
+    const [artifacts, structuredOutputs] = await Promise.all([
+      this.subagentRuns.artifacts(artifactIds, sessionPath),
+      this.subagentRuns.structuredOutputs(artifactIds),
+    ]);
+    const subagentActivity: SubagentActivity = {
+      ...activity,
+      ...(Object.keys(artifacts).length ? { artifacts } : {}),
+      ...(Object.keys(structuredOutputs).length ? { structuredOutputs } : {}),
+    };
     return { ...detail, subagentActivity };
   }
 

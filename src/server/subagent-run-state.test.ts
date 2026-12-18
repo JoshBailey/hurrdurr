@@ -856,4 +856,40 @@ describe('SubagentRunStore structured output', () => {
     expect(stepAt(run, 0).runId).toBe('child-run-1');
     expect(stepAt(run, 1).structuredOutput).toHaveLength(64 * 1024);
   });
+
+  it('reads workflow children structured outputs from their own run artifacts', async () => {
+    const root = await makeTempDir();
+    const parentId = 'parent-workflow';
+    const childId = 'child-review';
+    await writeStatus(root, parentId, {
+      runId: parentId,
+      state: 'completed',
+      steps: [
+        {
+          workflowKey: 'item-1.review-1',
+          runId: childId,
+          agent: 'work-item-reviewer',
+          status: 'completed',
+        },
+      ],
+    });
+    await writeStatus(root, childId, {
+      runId: childId,
+      state: 'completed',
+      steps: [
+        {
+          agent: 'work-item-reviewer',
+          status: 'complete',
+          structuredOutput: JSON.stringify({ verdict: 'ok', summary: 'Done.' }),
+        },
+      ],
+    });
+
+    const store = new SubagentRunStore(root);
+    const parent = firstRun(await store.activity([parentId]));
+    expect(stepAt(parent, 0).structuredOutput).toBeUndefined();
+    expect(await store.structuredOutputs([stepAt(parent, 0).runId ?? ''])).toEqual({
+      [childId]: JSON.stringify({ verdict: 'ok', summary: 'Done.' }),
+    });
+  });
 });

@@ -713,6 +713,9 @@ function projectSubagents(items: TranscriptItem[], activity?: SubagentActivity):
         const prompt = child.prompt ?? run.prompt;
         const runState = child.runState ?? run.runState;
         const artifact = child.runId ? activity?.artifacts?.[child.runId] : undefined;
+        const structuredOutput =
+          child.structuredOutput ??
+          (child.runId ? activity?.structuredOutputs?.[child.runId] : undefined);
         return {
           ...child,
           key: `${run.key}:${child.key}`,
@@ -728,11 +731,14 @@ function projectSubagents(items: TranscriptItem[], activity?: SubagentActivity):
           ...(note !== undefined ? { note } : {}),
           ...(report ? { report } : {}),
           ...(artifact ? { artifact } : {}),
+          ...(structuredOutput ? { structuredOutput } : {}),
         };
       });
     }
     const active = isLiveStatus(run.status);
     const runArtifact = run.runId ? activity?.artifacts?.[run.runId] : undefined;
+    const runStructuredOutput =
+      run.structuredOutput ?? (run.runId ? activity?.structuredOutputs?.[run.runId] : undefined);
     return [
       {
         key: run.key,
@@ -747,7 +753,7 @@ function projectSubagents(items: TranscriptItem[], activity?: SubagentActivity):
         ...(run.durationMs !== undefined ? { durationMs: run.durationMs } : {}),
         ...(run.report ? { report: run.report } : {}),
         ...(runArtifact ? { artifact: runArtifact } : {}),
-        ...(run.structuredOutput ? { structuredOutput: run.structuredOutput } : {}),
+        ...(runStructuredOutput ? { structuredOutput: runStructuredOutput } : {}),
         ...(run.currentTool !== undefined ? { currentTool: run.currentTool } : {}),
         ...(run.lastUpdate !== undefined ? { lastUpdate: run.lastUpdate } : {}),
         ...(run.lastActivityAt !== undefined ? { lastActivityAt: run.lastActivityAt } : {}),

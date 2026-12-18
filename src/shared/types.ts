@@ -187,6 +187,8 @@ export interface SubagentActivity {
   runs: SubagentRunActivity[];
   /** Output artifact contents keyed by run id; paths never leave the server. */
   artifacts?: Record<string, SubagentOutputArtifact>;
+  /** Final structured output text keyed by run id (workflow children included). */
+  structuredOutputs?: Record<string, string>;
 }
 
 /** Detached work owned by a session, independent of its interactive Pi turn status. */

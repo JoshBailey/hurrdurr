@@ -110,7 +110,9 @@ scraping terminal output or waiting for a completion notice. Its contract is:
   fields are not projected. `structuredOutput` is bounded to 64 KiB and is preferred over
   the text output artifact as a completed worker's final result, because agents that end
   with a `structured_output` call often leave only an intermediate progress sentence in
-  `_output.md`.
+  `_output.md`. Workflow parent steps omit child `structuredOutput`, so Hurrdurr also reads
+  each child run's own `status.json` (cached) for the `structuredOutputs` map keyed by child
+  run id.
 - Forward compatibility follows pi-subagents' own rule: unknown fields and unknown event or
   state values are ignored rather than failing the artifact. Unrecognized
   `state`/`status` values map to `unknown`; `pending` maps to `queued`,

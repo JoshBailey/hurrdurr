@@ -193,9 +193,11 @@ re-reads live state on demand — usually more than once per mutation on purpose
   `sessionRoot` are never read or returned. Unknown fields are ignored and unknown state
   values map to `unknown`.
 - Completed steps/runs project pi-subagents' `structuredOutput` (serialized, bounded to
-  64 KiB) as their final machine-readable result. The panel prefers it over text artifacts
-  when present, so reviewer verdicts and findings are shown instead of an intermediate
-  progress sentence.
+  64 KiB) as their final machine-readable result. Workflow parent `status.json` steps do
+  not embed child structured outputs, so `structuredOutputs(runIds)` reads each child's own
+  cached run artifact and returns a `SubagentActivity.structuredOutputs` map keyed by run
+  id. The panel prefers this result over text artifacts when present, so later agents'
+  reviewer verdicts and findings are shown instead of an intermediate progress sentence.
 - `artifacts(runIds, sessionPath)` attaches completed workers' `_output.md` contents as
   `SubagentActivity.artifacts` keyed by run id, never their paths. The session file must
   canonicalize inside `config.piSessionsDir`, and `<session-dir>/subagent-artifacts` plus
