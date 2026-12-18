@@ -609,6 +609,87 @@ describe('SessionView transcript scrolling', () => {
     expect(nextAgent().disabled).toBe(true);
   });
 
+  it('advances after a previous jump even when scroll rounding parks past the tolerance', () => {
+    const summary = liveSession('working');
+    const detail = conversationDetail(summary, 3);
+    render(<SessionView summary={summary} detail={detail} {...props()} />);
+    const scroller = screen.getByRole('region', {
+      name: 'Session transcript',
+    }) as HTMLDivElement;
+    setScrollMetrics(scroller, () => 2400);
+    // Browsers round scroll offsets to device pixels, which can leave a parked target
+    // slightly more than 8px below the top edge (8.25px here).
+    let scrollTop = 0;
+    Object.defineProperty(scroller, 'scrollTop', {
+      configurable: true,
+      get: () => scrollTop,
+      set: (value: number) => {
+        scrollTop = Math.round(value);
+      },
+    });
+    const prompts = Array.from(
+      scroller.querySelectorAll<HTMLElement>('.message[data-role="user"]'),
+    );
+    const answers = Array.from(scroller.querySelectorAll<HTMLElement>('.assistant-content'));
+    if (prompts.length < 3 || answers.length < 3) throw new Error('Expected three turns');
+    setLayout(scroller, [
+      [prompts[0]!, 100],
+      [prompts[1]!, 900],
+      [prompts[2]!, 1700],
+      [answers[0]!, 500, 300],
+      [answers[1]!, 1300.25, 300],
+      [answers[2]!, 2100, 300],
+    ]);
+
+    scroller.scrollTop = 1400;
+    fireEvent.scroll(scroller);
+    fireEvent.click(screen.getByRole('button', { name: 'Scroll to previous agent output' }));
+    expect(scroller.scrollTop).toBe(1292);
+
+    const next = screen.getByRole('button', {
+      name: 'Scroll to next agent output',
+    }) as HTMLButtonElement;
+    expect(next.disabled).toBe(false);
+    fireEvent.click(next);
+    expect(scroller.scrollTop).toBe(2092);
+  });
+
+  it('disables next once the last target cannot scroll any further', () => {
+    const summary = liveSession('working');
+    const detail = conversationDetail(summary, 3);
+    render(<SessionView summary={summary} detail={detail} {...props()} />);
+    const scroller = screen.getByRole('region', {
+      name: 'Session transcript',
+    }) as HTMLDivElement;
+    setScrollMetrics(scroller, () => 2400);
+    // Model the browser clamping scrollTop at the end of the transcript.
+    let scrollTop = 0;
+    Object.defineProperty(scroller, 'scrollTop', {
+      configurable: true,
+      get: () => scrollTop,
+      set: (value: number) => {
+        scrollTop = Math.min(2000, Math.max(0, value));
+      },
+    });
+    setLayout(scroller, conversationLayout(scroller));
+    const nextAgent = () =>
+      screen.getByRole('button', { name: 'Scroll to next agent output' }) as HTMLButtonElement;
+    const previousAgent = () =>
+      screen.getByRole('button', { name: 'Scroll to previous agent output' }) as HTMLButtonElement;
+
+    scroller.scrollTop = 0;
+    fireEvent.scroll(scroller);
+    fireEvent.click(nextAgent());
+    fireEvent.click(nextAgent());
+    fireEvent.click(nextAgent());
+
+    // The last answer's top cannot reach the viewport top, so next must retire rather than
+    // staying enabled with a no-op jump.
+    expect(scroller.scrollTop).toBe(2000);
+    expect(nextAgent().disabled).toBe(true);
+    expect(previousAgent().disabled).toBe(false);
+  });
+
   it('targets the answer bubble instead of earlier thinking in the same message', () => {
     const summary = liveSession('working');
     const detail: SessionDetail = {

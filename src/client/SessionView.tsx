@@ -26,6 +26,13 @@ const number = new Intl.NumberFormat('en', { notation: 'compact', maximumFractio
 /** The offset (px) allowed before a candidate counts as scrolled out of view. */
 const SCROLL_EDGE_TOLERANCE = 8;
 
+/**
+ * Targets park one edge tolerance below the scroller top. Next must clear another full
+ * tolerance so sub-pixel scroll rounding cannot make the parked target look like the next
+ * stop.
+ */
+const SCROLL_NEXT_TOLERANCE = SCROLL_EDGE_TOLERANCE * 2;
+
 /** Distance (px) from the bottom that still counts as following live output. */
 const SCROLL_BOTTOM_TOLERANCE = 100;
 
@@ -79,12 +86,19 @@ function candidateTargets(element: HTMLElement, candidates: HTMLElement[]): Cand
   // Measuring against the scroller rather than offsetTop keeps this correct regardless of
   // which ancestor happens to be positioned.
   const top = element.getBoundingClientRect().top;
+  const maxScroll = Math.max(0, element.scrollHeight - element.clientHeight);
   let previous: HTMLElement | undefined;
   let next: HTMLElement | undefined;
   for (const candidate of candidates) {
     const offset = candidate.getBoundingClientRect().top - top;
-    if (offset < -SCROLL_EDGE_TOLERANCE) previous = candidate;
-    if (!next && offset > SCROLL_EDGE_TOLERANCE) next = candidate;
+    const desiredScroll = Math.min(
+      maxScroll,
+      Math.max(0, element.scrollTop + offset - SCROLL_EDGE_TOLERANCE),
+    );
+    if (offset < -SCROLL_EDGE_TOLERANCE && desiredScroll < element.scrollTop) previous = candidate;
+    if (!next && offset > SCROLL_NEXT_TOLERANCE && desiredScroll > element.scrollTop) {
+      next = candidate;
+    }
   }
   return { previous, next };
 }
@@ -609,7 +623,11 @@ export function SessionView({
                           disabled={!scrollNav.previousUserInput}
                           onClick={() => scrollToUserInput('previous')}
                           aria-label="Scroll to previous user input"
-                          title="Jump to the previous user input above; press again for the one before it"
+                          title={
+                            scrollNav.previousUserInput
+                              ? 'Jump to the previous user input above; press again for the one before it'
+                              : 'No previous user input above'
+                          }
                         >
                           <span aria-hidden="true">↑</span> Input
                         </button>
@@ -619,7 +637,11 @@ export function SessionView({
                           disabled={!scrollNav.nextUserInput}
                           onClick={() => scrollToUserInput('next')}
                           aria-label="Scroll to next user input"
-                          title="Jump to the next user input below; press again for the one after it"
+                          title={
+                            scrollNav.nextUserInput
+                              ? 'Jump to the next user input below; press again for the one after it'
+                              : 'No next user input below'
+                          }
                         >
                           <span aria-hidden="true">↓</span> Input
                         </button>
@@ -635,7 +657,11 @@ export function SessionView({
                           disabled={!scrollNav.previousAgentOutput}
                           onClick={() => scrollToAgentOutput('previous')}
                           aria-label="Scroll to previous agent output"
-                          title="Jump to the previous agent output above; press again for the one before it"
+                          title={
+                            scrollNav.previousAgentOutput
+                              ? 'Jump to the previous agent output above; press again for the one before it'
+                              : 'No previous agent output above'
+                          }
                         >
                           <span aria-hidden="true">↑</span> Agent
                         </button>
@@ -645,7 +671,11 @@ export function SessionView({
                           disabled={!scrollNav.nextAgentOutput}
                           onClick={() => scrollToAgentOutput('next')}
                           aria-label="Scroll to next agent output"
-                          title="Jump to the next agent output below; press again for the one after it"
+                          title={
+                            scrollNav.nextAgentOutput
+                              ? 'Jump to the next agent output below; press again for the one after it'
+                              : 'No next agent output below'
+                          }
                         >
                           <span aria-hidden="true">↓</span> Agent
                         </button>

@@ -498,16 +498,19 @@ Error envelope is always `{error:{code,message}}`. Every mutating live request c
   **Input** previous/next, **Agent** previous/next, and **Bottom** (bottom of the chat).
   Input targets user messages and Agent targets `.assistant-content` answer bubbles
   (never thinking or tool cards). Each direction scans live rects: Previous picks the last
-  candidate more than 8px above the scroller top and Next picks the first candidate more
-  than 8px below it, so a target parked at the 8px reading tolerance is skipped in both
-  directions and repeated presses keep walking. Input and Agent jumps never resume
-  bottom-following, and both directions stay available at the bottom when their target
-  exists; Bottom enables only once the reader is 100px or more from the end and resumes
-  bottom-following. No measure is cached by index, so live appends and refreshes cannot
-  desynchronise them. Tabs are solid hue-keyed actions: pine (`--accent`, matching the user
-  input bubble) for the Input and Agent pairs, iris for Bottom, each with ink text and the
-  shared 2px hard bottom edge; unavailable tabs are dimmed and disabled. Label contrast
-  measures 4.96:1 / 5.88:1 in Rosé Pine Dawn and 9.97:1 / 5.50:1 in Rosé Pine.
+  candidate more than 8px above the scroller top, while Next picks the first candidate more
+  than 16px below it so a target parked one 8px tolerance below the top (including
+  sub-pixel scroll rounding) is skipped by both directions. A direction also requires the
+  jump to actually change `scrollTop`, so a clamped last target makes Next retire instead
+  of repeating a no-op jump. Input and Agent jumps never resume bottom-following, and both
+  directions stay available at the bottom when their target exists; Bottom enables only
+  once the reader is 100px or more from the end and resumes bottom-following. No measure is
+  cached by index, so live appends and refreshes cannot desynchronise them. Tabs are solid
+  hue-keyed actions: pine (`--accent`, matching the user input bubble) for the Input and
+  Agent pairs, iris for Bottom, each with ink text and the shared 2px hard bottom edge;
+  unavailable tabs switch to a muted outlined surface, are disabled, and carry a
+  no-further-option title. Label contrast measures 4.96:1 / 5.88:1 in Rosé Pine Dawn and
+  9.97:1 / 5.50:1 in Rosé Pine.
 
 ## Shared contracts and limits
 

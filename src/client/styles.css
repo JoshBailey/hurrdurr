@@ -1032,11 +1032,6 @@ summary:focus-visible,
   font-size: 18px;
   line-height: 1;
 }
-.scroll-nav-button:disabled {
-  cursor: default;
-  opacity: 0.42;
-  box-shadow: none;
-}
 /* Input and Agent tabs share the pine user-input fill in both directions, while the
    bottom jump uses the iris Latest fill. All keep the solid 2px hard bottom edge other
    filled controls use, so they read as actions rather than translucent chrome. */
@@ -1059,6 +1054,16 @@ summary:focus-visible,
 }
 .scroll-nav-button.chat-bottom:hover:not(:disabled) {
   background: color-mix(in srgb, var(--iris-fill) 80%, var(--rp-text));
+}
+/* Unavailable directions drop the filled hue for a muted outlined tab so the rail clearly
+   marks where navigation stops instead of looking like a faded live action. */
+.scroll-nav-button:disabled {
+  cursor: not-allowed;
+  border-color: var(--border-strong);
+  background: var(--surface);
+  box-shadow: none;
+  color: var(--muted);
+  opacity: 0.72;
 }
 .transcript {
   --assistant-inset: 12vw;
