@@ -12,7 +12,7 @@ import type {
   ToolItem,
   TranscriptItem,
 } from '../shared/types';
-import { SubagentRunStore, transcriptRunIds } from './subagent-run-state';
+import { SubagentRunStore, transcriptArtifactRunIds, transcriptRunIds } from './subagent-run-state';
 
 const temporaryDirectories: string[] = [];
 
@@ -710,5 +710,100 @@ describe('transcriptRunIds', () => {
     const root = await makeTempDir();
     const activity = await new SubagentRunStore(root).activity([...ids, '/home/person/secret']);
     expect(JSON.stringify(activity)).not.toContain('/');
+  });
+});
+
+describe('SubagentRunStore output artifacts', () => {
+  it('reads completed worker output artifacts by run id inside the session artifacts directory', async () => {
+    const sessionsRoot = await makeTempDir('hurrdurr-sessions-');
+    const sessionDir = join(sessionsRoot, '--demo--');
+    const artifactsDir = join(sessionDir, 'subagent-artifacts');
+    await mkdir(artifactsDir, { recursive: true });
+    const sessionPath = join(sessionDir, 'fixture.jsonl');
+    await writeFile(sessionPath, '{}\n');
+
+    const runId = 'run-artifact-1';
+    const largeRunId = 'run-artifact-2';
+    const escapedRunId = 'run-artifact-3';
+    await writeFile(join(artifactsDir, `${runId}_worker_input.md`), 'secret input');
+    await writeFile(join(artifactsDir, `${runId}_worker_output.md`), '# Report\n\nAll good.');
+    await writeFile(join(artifactsDir, `${largeRunId}_reviewer_output.md`), 'x'.repeat(70_000));
+    const outside = join(sessionsRoot, 'outside.md');
+    await writeFile(outside, 'outside secret');
+    await symlink(outside, join(artifactsDir, `${escapedRunId}_worker_output.md`));
+
+    const store = new SubagentRunStore(undefined, sessionsRoot);
+    const artifacts = await store.artifacts(
+      [runId, largeRunId, escapedRunId, '../escape'],
+      sessionPath,
+    );
+
+    expect(Object.keys(artifacts).sort()).toEqual([runId, largeRunId].sort());
+    expect(artifacts[runId]).toEqual({
+      text: '# Report\n\nAll good.',
+      truncated: false,
+      bytes: 19,
+    });
+    expect(artifacts[largeRunId]?.text).toHaveLength(64 * 1024);
+    expect(artifacts[largeRunId]?.truncated).toBe(true);
+    expect(artifacts[largeRunId]?.bytes).toBe(70_000);
+    expect(JSON.stringify(artifacts)).not.toContain(outside);
+    expect(JSON.stringify(artifacts)).not.toContain(sessionPath);
+  });
+
+  it('refuses sessions outside the configured sessions root and escaped artifacts directories', async () => {
+    const sessionsRoot = await makeTempDir('hurrdurr-sessions-');
+    const outsideDir = await makeTempDir('hurrdurr-outside-');
+    await writeFile(join(outsideDir, 'run-1_worker_output.md'), 'outside');
+    const outsideSession = join(outsideDir, 'session.jsonl');
+    await writeFile(outsideSession, '{}\n');
+
+    const insideDir = join(sessionsRoot, '--demo--');
+    await mkdir(insideDir, { recursive: true });
+    await symlink(outsideDir, join(insideDir, 'subagent-artifacts'));
+    const insideSession = join(insideDir, 'fixture.jsonl');
+    await writeFile(insideSession, '{}\n');
+
+    const store = new SubagentRunStore(undefined, sessionsRoot);
+    expect(await store.artifacts(['run-1'], outsideSession)).toEqual({});
+    expect(await store.artifacts(['run-1'], insideSession)).toEqual({});
+    expect(await new SubagentRunStore().artifacts(['run-1'], insideSession)).toEqual({});
+  });
+
+  it('extracts nested child output run ids for artifact lookup only', () => {
+    const tool: ToolItem = {
+      id: 'tool-1',
+      type: 'tool',
+      callId: 'call-1',
+      name: 'subagent',
+      arguments: { workflow: '/workflows/review.js' },
+      timestamp: 1,
+      status: 'completed',
+      details: { asyncId: 'workflow-run' },
+    };
+    const notice: MessageItem = {
+      id: 'notice-1',
+      type: 'message',
+      role: 'custom',
+      customType: 'subagent-notify',
+      content: [{ type: 'text', text: 'Background task completed' }],
+      timestamp: 2,
+      details: {
+        runs: [
+          {
+            workflowRunId: 'workflow-run',
+            childRuns: [{ runId: 'child-run-1' }, { runId: '../escape' }],
+            childOutputs: [{ runId: 'child-run-2' }],
+          },
+        ],
+      },
+    };
+
+    expect(transcriptRunIds([tool, notice])).toEqual(['workflow-run']);
+    expect(transcriptArtifactRunIds([tool, notice]).sort()).toEqual([
+      'child-run-1',
+      'child-run-2',
+      'workflow-run',
+    ]);
   });
 });

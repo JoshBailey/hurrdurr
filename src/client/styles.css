@@ -1995,9 +1995,6 @@ button.subagent-panel-row[aria-expanded='true'] {
 .subagent-panel-meta.live {
   color: var(--iris-fill);
 }
-.subagent-panel-meta.done {
-  color: var(--success);
-}
 .subagent-panel-meta.unavailable {
   color: var(--warning);
 }

@@ -235,7 +235,7 @@ export async function buildApp(config: AppConfig, dependencies: AppDependencies 
     models,
     new PromptAttachmentStore(resolve(config.stateDir, 'attachments')),
     new PiCommandCatalog(config.piAgentDir),
-    new SubagentRunStore(config.subagentRunsRoot),
+    new SubagentRunStore(config.subagentRunsRoot, config.piSessionsDir),
   );
   const repositories = new RepositoryService(config.projectsRoot, config.ghBin);
   const files = new LocalFileService(config.fileRoots);

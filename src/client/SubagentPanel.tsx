@@ -4,6 +4,7 @@ import type {
   MessageItem,
   SubagentActivity,
   SubagentActivityState,
+  SubagentOutputArtifact,
   SubagentRunActivity,
   SubagentStepActivity,
   ToolItem,
@@ -19,7 +20,6 @@ interface ChildReport {
   status?: string;
   preview?: string;
   savedPath?: string;
-  artifactPath?: string;
   error?: string;
 }
 
@@ -47,6 +47,8 @@ interface SessionSubagent {
   endedAt?: number;
   durationMs?: number;
   report?: SubagentReport;
+  /** Completed worker output artifact contents, when readable (never a filesystem path). */
+  artifact?: SubagentOutputArtifact;
   /** Authoritative pi-subagents run-state detail, when artifacts were readable. */
   currentTool?: string;
   lastActivityAt?: number;
@@ -328,6 +330,7 @@ function mergeActivitySteps(run: SubagentRun, steps: readonly SubagentStepActivi
     const stepTotal = steps.length;
     if (existing) {
       existing.status = step.state;
+      if (step.runId) existing.runId = step.runId;
       existing.stepIndex = stepIndex;
       existing.stepTotal = stepTotal;
       if (step.startedAt !== undefined) existing.startedAt = step.startedAt;
@@ -340,6 +343,7 @@ function mergeActivitySteps(run: SubagentRun, steps: readonly SubagentStepActivi
     }
     run.children.push({
       key: step.key,
+      ...(step.runId ? { runId: step.runId } : {}),
       label: step.label,
       agent: step.agent ?? 'Subagent',
       status: step.state,
@@ -472,13 +476,6 @@ function parseChildReports(lines: readonly string[]): ChildReport[] {
       current.savedPath = saved;
       continue;
     }
-    const artifact = line.startsWith('Output artifact (retention-managed): ')
-      ? line.slice('Output artifact (retention-managed): '.length).trim()
-      : undefined;
-    if (artifact) {
-      current.artifactPath = artifact;
-      continue;
-    }
     const error = childField(line, 'Error: ');
     if (error) current.error = error;
   }
@@ -546,7 +543,6 @@ function childMatchesReport(child: SessionSubagent, report: ChildReport): boolea
 function reportForChild(child: ChildReport): SubagentReport {
   const paths: { label: string; path: string }[] = [];
   if (child.savedPath) paths.push({ label: 'Saved output', path: child.savedPath });
-  if (child.artifactPath) paths.push({ label: 'Output artifact', path: child.artifactPath });
   return {
     summary: child.preview ?? '',
     warnings: [],
@@ -688,6 +684,7 @@ function projectSubagents(items: TranscriptItem[], activity?: SubagentActivity):
         const task = child.task ?? run.task;
         const prompt = child.prompt ?? run.prompt;
         const runState = child.runState ?? run.runState;
+        const artifact = child.runId ? activity?.artifacts?.[child.runId] : undefined;
         return {
           ...child,
           key: `${run.key}:${child.key}`,
@@ -702,10 +699,12 @@ function projectSubagents(items: TranscriptItem[], activity?: SubagentActivity):
           ...(runState !== undefined ? { runState } : {}),
           ...(note !== undefined ? { note } : {}),
           ...(report ? { report } : {}),
+          ...(artifact ? { artifact } : {}),
         };
       });
     }
     const active = isLiveStatus(run.status);
+    const runArtifact = run.runId ? activity?.artifacts?.[run.runId] : undefined;
     return [
       {
         key: run.key,
@@ -719,6 +718,7 @@ function projectSubagents(items: TranscriptItem[], activity?: SubagentActivity):
         ...(run.endedAt !== undefined ? { endedAt: run.endedAt } : {}),
         ...(run.durationMs !== undefined ? { durationMs: run.durationMs } : {}),
         ...(run.report ? { report: run.report } : {}),
+        ...(runArtifact ? { artifact: runArtifact } : {}),
         ...(run.currentTool !== undefined ? { currentTool: run.currentTool } : {}),
         ...(run.lastUpdate !== undefined ? { lastUpdate: run.lastUpdate } : {}),
         ...(run.lastActivityAt !== undefined ? { lastActivityAt: run.lastActivityAt } : {}),
@@ -743,12 +743,6 @@ function formatDuration(milliseconds: number): string | undefined {
   return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
 }
 
-function formatStepDuration(milliseconds: number): string | undefined {
-  if (!Number.isFinite(milliseconds) || milliseconds < 0) return undefined;
-  if (milliseconds < 1000) return `${Math.round(milliseconds)}ms`;
-  return formatDuration(milliseconds);
-}
-
 function relativeTime(timestamp: number, now: number): string | undefined {
   const elapsed = now - timestamp;
   if (!Number.isFinite(elapsed)) return undefined;
@@ -763,7 +757,7 @@ function relativeTime(timestamp: number, now: number): string | undefined {
 }
 
 interface SubagentMeta {
-  kind: 'live' | 'done' | 'unavailable';
+  kind: 'live' | 'unavailable';
   text: string;
 }
 
@@ -771,28 +765,17 @@ function subagentMeta(subagent: SessionSubagent, now: number): SubagentMeta | un
   if (subagent.status === 'unknown' || subagent.unconfirmed) {
     return { kind: 'unavailable', text: 'State unavailable · run artifacts are gone' };
   }
-  if (isLiveStatus(subagent.status)) {
-    const parts: string[] = [];
-    if (subagent.currentTool) parts.push(subagent.currentTool);
-    const activityAt = subagent.lastActivityAt ?? subagent.lastUpdate;
-    if (activityAt !== undefined) {
-      const relative = relativeTime(activityAt, now);
-      if (relative) parts.push(`active ${relative}`);
-    }
-    if (subagent.status === 'attention' && subagent.note) parts.push(subagent.note);
-    if (!parts.length && subagent.status === 'queued') parts.push('Queued');
-    return parts.length ? { kind: 'live', text: parts.join(' · ') } : undefined;
+  if (!isLiveStatus(subagent.status)) return undefined;
+  const parts: string[] = [];
+  if (subagent.currentTool) parts.push(subagent.currentTool);
+  const activityAt = subagent.lastActivityAt ?? subagent.lastUpdate;
+  if (activityAt !== undefined) {
+    const relative = relativeTime(activityAt, now);
+    if (relative) parts.push(`active ${relative}`);
   }
-  const durationMs =
-    subagent.durationMs ??
-    (subagent.startedAt !== undefined && subagent.endedAt !== undefined
-      ? subagent.endedAt - subagent.startedAt
-      : undefined);
-  if (durationMs !== undefined) {
-    const duration = formatStepDuration(durationMs);
-    if (duration) return { kind: 'done', text: duration };
-  }
-  return undefined;
+  if (subagent.status === 'attention' && subagent.note) parts.push(subagent.note);
+  if (!parts.length && subagent.status === 'queued') parts.push('Queued');
+  return parts.length ? { kind: 'live', text: parts.join(' · ') } : undefined;
 }
 
 /**
@@ -842,14 +825,17 @@ function PathLine({ label, path }: { label: string; path: string }) {
 
 function SubagentReportView({
   report,
+  artifact,
   cwd,
   id,
 }: {
   report: SubagentReport;
+  artifact?: SubagentOutputArtifact;
   cwd?: string;
   id: string;
 }) {
   const hasSummary = report.summary.trim().length > 0;
+  const artifactText = artifact?.text.trim() ? artifact : undefined;
   return (
     <div className="subagent-report" id={id}>
       {report.warnings.length > 0 && (
@@ -864,10 +850,24 @@ function SubagentReportView({
           {report.error}
         </p>
       )}
-      {hasSummary && (
-        <div className="subagent-report-text" tabIndex={0} aria-label="Subagent result">
-          <Markdown text={report.summary} cwd={cwd} />
+      {artifactText ? (
+        <div className="subagent-artifact">
+          <div className="tool-section-label">Output artifact</div>
+          <div className="subagent-report-text" tabIndex={0} aria-label="Output artifact contents">
+            <Markdown text={artifactText.text} cwd={cwd} />
+          </div>
+          {artifactText.truncated && (
+            <p className="subagent-report-empty">
+              Output artifact truncated ({Math.ceil(artifactText.bytes / 1024)} KB on disk).
+            </p>
+          )}
         </div>
+      ) : (
+        hasSummary && (
+          <div className="subagent-report-text" tabIndex={0} aria-label="Subagent result">
+            <Markdown text={report.summary} cwd={cwd} />
+          </div>
+        )
       )}
       {report.children.length > 0 && (
         <ul className="subagent-report-children" aria-label="Subagent child outputs">
@@ -888,7 +888,6 @@ function SubagentReportView({
                 </div>
               )}
               {child.savedPath && <PathLine label="Saved output" path={child.savedPath} />}
-              {child.artifactPath && <PathLine label="Output artifact" path={child.artifactPath} />}
             </li>
           ))}
         </ul>
@@ -896,7 +895,7 @@ function SubagentReportView({
       {report.paths.map((entry) => (
         <PathLine key={entry.label} label={entry.label} path={entry.path} />
       ))}
-      {!hasSummary && !report.error && report.children.length === 0 && (
+      {!artifactText && !hasSummary && !report.error && report.children.length === 0 && (
         <p className="subagent-report-empty">No result text was recorded for this run.</p>
       )}
     </div>
@@ -942,7 +941,17 @@ function hasExpandablePrompt(subagent: SessionSubagent): boolean {
 }
 
 function isExpandableSubagent(subagent: SessionSubagent): boolean {
-  return hasReadableReport(subagent.report) || hasExpandablePrompt(subagent);
+  return (
+    hasReadableReport(subagent.report) ||
+    hasResultArtifact(subagent) ||
+    hasExpandablePrompt(subagent)
+  );
+}
+
+/** Completed workers reveal their full output artifact contents instead of a truncated preview. */
+function hasResultArtifact(subagent: SessionSubagent): boolean {
+  if (!subagent.artifact?.text.trim()) return false;
+  return TERMINAL_STATUSES.has(subagent.status) || subagent.status === 'unknown';
 }
 
 function SubagentRow({
@@ -967,7 +976,8 @@ function SubagentRow({
       ? subagent.task
       : undefined;
   const report = subagent.report;
-  const hasReport = hasReadableReport(report);
+  const artifact = hasResultArtifact(subagent) ? subagent.artifact : undefined;
+  const hasReport = hasReadableReport(report) || Boolean(artifact);
   const prompt = hasExpandablePrompt(subagent) ? subagent.prompt : undefined;
   const expandable = hasReport || Boolean(prompt);
   const disclosureLabel = hasReport ? 'result from' : 'prompt for';
@@ -1021,8 +1031,13 @@ function SubagentRow({
               <p className="subagent-prompt-text">{prompt}</p>
             </div>
           )}
-          {report && hasReport && (
-            <SubagentReportView report={report} cwd={cwd} id={`${bodyId}-report`} />
+          {(report || artifact) && hasReport && (
+            <SubagentReportView
+              report={report ?? { summary: '', warnings: [], children: [], paths: [] }}
+              artifact={artifact}
+              cwd={cwd}
+              id={`${bodyId}-report`}
+            />
           )}
         </div>
       )}

@@ -23,7 +23,7 @@ import { PiCommandCatalog } from './pi-commands';
 import { PiSessionStore } from './pi-sessions';
 import { formatPromptWithAttachments, PromptAttachmentStore } from './prompt-attachments';
 import { SessionWorkspaceStore, workspaceInfo } from './session-workspaces';
-import { SubagentRunStore, transcriptRunIds } from './subagent-run-state';
+import { SubagentRunStore, transcriptArtifactRunIds, transcriptRunIds } from './subagent-run-state';
 
 const ALLOWED_KEYS = new Set([
   '1',
@@ -263,12 +263,12 @@ export class SessionService {
         revision: terminal.revision,
       };
     }
-    return this.attachSubagentActivity(detail);
+    return this.attachSubagentActivity(detail, path);
   }
 
   async historyDetail(path: string): Promise<SessionDetail> {
     const canonical = await this.store.validatePath(path);
-    return this.attachSubagentActivity(await this.store.read(canonical));
+    return this.attachSubagentActivity(await this.store.read(canonical), canonical);
   }
 
   /**
@@ -276,11 +276,27 @@ export class SessionService {
    * reader, so a launch whose artifacts are gone reports `observed: 'unavailable'` instead
    * of leaving the UI on a running state that nothing will ever clear.
    */
-  private async attachSubagentActivity(detail: SessionDetail): Promise<SessionDetail> {
+  private async attachSubagentActivity(
+    detail: SessionDetail,
+    sessionPath?: string,
+  ): Promise<SessionDetail> {
     const runIds = transcriptRunIds(detail.items);
     if (runIds.length === 0) return detail;
-    const subagentActivity = await this.subagentRuns.activity(runIds);
-    return subagentActivity.runs.length > 0 ? { ...detail, subagentActivity } : detail;
+    const activity = await this.subagentRuns.activity(runIds);
+    if (activity.runs.length === 0) return detail;
+    const artifactIds = transcriptArtifactRunIds(detail.items);
+    for (const run of activity.runs) {
+      artifactIds.push(run.runId);
+      for (const step of run.steps) {
+        if (step.runId) artifactIds.push(step.runId);
+        for (const child of step.children ?? []) {
+          if (child.runId) artifactIds.push(child.runId);
+        }
+      }
+    }
+    const artifacts = await this.subagentRuns.artifacts(artifactIds, sessionPath);
+    const subagentActivity = Object.keys(artifacts).length ? { ...activity, artifacts } : activity;
+    return { ...detail, subagentActivity };
   }
 
   async liveDiff(paneId: string, expectedPath?: string) {

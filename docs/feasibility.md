@@ -130,11 +130,19 @@ scraping terminal output or waiting for a completion notice. Its contract is:
 - Run state is machine-local evidence, not a ledger. It lives in the machine's temporary
   root (often `/tmp`), is subject to pi-subagents' retention cleanup (currently 30 days,
   or 90 days while a resumable session file exists) and to the OS clearing the temporary
-  directory, and can disappear at any time. Hurrdurr keeps no copy: once the artifacts are
-  gone the UI says state is unavailable unless the transcript already recorded a terminal
-  outcome. `status.json` is rewritten when the activity classification changes rather
-  than as a fixed heartbeat, so a long quiet tool call can leave it unchanged; Hurrdurr
-  shows the reported timestamps and never infers failure or liveness from file age.
+  directory, and can disappear at any time. Hurrdurr keeps no copy of run state: once the
+  run-state artifacts are gone the UI says state is unavailable unless the transcript
+  already recorded a terminal outcome. `status.json` is rewritten when the activity
+  classification changes rather than as a fixed heartbeat, so a long quiet tool call can
+  leave it unchanged; Hurrdurr shows the reported timestamps and never infers failure or
+  liveness from file age.
+- Completed workers' output artifacts live separately under Pi's permanent session
+  directory as `<session-dir>/subagent-artifacts/<runId>_<agent>_output.md`. Hurrdurr
+  derives that directory from the validated session path, requires it and each matched
+  file to stay inside the canonical sessions root, and returns bounded artifact text
+  (32 files, 64 KiB per file, 256 KiB per response) in the session detail so the expanded
+  panel row can show the full report instead of an unusable path link. Artifact file
+  paths are never serialized.
 - Live refresh reuses the existing SSE poll: `liveRevision()` includes a sorted
   `runId:mtimeMs:size` fingerprint for active runs, so a rewritten `status.json` makes the
   next poll emit `sessions-changed`. In-process `subagent:*` events are not consumed, no

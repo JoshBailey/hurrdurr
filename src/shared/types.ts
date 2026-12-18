@@ -136,8 +136,17 @@ export type SubagentActivityState =
   | 'stopped'
   | 'unknown';
 
+/** Bounded plain-text contents of a completed worker's output artifact file. */
+export interface SubagentOutputArtifact {
+  text: string;
+  truncated: boolean;
+  bytes: number;
+}
+
 export interface SubagentStepActivity {
   key: string;
+  /** Backing run id for this step, when the run-state artifact records one. */
+  runId?: string;
   label: string;
   agent?: string;
   state: SubagentActivityState;
@@ -172,6 +181,8 @@ export interface SubagentRunActivity {
 
 export interface SubagentActivity {
   runs: SubagentRunActivity[];
+  /** Output artifact contents keyed by run id; paths never leave the server. */
+  artifacts?: Record<string, SubagentOutputArtifact>;
 }
 
 /** Detached work owned by a session, independent of its interactive Pi turn status. */

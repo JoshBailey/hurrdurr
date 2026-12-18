@@ -85,7 +85,7 @@ re-reads live state on demand — usually more than once per mutation on purpose
 | `src/server/herdr.ts`              | Only Herdr Core boundary: CLI adapter, terminal normalization, Pi identity discovery.                          |
 | `src/server/repositories.ts`       | Create projects beneath `PROJECTS_ROOT`: Git init, starter commit, GitHub repo, origin push.                   |
 | `src/server/pi-sessions.ts`        | Pi JSONL discovery, active-branch projection, usage/context math, path authorization.                          |
-| `src/server/subagent-run-state.ts` | Bounded read-only reader for pi-subagents async run state: `status.json`, active index, fingerprint.           |
+| `src/server/subagent-run-state.ts` | Bounded read-only reader for pi-subagents async run state and completed worker output artifacts.               |
 | `src/server/session-service.ts`    | Live-session mapping, mutation guards, orchestration, bootstrap aggregation.                                   |
 | `src/server/session-workspaces.ts` | Per-session worktrees, branches, metadata, archive/activate/remove.                                            |
 | `src/server/git.ts`                | Only `git` spawn surface; bounded output, timeouts, exit-code policy.                                          |
@@ -176,12 +176,13 @@ re-reads live state on demand — usually more than once per mutation on purpose
 
 ### `subagent-run-state.ts` — detached subagent activity
 
-- `SubagentRunStore(root)` is the only reader of pi-subagents' temp artifacts.
-  `activity(runIds)` projects up to 10 transcript-referenced run ids into
-  `SubagentActivity`; `activeRunIds()` lists regular `.active-runs/<runId>` markers;
-  `activeCounts()` maps them to resolved parent session paths or bare session ids from
-  `status.json.sessionId`; `fingerprint(runIds)` returns a sorted `runId:mtimeMs:size`
-  signature for `liveRevision()` covering every active run, without the 10-run display cap.
+- `SubagentRunStore(root, sessionsRoot)` is the only reader of pi-subagents' temp artifacts
+  and completed worker output files. `activity(runIds)` projects up to 10
+  transcript-referenced run ids into `SubagentActivity`; `activeRunIds()` lists regular
+  `.active-runs/<runId>` markers; `activeCounts()` maps them to resolved parent session
+  paths or bare session ids from `status.json.sessionId`; `fingerprint(runIds)` returns a
+  sorted `runId:mtimeMs:size` signature for `liveRevision()` covering every active run,
+  without the 10-run display cap.
 - Run ids must match `^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$` and are not `tool-calls`.
   Ids that fail this check are ignored before projection and never appear in a response.
   `status.json` is read only after lexical containment and `realpath` containment inside
@@ -191,10 +192,18 @@ re-reads live state on demand — usually more than once per mutation on purpose
   whitelists metadata only: `cwd`, `sessionFile`, `transcriptPath`, `asyncDir`, and
   `sessionRoot` are never read or returned. Unknown fields are ignored and unknown state
   values map to `unknown`.
+- `artifacts(runIds, sessionPath)` attaches completed workers' `_output.md` contents as
+  `SubagentActivity.artifacts` keyed by run id, never their paths. The session file must
+  canonicalize inside `config.piSessionsDir`, and `<session-dir>/subagent-artifacts` plus
+  every matched `${runId}_*_output.md` file must stay inside the canonical sessions root.
+  Reads are bounded to 32 files, 64 KiB per file, and 256 KiB per response; oversized files
+  return a `truncated` flag.
 - `transcriptRunIds(items)` collects `details.asyncId`/`runId` from `subagent` tool
   results and `details.runs[].runId`/`workflowRunId` plus
   `details.workflowChildren.children[].runId` from `subagent-notify` custom messages,
-  ignoring `details.asyncDir`.
+  ignoring `details.asyncDir`. `transcriptArtifactRunIds(items)` additionally collects
+  nested child run ids (for example `runs[].childRuns[]` and `runs[].childOutputs[]`) for
+  artifact lookup only, leaving activity's capped id selection unchanged.
 
 ### `session-service.ts` — orchestration and guards
 
@@ -207,9 +216,10 @@ only place mutation policy lives.
   index maps detached runs to that session path or Pi id.
 - `liveRevision()` appends a per-snapshot async fingerprint of active run `status.json`
   files to `[paneId, status, turn, path]`, so rewriting run state moves the SSE revision.
-  `liveDetail()` and `historyDetail()` attach `subagentActivity` when transcript items
-  reference async run ids; history uses the same reader, so cleaned-up artifacts report
-  `observed: 'unavailable'` rather than leaving a stale running row.
+  `liveDetail()` and `historyDetail()` attach `subagentActivity` and bounded output
+  artifact contents when transcript items reference async run ids; history uses the same
+  reader, so cleaned-up run-state artifacts report `observed: 'unavailable'` rather than
+  leaving a stale running row, while retained output artifacts still show their contents.
 - `liveSessions()` builds `SessionSummary[]` from the snapshot plus history: `mapping`
   (`mapped|ambiguous|unmapped`), a `cwd` fallback chain, and name priority
   `hurrdurr.rename`, then history name, Core name, title, workspace label, `basename(cwd)`,
@@ -545,8 +555,12 @@ dist/client/                          # Vite build output served in production
 - Async run-state gotchas: `.active-runs` markers sit under
   `async-subagent-runs/.active-runs` (not the temp root itself), and `tool-calls/` aliases
   are ignored. `status.json.sessionId` is the parent session path when persisted and a
-  bare session id otherwise, so active counts match both forms. `details.asyncDir` is
-  ignored, and unknown run-state fields or state strings degrade to ignored/`unknown`.
+  bare session id otherwise, so active counts match both forms. `details.asyncDir` and
+  `status.json.artifactsDir` are ignored (the session's sibling `subagent-artifacts`
+  directory is derived and containment-checked instead), and unknown run-state fields or
+  state strings degrade to ignored/`unknown`. Completed workers' `_output.md` artifacts are
+  matched by `<runId>_` prefix and rendered as bounded contents in the expanded panel row;
+  their absolute paths are never serialized or shown as links.
 - `status.json` is rewritten when pi-subagents' activity classification changes rather
   than on a fixed heartbeat, so a long quiet tool call can leave it stale. Never judge
   liveness or failure by file age; show reported timestamps and keep missing artifacts as

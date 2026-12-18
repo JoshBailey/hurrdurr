@@ -409,8 +409,8 @@ describe('SubagentPanel', () => {
     expect(within(runningRow!).getByRole('img', { name: 'Running' })).toBeTruthy();
     expect(within(runningRow!).getByText('Active')).toBeTruthy();
     expect(within(runningRow!).getByText('bash · active 12s ago')).toBeTruthy();
-    expect(screen.getByText('300ms')).toBeTruthy();
-    expect(screen.getByText('500ms')).toBeTruthy();
+    expect(screen.queryByText('300ms')).toBeNull();
+    expect(screen.queryByText('500ms')).toBeNull();
   });
 
   it('shows an accessible attention chip with its note', () => {
@@ -596,7 +596,7 @@ describe('SubagentPanel', () => {
     expect(container.querySelectorAll('.subagent-status-icon')).toHaveLength(4);
   });
 
-  it('attaches child previews and artifacts from a workflow completion', () => {
+  it('renders completed worker output artifact contents instead of artifact paths', () => {
     const launch = asyncLaunch(
       {
         workflow: 'parallel',
@@ -635,19 +635,71 @@ describe('SubagentPanel', () => {
         },
       ],
       timestamp: 6,
-      details: { runs: [{ workflowRunId: 'workflow-1', agent: 'workflow', status: 'completed' }] },
+      details: {
+        runs: [
+          {
+            workflowRunId: 'workflow-1',
+            agent: 'workflow',
+            status: 'completed',
+            childRuns: [
+              { runId: 'child-1', workflowKey: 'task-1', agent: 'reviewer', status: 'completed' },
+              { runId: 'child-2', workflowKey: 'task-2', agent: 'scout', status: 'failed' },
+            ],
+          },
+        ],
+      },
+    };
+    const activity: SubagentActivity = {
+      runs: [],
+      artifacts: {
+        'child-1': {
+          text: '## Reviewer report\n\nFound a crash in file-watcher.ts\n\nDetailed reproduction steps.',
+          truncated: false,
+          bytes: 89,
+        },
+      },
     };
 
-    renderExpanded([launch, notice]);
+    renderExpanded([launch, notice], activity);
 
     const toggles = screen.getAllByRole('button', { name: /Show result from/ });
     expect(toggles).toHaveLength(2);
 
     fireEvent.click(toggles[0]!);
-    expect(screen.getByText(/Found a crash in file-watcher\.ts/)).toBeDefined();
-    expect(screen.getByText('/tmp/artifacts/child-1_reviewer_output.md')).toBeDefined();
+    expect(screen.getByRole('heading', { name: 'Reviewer report' })).toBeDefined();
+    expect(screen.getByText(/Detailed reproduction steps/)).toBeDefined();
+    expect(screen.queryByText('/tmp/artifacts/child-1_reviewer_output.md')).toBeNull();
 
     fireEvent.click(screen.getAllByRole('button', { name: /Show result from/ })[0]!);
     expect(screen.getByText('tests failed')).toBeDefined();
+  });
+
+  it('shows completed single-worker output artifact contents in the expanded row', () => {
+    const launch = asyncLaunch({ agent: 'worker', task: 'Implement the feature' }, 'run-single');
+    const notice = completion('run-single', 'completed', { agent: 'worker' });
+    const activity: SubagentActivity = {
+      runs: [
+        {
+          runId: 'run-single',
+          state: 'completed',
+          observed: 'reported',
+          steps: [],
+        },
+      ],
+      artifacts: {
+        'run-single': {
+          text: '# Worker report\n\nAll tests passed.',
+          truncated: true,
+          bytes: 100_000,
+        },
+      },
+    };
+
+    renderExpanded([launch, notice], activity);
+
+    fireEvent.click(screen.getByRole('button', { name: /Show result from/ }));
+    expect(screen.getByRole('heading', { name: 'Worker report' })).toBeDefined();
+    expect(screen.getByText(/All tests passed/)).toBeDefined();
+    expect(screen.getByText(/Output artifact truncated/)).toBeDefined();
   });
 });

@@ -1,9 +1,10 @@
-import { readdir, readFile, realpath, stat } from 'node:fs/promises';
-import { isAbsolute, relative, resolve } from 'node:path';
+import { open, readdir, readFile, realpath, stat } from 'node:fs/promises';
+import { dirname, isAbsolute, relative, resolve } from 'node:path';
 
 import type {
   SubagentActivity,
   SubagentActivityState,
+  SubagentOutputArtifact,
   SubagentRunActivity,
   SubagentStepActivity,
   TranscriptItem,
@@ -18,6 +19,10 @@ const MAX_NODES = 100;
 const MAX_STRING = 200;
 const MAX_STATUS_BYTES = 512 * 1024;
 const MAX_CACHE_ENTRIES = 256;
+/** Per-file and per-response bounds for completed worker output artifacts. */
+const MAX_ARTIFACT_BYTES = 64 * 1024;
+const MAX_ARTIFACT_TOTAL_BYTES = 256 * 1024;
+const MAX_ARTIFACT_FILES = 32;
 
 /**
  * pi-subagents writes `status.state` (and step `status`) values that predate this
@@ -164,6 +169,7 @@ function projectStep(
 
   return {
     key,
+    ...(clip(source.runId) ? { runId: clip(source.runId) } : {}),
     label,
     ...(clip(source.agent) ? { agent: clip(source.agent) } : {}),
     state: stateWithAttention(mapState(source.status), source, watchdog),
@@ -197,6 +203,7 @@ function projectChild(
   budget.remaining -= 1;
   return {
     key,
+    ...(clip(source.runId) ? { runId: clip(source.runId) } : {}),
     label,
     ...(clip(source.agent) ? { agent: clip(source.agent) } : {}),
     state: stateWithAttention(mapState(source.state), source, watchdog),
@@ -315,7 +322,10 @@ function parentSessionKey(value: unknown): string | undefined {
 export class SubagentRunStore {
   private readonly cache = new Map<string, CachedRun>();
 
-  constructor(readonly root?: string) {}
+  constructor(
+    readonly root?: string,
+    readonly sessionsRoot?: string,
+  ) {}
 
   private async roots(): Promise<{ rootPath: string; realRoot: string } | undefined> {
     if (!this.root) return undefined;
@@ -424,6 +434,96 @@ export class SubagentRunStore {
     return counts;
   }
 
+  /**
+   * Resolve the session's sibling `subagent-artifacts` directory without trusting transcript
+   * paths: the session file must canonicalize inside the configured sessions root, and the
+   * artifacts directory must itself stay inside that root.
+   */
+  private async artifactRoot(
+    sessionPath: string,
+  ): Promise<{ dir: string; realDir: string } | undefined> {
+    if (!this.sessionsRoot) return undefined;
+    try {
+      const realSessions = await realpath(resolve(this.sessionsRoot));
+      const realSession = await realpath(resolve(sessionPath));
+      const sessionRel = relative(realSessions, realSession);
+      if (!sessionRel || sessionRel.startsWith('..') || isAbsolute(sessionRel)) return undefined;
+      const sessionInfo = await stat(realSession);
+      if (!sessionInfo.isFile()) return undefined;
+      const dir = await realpath(resolve(dirname(realSession), 'subagent-artifacts'));
+      const dirRel = relative(realSessions, dir);
+      if (!dirRel || dirRel.startsWith('..') || isAbsolute(dirRel)) return undefined;
+      const dirInfo = await stat(dir);
+      if (!dirInfo.isDirectory()) return undefined;
+      return { dir, realDir: dir };
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
+   * Read completed workers' `_output.md` artifact contents for the given run ids. Files are
+   * matched by the safe run id prefix inside the canonical session artifacts directory, so a
+   * transcript path is never opened. Missing or escaping files are simply omitted.
+   */
+  async artifacts(
+    runIds: readonly string[],
+    sessionPath?: string,
+  ): Promise<Record<string, SubagentOutputArtifact>> {
+    if (!sessionPath) return {};
+    const ids = uniqueRunIds(runIds).slice(0, MAX_ARTIFACT_FILES);
+    if (ids.length === 0) return {};
+    const root = await this.artifactRoot(sessionPath);
+    if (!root) return {};
+    let names: string[];
+    try {
+      const entries = await readdir(root.dir, { withFileTypes: true });
+      names = entries
+        .filter((entry) => entry.isFile())
+        .map((entry) => entry.name)
+        .sort();
+    } catch {
+      return {};
+    }
+    const artifacts: Record<string, SubagentOutputArtifact> = {};
+    let remaining = MAX_ARTIFACT_TOTAL_BYTES;
+    for (const runId of ids) {
+      if (remaining <= 0) break;
+      const name = names.find(
+        (entry) => entry.startsWith(`${runId}_`) && entry.endsWith('_output.md'),
+      );
+      if (!name) continue;
+      const candidate = resolve(root.dir, name);
+      const lexical = relative(root.dir, candidate);
+      if (!lexical || lexical.startsWith('..') || isAbsolute(lexical)) continue;
+      try {
+        const canonical = await realpath(candidate);
+        const enclosed = relative(root.realDir, canonical);
+        if (!enclosed || enclosed.startsWith('..') || isAbsolute(enclosed)) continue;
+        const info = await stat(canonical);
+        if (!info.isFile()) continue;
+        const limit = Math.min(MAX_ARTIFACT_BYTES, remaining);
+        const length = Math.min(info.size, limit);
+        const handle = await open(canonical, 'r');
+        try {
+          const buffer = Buffer.alloc(length);
+          if (length > 0) await handle.read(buffer, 0, length, 0);
+          artifacts[runId] = {
+            text: buffer.toString('utf8'),
+            truncated: info.size > length,
+            bytes: info.size,
+          };
+          remaining -= length;
+        } finally {
+          await handle.close();
+        }
+      } catch {
+        continue;
+      }
+    }
+    return artifacts;
+  }
+
   /** Run-state projection for the ids referenced by one session's transcript. */
   async activity(runIds: readonly string[]): Promise<SubagentActivity> {
     const selected = selectRunIds(runIds);
@@ -502,4 +602,47 @@ export function transcriptRunIds(items: readonly TranscriptItem[]): string[] {
     }
   }
   return ids;
+}
+
+/**
+ * Every safe run id referenced by subagent tool/notify details, including nested child run
+ * records. Used only to attach bounded output artifact contents; activity projection keeps
+ * its own capped id selection.
+ */
+export function transcriptArtifactRunIds(items: readonly TranscriptItem[]): string[] {
+  const ids = new Set<string>(transcriptRunIds(items));
+  const visit = (value: unknown, depth: number): void => {
+    if (depth > 6) return;
+    if (Array.isArray(value)) {
+      for (const entry of value) visit(entry, depth + 1);
+      return;
+    }
+    const record = asRecord(value);
+    if (!record) return;
+    for (const [key, entry] of Object.entries(record)) {
+      if (key === 'runId' || key === 'asyncId' || key === 'workflowRunId') {
+        const id = clip(entry);
+        if (id && isSafeRunId(id)) ids.add(id);
+        continue;
+      }
+      if (entry && typeof entry === 'object') visit(entry, depth + 1);
+    }
+  };
+
+  for (const item of items) {
+    if (item.type === 'tool') {
+      if (item.name.toLowerCase() !== 'subagent') continue;
+      visit(item.details, 0);
+      continue;
+    }
+    if (item.type !== 'message' || item.role !== 'custom') continue;
+    if (
+      item.customType !== 'subagent-notify' &&
+      item.customType !== 'subagent-incremental-child-notify'
+    ) {
+      continue;
+    }
+    visit(item.details, 0);
+  }
+  return [...ids];
 }

@@ -1172,6 +1172,45 @@ describe('subagent async activity API', () => {
     });
   });
 
+  it('attaches completed worker output artifact contents without exposing their path', async () => {
+    const runId = '66666666-6666-4666-8666-666666666666';
+    await writeSubagentTranscript(runId);
+    await writeSubagentRun(runId, {
+      runId,
+      sessionId: sessionPath,
+      mode: 'workflow',
+      state: 'completed',
+      steps: [
+        {
+          childId: 'step-1',
+          runId,
+          agent: 'worker',
+          label: 'Implement',
+          status: 'completed',
+        },
+      ],
+    });
+    const artifactsDir = join(dirname(sessionPath), 'subagent-artifacts');
+    await mkdir(artifactsDir, { recursive: true });
+    const artifactPath = join(artifactsDir, `${runId}_worker_output.md`);
+    await writeFile(artifactPath, '# Worker report\n\nFinished the change.');
+
+    const detail = await app.inject({
+      method: 'GET',
+      url: `/api/sessions/live/w1%3Ap1?expectedPath=${encodeURIComponent(sessionPath)}`,
+    });
+    expect(detail.statusCode).toBe(200);
+    const body = detail.json();
+    expect(body.subagentActivity.runs[0].steps[0].runId).toBe(runId);
+    expect(body.subagentActivity.artifacts[runId]).toEqual({
+      text: '# Worker report\n\nFinished the change.',
+      truncated: false,
+      bytes: 37,
+    });
+    expect(detail.body).not.toContain(artifactPath);
+    expect(detail.body).not.toContain(artifactsDir);
+  });
+
   it('never serializes run-state artifact paths in API responses', async () => {
     const runId = '55555555-5555-4555-8555-555555555555';
     const secretSession = '/home/person/secret-child.jsonl';

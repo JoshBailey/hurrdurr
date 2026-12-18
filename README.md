@@ -55,11 +55,12 @@ recovering from an error you can send the next prompt; while it works you can dr
 
 Task and subagent progress stays pinned above the composer instead of scrolling away.
 Running subagents expand to show the full delegated prompt, and parallel or scripted
-workflow children report their own outcomes. Detached (background) subagent runs also
-report live state from Pi's own run-state artifacts: the panel names the active step and
-tool, shows step progress and recent activity, raises a **Needs attention** chip when a run
-is flagged, and shows **State unavailable** once the machine-local artifacts are gone
-instead of leaving a spinner running forever. A live session card shows a chip such as
+workflow children report their own outcomes, and expanding a completed async worker shows
+the full contents of its retained output artifact instead of a filesystem path. Detached
+(background) subagent runs also report live state from Pi's own run-state artifacts: the
+panel names the active step and tool, shows step progress and recent activity, raises a
+**Needs attention** chip when a run is flagged, and shows **State unavailable** once the
+machine-local run-state artifacts are gone instead of leaving a spinner running forever. A live session card shows a chip such as
 `2 subagents working`, and a status strip above the composer notes background work after
 Pi's interactive turn settles. Hurrdurr does not mirror child transcripts or provide controls
 to steer or stop subagents. Compose a prompt while Pi works, attach up to five files or
