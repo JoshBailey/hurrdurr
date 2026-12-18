@@ -14,6 +14,7 @@ import { PromptAttachmentStore } from './prompt-attachments';
 import { PiCommandCatalog } from './pi-commands';
 import { SessionService, type ModelCatalog } from './session-service';
 import { SessionWorkspaceStore } from './session-workspaces';
+import { SubagentRunStore } from './subagent-run-state';
 
 const exec = promisify(execFile);
 const tempDirs: string[] = [];
@@ -437,6 +438,116 @@ describe('SessionService structured commands', () => {
       ).rejects.toMatchObject({ code: 'agent_not_idle' });
       expect(herdr.fire).not.toHaveBeenCalled();
     }
+  });
+});
+
+describe('SessionService async subagent activity', () => {
+  it('pulses liveRevision when an active run status changes and repeats when idle', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'hurrdurr-live-revision-'));
+    tempDirs.push(root);
+    const runsRoot = join(root, 'async-subagent-runs');
+    const runId = 'run-revision';
+    await mkdir(join(runsRoot, runId), { recursive: true });
+    await mkdir(join(runsRoot, '.active-runs'), { recursive: true });
+    await writeFile(join(runsRoot, '.active-runs', runId), '');
+    const statusPath = join(runsRoot, runId, 'status.json');
+    await writeFile(
+      statusPath,
+      JSON.stringify({ state: 'running', sessionId: '/sessions/a.jsonl', steps: [] }),
+    );
+    const snapshot: HerdrSnapshot = {
+      version: '0.9.5',
+      protocol: 22,
+      agents: [agent('idle')],
+      workspaces: [],
+    };
+    const herdr = { snapshot: vi.fn().mockResolvedValue(snapshot) } as unknown as HerdrClient;
+    const service = new SessionService(
+      '/projects',
+      herdr,
+      new PiSessionStore('/sessions'),
+      new SessionWorkspaceStore('/unused'),
+      catalog(),
+      undefined,
+      undefined,
+      new SubagentRunStore(runsRoot),
+    );
+
+    const first = await service.liveRevision();
+    expect(JSON.parse(first)).toEqual([
+      ['w1:p1', 'idle', 1, '/sessions/a.jsonl', expect.stringContaining(runId)],
+    ]);
+    expect(await service.liveRevision()).toBe(first);
+
+    await writeFile(
+      statusPath,
+      JSON.stringify({
+        state: 'running',
+        sessionId: '/sessions/a.jsonl',
+        currentStep: 0,
+        steps: [{ label: 'Updated step', status: 'running' }],
+      }),
+    );
+    const updated = await service.liveRevision();
+    expect(updated).not.toBe(first);
+    expect(JSON.parse(updated)).toEqual([
+      ['w1:p1', 'idle', 1, '/sessions/a.jsonl', expect.stringContaining(runId)],
+    ]);
+  });
+
+  it('changes liveRevision when the alphabetically-first of more than ten active runs advances', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'hurrdurr-live-revision-many-'));
+    tempDirs.push(root);
+    const runsRoot = join(root, 'async-subagent-runs');
+    await mkdir(join(runsRoot, '.active-runs'), { recursive: true });
+    const ids = Array.from(
+      { length: 12 },
+      (_, index) => `run-${String(index + 1).padStart(2, '0')}`,
+    );
+    for (const runId of ids) {
+      await mkdir(join(runsRoot, runId), { recursive: true });
+      await writeFile(
+        join(runsRoot, runId, 'status.json'),
+        JSON.stringify({ state: 'running', sessionId: '/sessions/a.jsonl', steps: [] }),
+      );
+      await writeFile(join(runsRoot, '.active-runs', runId), '');
+    }
+    const snapshot: HerdrSnapshot = {
+      version: '0.9.5',
+      protocol: 22,
+      agents: [agent('idle')],
+      workspaces: [],
+    };
+    const herdr = { snapshot: vi.fn().mockResolvedValue(snapshot) } as unknown as HerdrClient;
+    const service = new SessionService(
+      '/projects',
+      herdr,
+      new PiSessionStore('/sessions'),
+      new SessionWorkspaceStore('/unused'),
+      catalog(),
+      undefined,
+      undefined,
+      new SubagentRunStore(runsRoot),
+    );
+
+    const first = await service.liveRevision();
+    const firstFingerprint = (JSON.parse(first) as string[][])[0]?.[4] ?? '';
+    expect(firstFingerprint.split('|')).toHaveLength(ids.length);
+    expect(firstFingerprint).toContain('run-01');
+
+    await writeFile(
+      join(runsRoot, 'run-01', 'status.json'),
+      JSON.stringify({
+        state: 'completed',
+        sessionId: '/sessions/a.jsonl',
+        steps: [{ label: 'Finished with a longer status payload', status: 'completed' }],
+      }),
+    );
+
+    const updated = await service.liveRevision();
+    expect(updated).not.toBe(first);
+    const updatedFingerprint = (JSON.parse(updated) as string[][])[0]?.[4] ?? '';
+    expect(updatedFingerprint).toContain('run-01');
   });
 });
 

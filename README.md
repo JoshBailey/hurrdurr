@@ -17,8 +17,9 @@ or a desktop, without exposing a terminal to the public internet.
   collapsible tool calls, diffs, and token/cost/context totals.
 - **Isolated workspaces** — each new or resumed session gets its own branch and Git
   worktree, with a baseline-relative diff that stays clean.
-- **Task and subagent awareness** — pinned progress panels show what Pi is delegating and
-  what is still running.
+- **Task and subagent awareness** — pinned progress panels show what Pi is delegating,
+  including live detached-run state (active step, progress, attention, or an explicit
+  unavailable state) and background-work counts in the live session list.
 - **Pi-native controls** — change a live model or effort, manage machine-wide defaults,
   and run validated slash commands from the composer.
 - **Always reachable** — installable PWA, Web Push notifications, automatic light and dark
@@ -54,9 +55,15 @@ recovering from an error you can send the next prompt; while it works you can dr
 
 Task and subagent progress stays pinned above the composer instead of scrolling away.
 Running subagents expand to show the full delegated prompt, and parallel or scripted
-workflow children report their own outcomes. Compose a prompt while Pi works, attach up
-to five files or paste images from the clipboard, and review thumbnails, names, and sizes
-before sending.
+workflow children report their own outcomes. Detached (background) subagent runs also
+report live state from Pi's own run-state artifacts: the panel names the active step and
+tool, shows step progress and recent activity, raises a **Needs attention** chip when a run
+is flagged, and shows **State unavailable** once the machine-local artifacts are gone
+instead of leaving a spinner running forever. A live session card shows a chip such as
+`2 subagents working`, and a status strip above the composer notes background work after
+Pi's interactive turn settles. Hurrdurr does not mirror child transcripts or provide controls
+to steer or stop subagents. Compose a prompt while Pi works, attach up to five files or
+paste images from the clipboard, and review thumbnails, names, and sizes before sending.
 
 | Subagent prompt and task pane                                                                                                     | Attachments in the composer                                                                         |
 | --------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
@@ -118,8 +125,10 @@ confirmation, and raw `/` or `!` prompt text is rejected rather than forwarded.
 
 Tap the bell in the session list on any device to subscribe it to Web Push. The backend
 watches live status, so alerts still arrive when Hurrdurr is backgrounded, locked, or
-closed: a finished turn, an idle session, a pending approval, or an error. Full delivery
-details and operator diagnostics are in [docs/operations.md](docs/operations.md#notifications).
+closed: a finished turn, an idle session, a pending approval, an error, or a finished
+batch of background subagents. A session with detached work still running is not reported
+as finished when its interactive turn settles. Full delivery details and operator
+diagnostics are in [docs/operations.md](docs/operations.md#notifications).
 
 ## Light and dark
 

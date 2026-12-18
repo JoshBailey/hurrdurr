@@ -619,6 +619,19 @@ summary:focus-visible,
   font-weight: 700;
   line-height: 1.6;
 }
+.session-async-chip {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--info-soft);
+  color: var(--text);
+  font-weight: 700;
+  line-height: 1.6;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .status-badge {
   flex: none;
   display: inline-flex;
@@ -647,6 +660,11 @@ summary:focus-visible,
   border-radius: 50%;
   background: currentColor;
   box-shadow: 0 0 8px currentColor;
+}
+.status-dot.status-dot-hollow {
+  border: 1.5px solid currentColor;
+  background: transparent;
+  box-shadow: none;
 }
 .status-badge.idle,
 .status-badge.done {
@@ -921,6 +939,29 @@ summary:focus-visible,
   position: relative;
   flex: 1;
   min-height: 0;
+}
+.async-work-status {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 34px;
+  padding: 6px 12px;
+  border-top: 1px solid var(--border);
+  background: var(--info-soft);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.4;
+  text-align: center;
+}
+.async-work-status .status-dot {
+  width: 7px;
+  height: 7px;
+  flex: 0 0 7px;
+  color: var(--info);
+  animation: status-pulse 1.4s ease-in-out infinite;
 }
 .conversation-scroll {
   height: 100%;
@@ -1480,6 +1521,16 @@ summary:focus-visible,
 .subagent-action.error .subagent-action-outcome {
   color: var(--danger);
 }
+.subagent-status-icon.queued,
+.subagent-status-icon.unknown {
+  color: var(--muted);
+}
+.subagent-status-icon.attention {
+  color: var(--warning);
+}
+.subagent-status-icon.partial {
+  color: var(--iris-fill);
+}
 .subagent-action.running .subagent-status-icon {
   color: var(--info);
 }
@@ -1597,13 +1648,15 @@ summary:focus-visible,
 }
 .task-panel.subagent-panel {
   --subagent-heading-height: 34px;
-  max-height: calc(var(--task-row-height) * 4 + var(--subagent-heading-height) + 6px);
+  --subagent-row-height: 44px;
+  max-height: calc(var(--subagent-row-height) * 4 + var(--subagent-heading-height) + 6px);
 }
 .task-panel.subagent-panel.is-expanded {
   max-height: min(70vh, 640px);
 }
 .subagent-panel-summary {
   display: flex;
+  flex: 1 1 auto;
   align-items: baseline;
   justify-content: flex-end;
   gap: 0;
@@ -1621,10 +1674,54 @@ summary:focus-visible,
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
+.subagent-panel-active-step,
+.subagent-panel-progress {
+  color: var(--iris-fill);
+  font-variant-numeric: tabular-nums;
+}
+.subagent-panel-active-step::before,
+.subagent-panel-progress::before {
+  content: ' · ';
+}
+.subagent-panel-chip {
+  display: inline-flex;
+  flex: none;
+  align-items: baseline;
+  gap: 5px;
+  max-width: 100%;
+  min-width: 0;
+  margin-left: 6px;
+  padding: 1px 7px;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--warning) 55%, var(--border));
+  border-radius: 999px;
+  background: var(--warning-soft);
+  color: var(--text);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.4;
+  text-align: left;
+  white-space: nowrap;
+}
+.subagent-panel-heading .subagent-panel-chip span {
+  text-align: left;
+}
+.subagent-panel-chip-label {
+  flex: none;
+  color: var(--warning);
+}
+.subagent-panel-chip-note {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .task-panel-item.subagent-panel-item {
   display: block;
   height: auto;
-  min-height: var(--task-row-height);
+  min-height: var(--subagent-row-height);
   padding: 0;
 }
 .subagent-panel-row {
@@ -1634,7 +1731,7 @@ summary:focus-visible,
   gap: 8px;
   width: calc(100% + 12px);
   min-width: 0;
-  min-height: var(--task-row-height);
+  min-height: var(--subagent-row-height);
   margin: 0 -6px;
   padding: 4px 6px;
   border: 0;
@@ -1868,10 +1965,52 @@ button.subagent-panel-row[aria-expanded='true'] {
 }
 .subagent-panel-subject {
   display: flex;
-  align-items: baseline;
   flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.subagent-panel-subject-line {
+  display: flex;
+  align-items: baseline;
   gap: 8px;
   min-width: 0;
+}
+.subagent-panel-submeta {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.3;
+}
+.subagent-panel-meta {
+  min-width: 0;
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.subagent-panel-meta.live {
+  color: var(--iris-fill);
+}
+.subagent-panel-meta.done {
+  color: var(--success);
+}
+.subagent-panel-meta.unavailable {
+  color: var(--warning);
+}
+.subagent-panel-active {
+  flex: none;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--iris-soft);
+  color: var(--iris-fill);
+  font-size: 9px;
+  font-weight: 750;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
 }
 .subagent-panel-type {
   flex: none;
@@ -1896,6 +2035,22 @@ button.subagent-panel-row[aria-expanded='true'] {
 .subagent-panel-item.paused .subagent-status-icon,
 .subagent-panel-item.stopped .subagent-status-icon {
   color: var(--danger);
+}
+.subagent-panel-item.queued .subagent-status-icon,
+.subagent-panel-item.unknown .subagent-status-icon {
+  color: var(--muted);
+}
+.subagent-panel-item.attention .subagent-status-icon {
+  color: var(--warning);
+}
+.subagent-panel-item.partial .subagent-status-icon {
+  color: var(--iris-fill);
+}
+.subagent-panel-item.unknown .task-panel-subject {
+  color: var(--muted);
+}
+.subagent-panel-item.is-active .task-panel-subject {
+  font-weight: 650;
 }
 .task-panel {
   --task-row-height: 32px;

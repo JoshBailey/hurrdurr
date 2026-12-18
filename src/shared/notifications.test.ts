@@ -55,6 +55,79 @@ describe('SessionStatusTracker', () => {
     expect(tracker.update([working()])).toEqual([]);
   });
 
+  it('stays silent when a turn settles while detached subagents keep working', () => {
+    const tracker = new SessionStatusTracker();
+    tracker.update([working()]);
+
+    expect(tracker.update([session({ status: 'done', asyncRuns: { active: 1 } })])).toEqual([]);
+
+    tracker.reset();
+    tracker.update([working({ asyncRuns: { active: 1 } })]);
+    expect(tracker.update([session({ status: 'idle', asyncRuns: { active: 1 } })])).toEqual([]);
+  });
+
+  it('still reports a settled turn when no detached work is active', () => {
+    const tracker = new SessionStatusTracker();
+    tracker.update([working({ asyncRuns: { active: 0 } })]);
+
+    const transitions = tracker.update([session({ status: 'done', asyncRuns: { active: 0 } })]);
+    expect(transitions).toHaveLength(1);
+    expect(transitions[0]?.status).toBe('done');
+    expect(transitions[0]?.backgroundFinished).toBeUndefined();
+  });
+
+  it('still reports blocked and error while detached subagents keep working', () => {
+    const tracker = new SessionStatusTracker();
+    for (const status of ['blocked', 'error'] as const) {
+      tracker.reset();
+      tracker.update([working({ asyncRuns: { active: 1 } })]);
+      const transitions = tracker.update([session({ status, asyncRuns: { active: 1 } })]);
+      expect(transitions).toHaveLength(1);
+      expect(transitions[0]?.status).toBe(status);
+    }
+  });
+
+  it('reports detached work finishing once', () => {
+    const tracker = new SessionStatusTracker();
+    tracker.update([working({ asyncRuns: { active: 2 } })]);
+
+    const transitions = tracker.update([working({ asyncRuns: { active: 0 } })]);
+    expect(transitions).toHaveLength(1);
+    expect(transitions[0]?.status).toBeUndefined();
+    expect(transitions[0]?.backgroundFinished).toBe(true);
+    expect(tracker.update([working({ asyncRuns: { active: 0 } })])).toEqual([]);
+  });
+
+  it('reports background work finishing after an earlier suppressed settlement', () => {
+    const tracker = new SessionStatusTracker();
+    tracker.update([working({ asyncRuns: { active: 2 } })]);
+    expect(tracker.update([session({ status: 'done', asyncRuns: { active: 2 } })])).toEqual([]);
+
+    const transitions = tracker.update([session({ status: 'done', asyncRuns: { active: 0 } })]);
+    expect(transitions).toHaveLength(1);
+    expect(transitions[0]?.status).toBeUndefined();
+    expect(transitions[0]?.backgroundFinished).toBe(true);
+  });
+
+  it('folds finished background work into a settling turn in the same snapshot', () => {
+    const tracker = new SessionStatusTracker();
+    tracker.update([working({ asyncRuns: { active: 2 } })]);
+
+    const transitions = tracker.update([session({ status: 'done', asyncRuns: { active: 0 } })]);
+    expect(transitions).toHaveLength(1);
+    expect(transitions[0]?.status).toBe('done');
+    expect(transitions[0]?.backgroundFinished).toBe(true);
+  });
+
+  it('does not inherit an active background count across a reused pane', () => {
+    const tracker = new SessionStatusTracker();
+    tracker.update([working({ asyncRuns: { active: 2 } })]);
+
+    const reused = session({ status: 'idle', path: '/tmp/two.jsonl', sessionId: 'session-two' });
+    expect(tracker.update([reused])).toEqual([]);
+    expect(tracker.update([{ ...reused, status: 'done' }])).toEqual([]);
+  });
+
   it('does not repeat a notification for an unchanged settled status', () => {
     const tracker = new SessionStatusTracker();
     tracker.update([working()]);
@@ -125,6 +198,29 @@ describe('sessionNotice', () => {
       requireInteraction: false,
     });
     expect(sessionNotice({ session: session({}), status: 'working' })).toBeUndefined();
+  });
+
+  it('describes finished background work with its own tag', () => {
+    expect(
+      sessionNotice({ session: session({ status: 'working' }), backgroundFinished: true }),
+    ).toMatchObject({
+      sessionId: 'live:t1',
+      title: 'Alpha',
+      body: 'Background subagents finished. Open Hurrdurr to read the result.',
+      requireInteraction: false,
+      tag: 'hurrdurr-session-live:t1-background',
+    });
+  });
+
+  it('mentions both facts when a settling turn also finishes background work', () => {
+    const notice = sessionNotice({
+      session: session({ status: 'done' }),
+      status: 'done',
+      backgroundFinished: true,
+    });
+    expect(notice?.body).toContain('Finished this turn');
+    expect(notice?.body).toContain('Background subagents finished');
+    expect(notice?.tag).toBe('hurrdurr-session-live:t1');
   });
 
   it('builds a test notice that has no session to open', () => {

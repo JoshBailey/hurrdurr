@@ -20,6 +20,8 @@ export interface SessionSummary {
   modified: string;
   status?: AgentStatus;
   mapping?: 'mapped' | 'unmapped' | 'ambiguous';
+  /** Present only while detached subagent work is active for this live session. */
+  asyncRuns?: SessionAsyncWork;
   /** Present only when the session owns a Hurrdurr-managed Git worktree. */
   workspace?: SessionWorkspaceState;
 }
@@ -122,6 +124,61 @@ export interface BashItem {
 
 export type TranscriptItem = MessageItem | ToolItem | BashItem;
 
+/** One vocabulary for detached subagent activity, shared by the server reader and the UI. */
+export type SubagentActivityState =
+  | 'queued'
+  | 'running'
+  | 'paused'
+  | 'attention'
+  | 'partial'
+  | 'completed'
+  | 'failed'
+  | 'stopped'
+  | 'unknown';
+
+export interface SubagentStepActivity {
+  key: string;
+  label: string;
+  agent?: string;
+  state: SubagentActivityState;
+  currentTool?: string;
+  startedAt?: number;
+  endedAt?: number;
+  durationMs?: number;
+  turnCount?: number;
+  tokens?: number;
+  note?: string;
+  children?: SubagentStepActivity[];
+}
+
+export interface SubagentRunActivity {
+  runId: string;
+  label?: string;
+  mode?: string;
+  state: SubagentActivityState;
+  startedAt?: number;
+  lastUpdate?: number;
+  endedAt?: number;
+  durationMs?: number;
+  turnCount?: number;
+  tokens?: number;
+  currentStep?: number;
+  currentTool?: string;
+  lastActivityAt?: number;
+  note?: string;
+  steps: SubagentStepActivity[];
+  observed: 'reported' | 'unavailable';
+}
+
+export interface SubagentActivity {
+  runs: SubagentRunActivity[];
+}
+
+/** Detached work owned by a session, independent of its interactive Pi turn status. */
+export interface SessionAsyncWork {
+  active: number;
+}
+
 export interface ApprovalView {
   text: string;
   truncated: boolean;
@@ -133,6 +190,7 @@ export interface SessionDetail {
   items: TranscriptItem[];
   stats: SessionStats;
   approval?: ApprovalView;
+  subagentActivity?: SubagentActivity;
 }
 
 export interface SessionWorkspaceInfo {

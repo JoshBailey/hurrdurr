@@ -62,6 +62,7 @@ exit 0
       GH_BIN: fakeGh,
       PROJECTS_ROOT: join(root, 'projects'),
       PI_AGENT_DIR: join(root),
+      PI_SUBAGENTS_TEMP_ROOT: join(root, 'pi-subagents'),
       HURRDURR_STATE_DIR: join(root, 'state'),
       HURRDURR_FILE_ROOTS: join(root, 'file-roots'),
       PORT: '8787',
@@ -75,6 +76,69 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true });
   process.env = { ...previousEnv };
 });
+
+function subagentRunsRoot(): string {
+  return join(root, 'pi-subagents', 'async-subagent-runs');
+}
+
+async function writeSubagentRun(runId: string, status: Record<string, unknown>): Promise<void> {
+  const directory = join(subagentRunsRoot(), runId);
+  await mkdir(directory, { recursive: true });
+  await writeFile(join(directory, 'status.json'), JSON.stringify(status));
+}
+
+async function markSubagentRunActive(runId: string): Promise<void> {
+  await mkdir(join(subagentRunsRoot(), '.active-runs'), { recursive: true });
+  await writeFile(join(subagentRunsRoot(), '.active-runs', runId), '');
+}
+
+async function writeSubagentTranscript(runId: string): Promise<void> {
+  const entries = [
+    {
+      type: 'session',
+      version: 3,
+      id: 'fixture',
+      timestamp: '2026-01-01T00:00:00.000Z',
+      cwd: projectPath,
+    },
+    {
+      type: 'message',
+      id: 'a',
+      parentId: null,
+      timestamp: '2026-01-01T00:00:01.000Z',
+      message: { role: 'user', content: 'Launch the workflow', timestamp: 1 },
+    },
+    {
+      type: 'message',
+      id: 'b',
+      parentId: 'a',
+      timestamp: '2026-01-01T00:00:02.000Z',
+      message: {
+        role: 'assistant',
+        content: [
+          { type: 'toolCall', id: 'call-1', name: 'subagent', arguments: { agent: 'workflow' } },
+        ],
+        timestamp: 2,
+      },
+    },
+    {
+      type: 'message',
+      id: 'c',
+      parentId: 'b',
+      timestamp: '2026-01-01T00:00:03.000Z',
+      message: {
+        role: 'toolResult',
+        toolCallId: 'call-1',
+        toolName: 'subagent',
+        content: [{ type: 'text', text: 'Started detached run.' }],
+        details: { asyncId: runId, runId },
+        isError: false,
+        timestamp: 3,
+      },
+    },
+  ];
+  await writeFile(sessionPath, `${entries.map((entry) => JSON.stringify(entry)).join('\n')}\n`);
+}
 
 describe('API integration with isolated Herdr Core', () => {
   it('discovers projects and live sessions without duplicating them in history', async () => {
@@ -997,6 +1061,153 @@ describe('API integration with isolated Herdr Core', () => {
     const jsonIndex = run!.indexOf('--json');
     expect(run![jsonIndex + 1]).toBe(join(root, 'bin', 'pi'));
     expect(run!.slice(-2)).toEqual(['--session', sessionPath]);
+  });
+});
+
+describe('subagent async activity API', () => {
+  it('reports asyncRuns only on the live session that owns an active run', async () => {
+    const ownRun = '11111111-1111-4111-8111-111111111111';
+    const otherRun = '22222222-2222-4222-8222-222222222222';
+    await writeSubagentRun(ownRun, { state: 'running', sessionId: sessionPath });
+    await writeSubagentRun(otherRun, {
+      state: 'running',
+      sessionId: join(root, 'sessions', '--demo--', 'other.jsonl'),
+    });
+
+    const withoutActiveRun = await app.inject({ method: 'GET', url: '/api/bootstrap' });
+    expect(withoutActiveRun.statusCode).toBe(200);
+    expect(withoutActiveRun.json().liveSessions[0]).not.toHaveProperty('asyncRuns');
+
+    await markSubagentRunActive(otherRun);
+    const otherActive = await app.inject({ method: 'GET', url: '/api/bootstrap' });
+    expect(otherActive.json().liveSessions[0]).not.toHaveProperty('asyncRuns');
+
+    await markSubagentRunActive(ownRun);
+    const ownActive = await app.inject({ method: 'GET', url: '/api/bootstrap' });
+    expect(ownActive.statusCode).toBe(200);
+    expect(ownActive.json().liveSessions[0].asyncRuns).toEqual({ active: 1 });
+  });
+
+  it('reports authoritative run state for a live transcript launch without a completion notice', async () => {
+    const runId = '33333333-3333-4333-8333-333333333333';
+    await writeSubagentTranscript(runId);
+    await writeSubagentRun(runId, {
+      runId,
+      sessionId: sessionPath,
+      mode: 'workflow',
+      state: 'running',
+      currentStep: 1,
+      steps: [
+        {
+          childId: 'step-1',
+          agent: 'worker',
+          label: 'Parse input',
+          status: 'completed',
+          durationMs: 120,
+        },
+        {
+          childId: 'step-2',
+          agent: 'reviewer',
+          label: 'Review output',
+          status: 'running',
+          currentTool: 'read',
+          progressText: 'Checking files',
+        },
+      ],
+    });
+
+    const detail = await app.inject({
+      method: 'GET',
+      url: `/api/sessions/live/w1%3Ap1?expectedPath=${encodeURIComponent(sessionPath)}`,
+    });
+    expect(detail.statusCode).toBe(200);
+    const body = detail.json();
+    expect(
+      body.items.some(
+        (item: { type?: string; name?: string }) =>
+          item.type === 'tool' && item.name === 'subagent',
+      ),
+    ).toBe(true);
+    expect(body.subagentActivity.runs).toHaveLength(1);
+    expect(body.subagentActivity.runs[0]).toMatchObject({
+      runId,
+      mode: 'workflow',
+      state: 'running',
+      currentStep: 1,
+      currentTool: 'read',
+      observed: 'reported',
+    });
+    expect(body.subagentActivity.runs[0].steps).toEqual([
+      expect.objectContaining({
+        key: 'step-1',
+        agent: 'worker',
+        label: 'Parse input',
+        state: 'completed',
+      }),
+      expect.objectContaining({
+        key: 'step-2',
+        agent: 'reviewer',
+        label: 'Review output',
+        state: 'running',
+        currentTool: 'read',
+        note: 'Checking files',
+      }),
+    ]);
+  });
+
+  it('reports unavailable unknown state for a history launch with no readable status.json', async () => {
+    const runId = '44444444-4444-4444-8444-444444444444';
+    await writeSubagentTranscript(runId);
+
+    const detail = await app.inject({
+      method: 'GET',
+      url: `/api/sessions/history?path=${encodeURIComponent(sessionPath)}`,
+    });
+    expect(detail.statusCode).toBe(200);
+    expect(detail.json().subagentActivity.runs[0]).toMatchObject({
+      runId,
+      state: 'unknown',
+      observed: 'unavailable',
+      steps: [],
+    });
+  });
+
+  it('never serializes run-state artifact paths in API responses', async () => {
+    const runId = '55555555-5555-4555-8555-555555555555';
+    const secretSession = '/home/person/secret-child.jsonl';
+    await writeSubagentTranscript(runId);
+    await writeSubagentRun(runId, {
+      runId,
+      sessionId: sessionPath,
+      cwd: '/home/person/secret-project',
+      sessionFile: secretSession,
+      state: 'running',
+      currentStep: 0,
+      steps: [
+        {
+          childId: 'step-1',
+          agent: 'worker',
+          label: 'Inspect',
+          status: 'running',
+          sessionFile: secretSession,
+          transcriptPath: '/home/person/secret-transcript.jsonl',
+          asyncDir: '/home/person/secret-async-dir',
+        },
+      ],
+    });
+    await markSubagentRunActive(runId);
+    const runRoot = subagentRunsRoot();
+
+    for (const url of [
+      '/api/bootstrap',
+      `/api/sessions/live/w1%3Ap1?expectedPath=${encodeURIComponent(sessionPath)}`,
+      `/api/sessions/history?path=${encodeURIComponent(sessionPath)}`,
+    ]) {
+      const response = await app.inject({ method: 'GET', url });
+      expect(response.statusCode).toBe(200);
+      expect(response.body).not.toContain('/home/person');
+      expect(response.body).not.toContain(runRoot);
+    }
   });
 });
 

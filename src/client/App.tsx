@@ -116,6 +116,7 @@ function detailSignature(session: SessionSummary): string {
     session.name,
     session.status,
     session.cwd,
+    session.asyncRuns?.active,
   ]);
 }
 
@@ -278,10 +279,16 @@ export default function App() {
       }
       selectedRef.current = updated;
       setSelected(updated);
-      // Transcript content arrives through its own debounced event. Refetch it here only
-      // when the session's identity, status, or name changed — the parts the view renders
-      // around the messages, including whether the composer accepts a prompt.
-      if (detailSignatureRef.current !== detailSignature(updated)) {
+      // Transcript content arrives through its own debounced event. Refetch it here when
+      // the session's identity, status, or name changed — the parts the view renders
+      // around the messages, including whether the composer accepts a prompt — and on
+      // every refresh while detached subagent work is active: its step-level progress
+      // lives in run-state artifacts, not the transcript, so a changed list revision
+      // tells the client to read the detail again.
+      if (
+        detailSignatureRef.current !== detailSignature(updated) ||
+        (updated.asyncRuns?.active ?? 0) > 0
+      ) {
         void refreshDetail(updated).catch(reportError);
       }
     },

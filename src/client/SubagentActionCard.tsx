@@ -261,6 +261,23 @@ function CommandReport({ payload }: { payload: RecordValue | undefined }) {
   );
 }
 
+const STATUS_OUTCOMES: Record<string, SubagentStatus> = {
+  queued: 'queued',
+  pending: 'queued',
+  running: 'running',
+  attention: 'attention',
+  needs_attention: 'attention',
+  'needs attention': 'attention',
+  partial: 'partial',
+  complete: 'completed',
+  completed: 'completed',
+  failed: 'failed',
+  rejected: 'failed',
+  paused: 'paused',
+  stopped: 'stopped',
+  unknown: 'unknown',
+};
+
 function statusIcon(
   tool: ToolItem,
   action: string,
@@ -269,21 +286,8 @@ function statusIcon(
   if (tool.status === 'running') return 'running';
   if (tool.status === 'error') return 'failed';
   if (action !== 'status') return undefined;
-  switch (outcome?.toLowerCase()) {
-    case 'running':
-      return 'running';
-    case 'complete':
-    case 'completed':
-      return 'completed';
-    case 'failed':
-      return 'failed';
-    case 'paused':
-      return 'paused';
-    case 'stopped':
-      return 'stopped';
-    default:
-      return undefined;
-  }
+  const key = outcome?.toLowerCase();
+  return key ? STATUS_OUTCOMES[key] : undefined;
 }
 
 export function isSubagentActionTool(tool: ToolItem): boolean {

@@ -155,6 +155,55 @@ describe('SessionHome session cards', () => {
   });
 });
 
+describe('SessionHome detached subagent work', () => {
+  it('marks a live card whose detached subagents are working', () => {
+    renderHome(
+      bootstrap({
+        liveSessions: [
+          session({
+            id: 'live:1',
+            kind: 'live',
+            status: 'idle',
+            asyncRuns: { active: 2 },
+          }),
+        ],
+      }),
+    );
+
+    const chip = screen.getByLabelText('2 subagents working in the background');
+    expect(chip.className).toBe('session-async-chip');
+    expect(chip.getAttribute('title')).toBe('2 subagents working in the background');
+    expect(chip.textContent).toBe('2 subagents working');
+    // The Pi status badge stays separate from detached work.
+    expect(screen.getByText('Idle')).toBeTruthy();
+  });
+
+  it('uses singular wording for one detached subagent', () => {
+    renderHome(
+      bootstrap({
+        liveSessions: [
+          session({ id: 'live:1', kind: 'live', status: 'idle', asyncRuns: { active: 1 } }),
+        ],
+      }),
+    );
+
+    expect(screen.getByLabelText('1 subagent working in the background').textContent).toBe(
+      '1 subagent working',
+    );
+  });
+
+  it('renders no background-work chip when asyncRuns is absent', () => {
+    renderHome(
+      bootstrap({
+        liveSessions: [session({ id: 'live:1', kind: 'live', status: 'idle' })],
+      }),
+    );
+
+    expect(document.querySelector('.session-async-chip')).toBeNull();
+    expect(screen.queryByText(/subagents? working/)).toBeNull();
+  });
+});
+
 describe('SessionHome card actions', () => {
   it('orders resume, archive, and delete on historical workspace cards', () => {
     renderHome(bootstrap({ historicalSessions: [session({ workspace: { archived: false } })] }));

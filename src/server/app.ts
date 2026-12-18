@@ -33,6 +33,7 @@ import { RepositoryService } from './repositories';
 import { SessionService } from './session-service';
 import { SessionWorkspaceStore } from './session-workspaces';
 import { StatusMonitor } from './status-monitor';
+import { SubagentRunStore } from './subagent-run-state';
 import { TranscriptImageStore } from './transcript-images';
 
 const targetSchema = z.object({ expectedPath: z.string().max(4096).optional() });
@@ -234,6 +235,7 @@ export async function buildApp(config: AppConfig, dependencies: AppDependencies 
     models,
     new PromptAttachmentStore(resolve(config.stateDir, 'attachments')),
     new PiCommandCatalog(config.piAgentDir),
+    new SubagentRunStore(config.subagentRunsRoot),
   );
   const repositories = new RepositoryService(config.projectsRoot, config.ghBin);
   const files = new LocalFileService(config.fileRoots);

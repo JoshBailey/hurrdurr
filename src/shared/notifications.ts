@@ -26,27 +26,54 @@ const SETTLED_MESSAGES: Partial<Record<AgentStatus, string>> = {
   error: 'Stopped with an error. Open Hurrdurr to review it.',
 };
 
+const BACKGROUND_FINISHED_SENTENCE = 'Background subagents finished.';
+const BACKGROUND_FINISHED_BODY = `${BACKGROUND_FINISHED_SENTENCE} Open Hurrdurr to read the result.`;
+
 export interface StatusTransition {
   session: SessionSummary;
   /** Settled status the session arrived at after having been observed working. */
-  status: AgentStatus;
+  status?: AgentStatus;
+  /** Detached subagent work dropped from an active count to zero in this snapshot. */
+  backgroundFinished?: boolean;
 }
 
 interface TrackedStatus {
   status: AgentStatus | undefined;
   /** Pi identity of the terminal, so a reused pane can never inherit a stale status. */
   identity: string;
+  /** Detached subagent run count for that identity. */
+  asyncActive: number;
 }
 
 function identityOf(session: SessionSummary): string {
   return session.sessionId ?? session.path ?? '';
 }
 
+function asyncActiveOf(session: SessionSummary): number {
+  return Math.max(0, session.asyncRuns?.active ?? 0);
+}
+
+/** `done`/`idle` describe the interactive turn; detached work keeps the session busy. */
+function isTurnOnlyStatus(status: AgentStatus): boolean {
+  return status === 'done' || status === 'idle';
+}
+
+function settledStatusAfterWork(
+  previous: TrackedStatus,
+  session: SessionSummary,
+): AgentStatus | undefined {
+  if (previous.status !== 'working') return undefined;
+  const status = session.status;
+  if (!status || !SETTLED_MESSAGES[status]) return undefined;
+  return status;
+}
+
 /**
  * Turns successive live-session snapshots into notifications, one per session that
- * leaves a working state. The first snapshot only records a baseline: opening Hurrdurr
- * must not replay everything that finished before the user connected, and a status that
- * was never observed as `working` cannot be a completion.
+ * leaves a working state or finishes detached background work. The first snapshot only
+ * records a baseline: opening Hurrdurr must not replay everything that finished before
+ * the user connected, and a status that was never observed as `working` cannot be a
+ * completion.
  *
  * The backend runs this in `status-monitor.ts`; the rules live here so one tested
  * implementation serves the server and any future in-page consumer.
@@ -67,13 +94,21 @@ export class SessionStatusTracker {
       if (!paneId) continue;
       seen.add(paneId);
       const identity = identityOf(session);
+      const asyncActive = asyncActiveOf(session);
       const previous = this.tracked.get(paneId);
-      this.tracked.set(paneId, { status: session.status, identity });
+      this.tracked.set(paneId, { status: session.status, identity, asyncActive });
       if (!previous || previous.identity !== identity) continue;
-      const status = session.status;
-      if (previous.status !== 'working' || !status) continue;
-      if (!SETTLED_MESSAGES[status]) continue;
-      transitions.push({ session, status });
+      const settled = settledStatusAfterWork(previous, session);
+      // A turn that settles while detached subagents keep running is not finished; the
+      // background notice covers the completion once the active count returns to zero.
+      const status = settled && isTurnOnlyStatus(settled) && asyncActive > 0 ? undefined : settled;
+      const backgroundFinished = previous.asyncActive > 0 && asyncActive === 0;
+      if (!status && !backgroundFinished) continue;
+      transitions.push({
+        session,
+        ...(status ? { status } : {}),
+        ...(backgroundFinished ? { backgroundFinished } : {}),
+      });
     }
     // Forget panes that are gone. Their IDs are recycled, and a stale `working` entry
     // would otherwise fire a false completion for the next terminal on that pane.
@@ -116,13 +151,24 @@ export interface SessionPushPayload extends SessionNotice {
 }
 
 export function sessionNotice(transition: StatusTransition): SessionNotice | undefined {
-  const body = SETTLED_MESSAGES[transition.status];
-  if (!body) return undefined;
+  const settledBody = transition.status ? SETTLED_MESSAGES[transition.status] : undefined;
+  const backgroundFinished = transition.backgroundFinished === true;
+  if (!settledBody && !backgroundFinished) return undefined;
+  const body = settledBody
+    ? backgroundFinished
+      ? `${settledBody} ${BACKGROUND_FINISHED_SENTENCE}`
+      : settledBody
+    : BACKGROUND_FINISHED_BODY;
   return {
     sessionId: transition.session.id,
     title: transition.session.name,
     body,
-    tag: `hurrdurr-session-${transition.session.id}`,
+    // Background completions get their own tag so they replace only each other and never
+    // overwrite a settled turn notice the user has not read yet.
+    tag:
+      backgroundFinished && !settledBody
+        ? `hurrdurr-session-${transition.session.id}-background`
+        : `hurrdurr-session-${transition.session.id}`,
     // A blocked session is waiting on the user, so keep its notice until it is read.
     // iOS ignores this flag and dismisses normally, which is an acceptable fallback.
     requireInteraction: transition.status === 'blocked',

@@ -216,6 +216,11 @@ export function SessionView({
   const scrollRef = useRef<HTMLDivElement>(null);
   const stickToBottom = useRef(true);
   const isLive = summary.kind === 'live';
+  const asyncActive = isLive ? (summary.asyncRuns?.active ?? 0) : 0;
+  const asyncWorkingLabel =
+    asyncActive === 1
+      ? '1 subagent run still working'
+      : `${asyncActive} subagent runs still working`;
   const showSideBySide = desktop;
   const canPrompt =
     isLive &&
@@ -554,9 +559,19 @@ export function SessionView({
                     </div>
                   )}
                 </div>
-                <SubagentPanel items={detail?.items ?? []} cwd={detail?.summary.cwd || undefined} />
+                <SubagentPanel
+                  items={detail?.items ?? []}
+                  cwd={detail?.summary.cwd || undefined}
+                  activity={detail?.subagentActivity}
+                />
                 <TaskPanel items={detail?.items ?? []} />
               </>
+            )}
+            {asyncActive > 0 && summary.status !== 'working' && (
+              <div className="async-work-status" role="status" aria-label={asyncWorkingLabel}>
+                <span className="status-dot" aria-hidden="true" />
+                <span>{asyncWorkingLabel}</span>
+              </div>
             )}
           </div>
           {isLive && (

@@ -99,6 +99,48 @@ describe('StatusMonitor', () => {
     );
   });
 
+  it('stays quiet when a turn settles while detached subagents still run', async () => {
+    const { sink, readSessions, monitor } = harness();
+    readSessions.mockResolvedValue([session('working')]);
+    await monitor.poll();
+
+    readSessions.mockResolvedValue([session('done', { asyncRuns: { active: 1 } })]);
+    await monitor.poll();
+
+    expect(sink.send).not.toHaveBeenCalled();
+  });
+
+  it('pushes one notice when detached background work finishes', async () => {
+    const { sink, readSessions, monitor } = harness();
+    readSessions.mockResolvedValue([session('working', { asyncRuns: { active: 2 } })]);
+    await monitor.poll();
+
+    readSessions.mockResolvedValue([session('working', { asyncRuns: { active: 0 } })]);
+    await monitor.poll();
+
+    expect(sink.send).toHaveBeenCalledTimes(1);
+    expect(sink.send).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionId: 'live:t1',
+        body: 'Background subagents finished. Open Hurrdurr to read the result.',
+      }),
+    );
+  });
+
+  it('sends one notice when a settling turn also finishes background work', async () => {
+    const { sink, readSessions, monitor } = harness();
+    readSessions.mockResolvedValue([session('working', { asyncRuns: { active: 2 } })]);
+    await monitor.poll();
+
+    readSessions.mockResolvedValue([session('done', { asyncRuns: { active: 0 } })]);
+    await monitor.poll();
+
+    expect(sink.send).toHaveBeenCalledTimes(1);
+    const notice = sink.send.mock.calls[0]?.[0];
+    expect(notice?.body).toContain('Finished this turn');
+    expect(notice?.body).toContain('Background subagents finished');
+  });
+
   it('reports the first read failure of a streak only', async () => {
     const { log, readSessions, monitor } = harness();
     readSessions.mockRejectedValue(new Error('herdr-core is down'));

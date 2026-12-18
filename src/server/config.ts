@@ -11,6 +11,8 @@ export interface AppConfig {
   piAgentDir: string;
   piSessionsDir: string;
   stateDir: string;
+  /** pi-subagents async run-state root; undefined disables async activity reporting. */
+  subagentRunsRoot?: string;
   /** Canonical-by-request allowlist for the read-only file endpoint. */
   fileRoots: string[];
   publicOrigin?: string;
@@ -37,6 +39,21 @@ function parseFileRoots(env: NodeJS.ProcessEnv, projectsRoot: string, stateDir: 
   return [...new Set([projectsRoot, stateDir, ...extras])];
 }
 
+/**
+ * pi-subagents writes run state beneath a deterministic temp root. Honour the same
+ * `PI_SUBAGENTS_TEMP_ROOT` override Pi sees so the service reads the artifacts Pi wrote,
+ * while `HURRDURR_SUBAGENT_RUNS_ROOT` remains the explicit operator override. Platforms
+ * without `process.getuid` have no derivable default, so the reader reports unavailable.
+ */
+function resolveSubagentRunsRoot(env: NodeJS.ProcessEnv): string | undefined {
+  const override = env.HURRDURR_SUBAGENT_RUNS_ROOT?.trim();
+  if (override) return resolve(override);
+  const piTempRoot = env.PI_SUBAGENTS_TEMP_ROOT?.trim();
+  if (piTempRoot) return join(resolve(piTempRoot), 'async-subagent-runs');
+  if (typeof process.getuid !== 'function') return undefined;
+  return join(tmpdir(), `pi-subagents-uid-${process.getuid()}`, 'async-subagent-runs');
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const home = homedir();
   const piAgentDir = resolve(env.PI_AGENT_DIR ?? join(home, '.pi', 'agent'));
@@ -49,6 +66,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   }
 
   const projectsRoot = resolve(env.PROJECTS_ROOT ?? join(home, 'projects'));
+  const subagentRunsRoot = resolveSubagentRunsRoot(env);
   const publicOrigin = env.PUBLIC_ORIGIN?.replace(/\/$/, '');
   const pushSubject =
     env.HURRDURR_PUSH_SUBJECT ?? publicOrigin ?? `mailto:hurrdurr@${env.USER ?? 'localhost'}`;
@@ -65,6 +83,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     piAgentDir,
     piSessionsDir: join(piAgentDir, 'sessions'),
     stateDir,
+    ...(subagentRunsRoot ? { subagentRunsRoot } : {}),
     fileRoots: parseFileRoots(env, projectsRoot, stateDir),
     publicOrigin,
     pushSubject,

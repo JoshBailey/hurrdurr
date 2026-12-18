@@ -80,3 +80,51 @@ describe('loadConfig GitHub CLI binary', () => {
     expect(loadConfig({ GH_BIN: '/opt/bin/gh' }).ghBin).toBe('/opt/bin/gh');
   });
 });
+
+describe('loadConfig subagent runs root', () => {
+  it('prefers HURRDURR_SUBAGENT_RUNS_ROOT over PI_SUBAGENTS_TEMP_ROOT', () => {
+    const config = loadConfig({
+      HURRDURR_SUBAGENT_RUNS_ROOT: '/srv/run-state',
+      PI_SUBAGENTS_TEMP_ROOT: '/srv/pi-temp',
+    });
+    expect(config.subagentRunsRoot).toBe('/srv/run-state');
+  });
+
+  it('derives async-subagent-runs beneath PI_SUBAGENTS_TEMP_ROOT', () => {
+    const config = loadConfig({ PI_SUBAGENTS_TEMP_ROOT: '/srv/pi-temp' });
+    expect(config.subagentRunsRoot).toBe(join('/srv/pi-temp', 'async-subagent-runs'));
+  });
+
+  it('resolves relative run roots against the current directory', () => {
+    const config = loadConfig({ HURRDURR_SUBAGENT_RUNS_ROOT: 'relative-runs' });
+    expect(config.subagentRunsRoot).toBe(join(process.cwd(), 'relative-runs'));
+  });
+
+  it('ignores empty overrides and falls through to the uid default', () => {
+    const uid = process.getuid?.();
+    const config = loadConfig({
+      HURRDURR_SUBAGENT_RUNS_ROOT: '  ',
+      PI_SUBAGENTS_TEMP_ROOT: '',
+    });
+    expect(config.subagentRunsRoot).toBe(
+      uid === undefined
+        ? undefined
+        : join(tmpdir(), `pi-subagents-uid-${uid}`, 'async-subagent-runs'),
+    );
+  });
+
+  it('leaves the root undefined on platforms without getuid', () => {
+    const descriptor = Object.getOwnPropertyDescriptor(process, 'getuid');
+    Object.defineProperty(process, 'getuid', {
+      value: undefined,
+      configurable: true,
+      writable: true,
+    });
+    try {
+      expect(loadConfig({}).subagentRunsRoot).toBeUndefined();
+    } finally {
+      if (descriptor) Object.defineProperty(process, 'getuid', descriptor);
+      else delete (process as { getuid?: unknown }).getuid;
+    }
+  });
+});

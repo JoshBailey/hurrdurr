@@ -39,18 +39,31 @@ Environment variables are documented in [`.env.example`](../.env.example). The b
 does not load `.env` automatically; export variables or supply them through the
 generated systemd unit.
 
-| Variable                | Default                                       | Purpose                                                  |
-| ----------------------- | --------------------------------------------- | -------------------------------------------------------- |
-| `HERDR_BIN`             | `herdr-core`                                  | Herdr Core executable                                    |
-| `GH_BIN`                | `gh`                                          | GitHub CLI used when creating new repositories           |
-| `HOST`                  | `127.0.0.1`                                   | Backend listen address; keep loopback-only               |
-| `PORT`                  | `8787`                                        | Backend port                                             |
-| `PROJECTS_ROOT`         | `~/projects`                                  | Only immediate children can host new sessions            |
-| `HURRDURR_FILE_ROOTS`   | the system temporary directory                | Extra directories the read-only file endpoint may serve  |
-| `PI_AGENT_DIR`          | `~/.pi/agent`                                 | Pi configuration and session storage                     |
-| `HURRDURR_STATE_DIR`    | `${XDG_STATE_HOME:-~/.local/state}/hurrdurr`  | Workspaces, attachments, and extracted transcript images |
-| `PUBLIC_ORIGIN`         | unset                                         | Optional HTTPS origin allowed for mutations              |
-| `HURRDURR_PUSH_SUBJECT` | `PUBLIC_ORIGIN`, else `mailto:hurrdurr@$USER` | VAPID contact address sent to the browser push service   |
+| Variable                      | Default                                                                                                          | Purpose                                                              |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| `HERDR_BIN`                   | `herdr-core`                                                                                                     | Herdr Core executable                                                |
+| `GH_BIN`                      | `gh`                                                                                                             | GitHub CLI used when creating new repositories                       |
+| `HOST`                        | `127.0.0.1`                                                                                                      | Backend listen address; keep loopback-only                           |
+| `PORT`                        | `8787`                                                                                                           | Backend port                                                         |
+| `PROJECTS_ROOT`               | `~/projects`                                                                                                     | Only immediate children can host new sessions                        |
+| `HURRDURR_FILE_ROOTS`         | the system temporary directory                                                                                   | Extra directories the read-only file endpoint may serve              |
+| `PI_AGENT_DIR`                | `~/.pi/agent`                                                                                                    | Pi configuration and session storage                                 |
+| `HURRDURR_STATE_DIR`          | `${XDG_STATE_HOME:-~/.local/state}/hurrdurr`                                                                     | Workspaces, attachments, and extracted transcript images             |
+| `HURRDURR_SUBAGENT_RUNS_ROOT` | `$PI_SUBAGENTS_TEMP_ROOT/async-subagent-runs`, else `${TMPDIR:-/tmp}/pi-subagents-uid-<uid>/async-subagent-runs` | Read-only pi-subagents run-state root for detached subagent activity |
+| `PI_SUBAGENTS_TEMP_ROOT`      | unset (Pi's own `pi-subagents-uid-<uid>` scope)                                                                  | Pi-subagents temp root; Hurrdurr reads `<value>/async-subagent-runs` |
+| `PUBLIC_ORIGIN`               | unset                                                                                                            | Optional HTTPS origin allowed for mutations                          |
+| `HURRDURR_PUSH_SUBJECT`       | `PUBLIC_ORIGIN`, else `mailto:hurrdurr@$USER`                                                                    | VAPID contact address sent to the browser push service               |
+
+`HURRDURR_SUBAGENT_RUNS_ROOT` is the explicit override and points directly at the
+`async-subagent-runs` directory. Without it, Hurrdurr honours `PI_SUBAGENTS_TEMP_ROOT` (the
+same variable Pi reads) and looks in `<PI_SUBAGENTS_TEMP_ROOT>/async-subagent-runs`;
+otherwise it derives `<tmpdir>/pi-subagents-uid-<uid>/async-subagent-runs`. Platforms
+without a user id have no derived root and report detached activity as unavailable unless
+the root is set explicitly. Detached run state is read-only evidence from pi-subagents'
+temporary artifacts: Hurrdurr keeps no copy and shows state unavailable once they are
+cleaned up or the temporary directory is cleared. Only ids, labels, counts, timestamps,
+and short notes leave the server; run-state paths and child session files are never read
+or exposed.
 
 ## New repositories
 
@@ -140,12 +153,19 @@ session must be closed before it can be deleted. No time-based cleanup runs.
   directory is safe: it is repopulated from Pi's JSONL the next time a transcript is read.
 - Session notifications use Web Push. The backend watches live status and POSTs an
   encrypted message to the browser's push service, so alerts still arrive while the app is
-  backgrounded, locked, or closed. Consequences: the VAPID private key and the per-device
-  subscription endpoints are stored owner-only in `HURRDURR_STATE_DIR/push` (they are
-  credentials: an endpoint is a capability URL), and the notification payload transits
-  your browser vendor's push service (FCM for Chrome, APNs for Safari). Subscriptions are
-  collected only when you tap the bell; iOS and iPadOS allow that only in a Home-Screen
-  web app. The transcript itself never leaves the machine.
+  backgrounded, locked, or closed. A session with active detached subagents is not
+  announced as idle or done when its interactive turn settles; a separate background
+  completion notice is delivered when its active run count returns to zero. Consequences:
+  the VAPID private key and the per-device subscription endpoints are stored owner-only in
+  `HURRDURR_STATE_DIR/push` (they are credentials: an endpoint is a capability URL), and
+  the notification payload transits your browser vendor's push service (FCM for Chrome,
+  APNs for Safari). Subscriptions are collected only when you tap the bell; iOS and iPadOS
+  allow that only in a Home-Screen web app. The transcript itself never leaves the machine.
+- Detached subagent activity is read-only from pi-subagents' temporary run-state
+  artifacts (`HURRDURR_SUBAGENT_RUNS_ROOT` / `PI_SUBAGENTS_TEMP_ROOT`). Missing,
+  unreadable, or expired artifacts report state unavailable rather than running or failed;
+  no copy is retained. Child transcripts are not mirrored, and there are no controls to
+  steer or stop subagents from Hurrdurr.
 - A transition that starts and ends between two status polls (about two seconds) is not
   reported: Herdr Core exposes only the current status, so there is no turn history to
   replay.
@@ -176,6 +196,15 @@ systemctl --user enable --now hurrdurr.service
 `HURRDURR_STATE_DIR`, `HURRDURR_FILE_ROOTS`, `HURRDURR_PUSH_SUBJECT`, `HERDR_BIN`,
 `GH_BIN`, `HOST`, and `PORT` can be overridden in the same command. `SYSTEMD_USER_DIR`
 changes where the unit is written, which is also useful for installer testing.
+
+`HURRDURR_SUBAGENT_RUNS_ROOT` and `PI_SUBAGENTS_TEMP_ROOT` are not emitted by the
+installer. The service must see the same temp root Pi used when it wrote the detached
+run-state artifacts: if the systemd user service's temp directory differs from the Pi
+terminal's `TMPDIR` (systemd usually starts with `/tmp`), add a drop-in with
+`systemctl --user edit hurrdurr.service` and set `PI_SUBAGENTS_TEMP_ROOT` (or
+`HURRDURR_SUBAGENT_RUNS_ROOT` directly) to Pi's temp root or run-state directory, then
+reload and restart the service. Without a shared temp root, detached activity reports
+state unavailable instead of showing progress.
 
 The installer reads `systemd/hurrdurr.service.template` and writes local,
 machine-specific values only to `~/.config/systemd/user/hurrdurr.service`. The unit

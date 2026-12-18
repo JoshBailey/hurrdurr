@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { MessageItem, ToolItem, TranscriptItem } from '../shared/types';
+import type { MessageItem, SubagentActivity, ToolItem, TranscriptItem } from '../shared/types';
 import { SubagentPanel } from './SubagentPanel';
+import { SubagentStatusIcon } from './SubagentStatusIcon';
 
 function makeTool(args: Record<string, unknown>, overrides: Partial<ToolItem> = {}): ToolItem {
   return {
@@ -53,13 +54,16 @@ function togglePanel(): void {
 }
 
 /** The panel is collapsed by default, so detail assertions expand it first. */
-function renderExpanded(items: TranscriptItem[]) {
-  const view = render(<SubagentPanel items={items} />);
+function renderExpanded(items: TranscriptItem[], activity?: SubagentActivity) {
+  const view = render(<SubagentPanel items={items} activity={activity} />);
   togglePanel();
   return view;
 }
 
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 describe('SubagentPanel', () => {
   it('renders nothing without a subagent launch', () => {
@@ -340,6 +344,256 @@ describe('SubagentPanel', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /^Hide result from Explore/ }));
     expect(screen.queryByText(/renderer entry point is/)).toBeNull();
+  });
+
+  it('merges authoritative step progress into the header and rows', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-01-01T00:00:20.000Z'));
+    const activity: SubagentActivity = {
+      runs: [
+        {
+          runId: 'run-1',
+          state: 'running',
+          observed: 'reported',
+          startedAt: Date.parse('2026-01-01T00:00:00.000Z'),
+          lastActivityAt: Date.parse('2026-01-01T00:00:08.000Z'),
+          currentStep: 2,
+          currentTool: 'bash',
+          steps: [
+            {
+              key: 'scan',
+              label: 'Scan files',
+              agent: 'scout',
+              state: 'completed',
+              durationMs: 300,
+            },
+            {
+              key: 'check',
+              label: 'Check types',
+              agent: 'worker',
+              state: 'completed',
+              durationMs: 500,
+            },
+            {
+              key: 'test',
+              label: 'Run tests',
+              agent: 'worker',
+              state: 'running',
+              currentTool: 'bash',
+              startedAt: Date.parse('2026-01-01T00:00:12.000Z'),
+              durationMs: 8000,
+            },
+          ],
+        },
+      ],
+    };
+
+    render(
+      <SubagentPanel
+        items={[asyncLaunch({ agent: 'Explore', task: 'Inspect the UI' })]}
+        activity={activity}
+      />,
+    );
+
+    const header = screen.getByRole('button', { name: /^Subagents/ });
+    expect(within(header).getByText('Run tests')).toBeTruthy();
+    expect(within(header).getByText('step 3 of 3')).toBeTruthy();
+
+    togglePanel();
+    expect(screen.getAllByRole('listitem')).toHaveLength(3);
+    const runningRow = screen
+      .getByText('Run tests', { selector: '.task-panel-subject' })
+      .closest('li');
+    expect(runningRow).toBeTruthy();
+    expect(runningRow?.className).toContain('running');
+    expect(within(runningRow!).getByRole('img', { name: 'Running' })).toBeTruthy();
+    expect(within(runningRow!).getByText('Active')).toBeTruthy();
+    expect(within(runningRow!).getByText('bash · active 12s ago')).toBeTruthy();
+    expect(screen.getByText('300ms')).toBeTruthy();
+    expect(screen.getByText('500ms')).toBeTruthy();
+  });
+
+  it('shows an accessible attention chip with its note', () => {
+    const activity: SubagentActivity = {
+      runs: [
+        {
+          runId: 'run-1',
+          state: 'attention',
+          observed: 'reported',
+          note: 'no activity for 12m',
+          steps: [],
+        },
+      ],
+    };
+
+    render(<SubagentPanel items={[asyncLaunch()]} activity={activity} />);
+
+    const label = screen.getByText('Needs attention');
+    const chip = label.closest('.subagent-panel-chip');
+    expect(chip).toBeTruthy();
+    expect(chip?.getAttribute('aria-label')).toContain('Needs attention');
+    expect(chip?.getAttribute('aria-label')).toContain('no activity for 12m');
+    expect(chip?.textContent).toContain('no activity for 12m');
+    expect(chip?.className).toContain('attention');
+  });
+
+  it('renders state unavailable instead of a live spinner when artifacts are gone', () => {
+    const activity: SubagentActivity = {
+      runs: [{ runId: 'run-1', state: 'unknown', observed: 'unavailable', steps: [] }],
+    };
+
+    const { container } = render(<SubagentPanel items={[asyncLaunch()]} activity={activity} />);
+    expect(container.querySelector('.subagent-panel-elapsed')).toBeNull();
+
+    togglePanel();
+    expect(screen.getByText(/State unavailable/)).toBeTruthy();
+    expect(screen.getByText(/run artifacts are gone/)).toBeTruthy();
+    expect(screen.queryByRole('img', { name: 'Running' })).toBeNull();
+    expect(container.querySelector('.subagent-panel-elapsed')).toBeNull();
+    const row = screen.getByText('Explore', { selector: '.task-panel-subject' }).closest('li');
+    expect(row?.className).toContain('unknown');
+    expect(row?.className).not.toContain('running');
+  });
+
+  it('merges a step reported by both a notice and activity into one row with its report', () => {
+    const launch = asyncLaunch(
+      {
+        workflow: 'parallel',
+        args: {
+          tasks: [{ key: 'scan', agent: 'scout', label: 'Map auth flow', task: 'Scan auth' }],
+        },
+      },
+      'workflow-1',
+    );
+    const notice: MessageItem = {
+      id: 'notice-workflow',
+      type: 'message',
+      role: 'custom',
+      customType: 'subagent-notify',
+      content: [
+        {
+          type: 'text',
+          text: 'Background task completed: **workflow**\n\nThe workflow finished cleanly.',
+        },
+      ],
+      timestamp: 3,
+      details: {
+        runs: [{ workflowRunId: 'workflow-1', agent: 'workflow', status: 'completed' }],
+      },
+    };
+    const activity: SubagentActivity = {
+      runs: [
+        {
+          runId: 'workflow-1',
+          state: 'running',
+          observed: 'reported',
+          startedAt: 100,
+          currentStep: 0,
+          steps: [
+            {
+              key: 'scan',
+              label: 'Map auth flow',
+              agent: 'scout',
+              state: 'running',
+              currentTool: 'read',
+              startedAt: 110,
+            },
+          ],
+        },
+      ],
+    };
+
+    renderExpanded([launch, notice], activity);
+
+    expect(screen.getAllByRole('listitem')).toHaveLength(1);
+    const row = screen
+      .getByText('Map auth flow', { selector: '.task-panel-subject' })
+      .closest('li');
+    expect(row).toBeTruthy();
+    expect(within(row!).getByRole('img', { name: 'Running' })).toBeTruthy();
+    expect(within(row!).queryByRole('img', { name: 'Completed' })).toBeNull();
+    expect(
+      within(row!).getByRole('button', { name: /^Show result from Map auth flow: running$/ }),
+    ).toBeTruthy();
+    fireEvent.click(within(row!).getByRole('button', { name: /^Show result from/ }));
+    expect(screen.getByText('The workflow finished cleanly.')).toBeTruthy();
+  });
+
+  it('merges keyless synthetic activity steps onto parallel rows without duplicating them', () => {
+    const launch = asyncLaunch(
+      {
+        workflow: 'parallel',
+        async: true,
+        args: {
+          tasks: [
+            { agent: 'reviewer', label: 'Audit the server', task: 'Audit the server' },
+            { agent: 'reviewer', label: 'Audit the client', task: 'Audit the client' },
+          ],
+        },
+      },
+      'workflow-1',
+    );
+    const activity: SubagentActivity = {
+      runs: [
+        {
+          runId: 'workflow-1',
+          state: 'running',
+          observed: 'reported',
+          startedAt: 100,
+          currentStep: 1,
+          steps: [
+            {
+              key: 'step:0',
+              label: 'Audit the server',
+              agent: 'reviewer',
+              state: 'completed',
+              durationMs: 400,
+            },
+            {
+              key: 'step:1',
+              label: 'Audit the client',
+              agent: 'reviewer',
+              state: 'running',
+              startedAt: 110,
+              currentTool: 'bash',
+            },
+          ],
+        },
+      ],
+    };
+
+    renderExpanded([launch], activity);
+
+    expect(screen.getAllByRole('listitem')).toHaveLength(2);
+    expect(screen.getByText('1 running · 1 completed')).toBeDefined();
+    const completedRow = screen
+      .getByText('Audit the server', { selector: '.task-panel-subject' })
+      .closest('li');
+    expect(completedRow).toBeTruthy();
+    expect(within(completedRow!).getByRole('img', { name: 'Completed' })).toBeTruthy();
+    const runningRow = screen
+      .getByText('Audit the client', { selector: '.task-panel-subject' })
+      .closest('li');
+    expect(runningRow).toBeTruthy();
+    expect(within(runningRow!).getByRole('img', { name: 'Running' })).toBeTruthy();
+    expect(within(runningRow!).getByText('bash')).toBeTruthy();
+  });
+
+  it('exposes distinct icon labels for queued, attention, partial, and unavailable states', () => {
+    const { container } = render(
+      <>
+        <SubagentStatusIcon status="queued" />
+        <SubagentStatusIcon status="attention" />
+        <SubagentStatusIcon status="partial" />
+        <SubagentStatusIcon status="unknown" />
+      </>,
+    );
+
+    expect(screen.getByRole('img', { name: 'Queued' })).toBeTruthy();
+    expect(screen.getByRole('img', { name: 'Needs attention' })).toBeTruthy();
+    expect(screen.getByRole('img', { name: 'Partially complete' })).toBeTruthy();
+    expect(screen.getByRole('img', { name: 'State unavailable' })).toBeTruthy();
+    expect(container.querySelectorAll('.subagent-status-icon')).toHaveLength(4);
   });
 
   it('attaches child previews and artifacts from a workflow completion', () => {

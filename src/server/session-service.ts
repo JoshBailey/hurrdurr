@@ -23,6 +23,7 @@ import { PiCommandCatalog } from './pi-commands';
 import { PiSessionStore } from './pi-sessions';
 import { formatPromptWithAttachments, PromptAttachmentStore } from './prompt-attachments';
 import { SessionWorkspaceStore, workspaceInfo } from './session-workspaces';
+import { SubagentRunStore, transcriptRunIds } from './subagent-run-state';
 
 const ALLOWED_KEYS = new Set([
   '1',
@@ -56,6 +57,7 @@ export class SessionService {
     private readonly models: ModelCatalog,
     private readonly attachments = new PromptAttachmentStore(),
     private readonly commandCatalog = new PiCommandCatalog(join(homedir(), '.pi', 'agent')),
+    private readonly subagentRuns = new SubagentRunStore(),
   ) {}
 
   async projects(): Promise<ProjectInfo[]> {
@@ -67,9 +69,10 @@ export class SessionService {
   }
 
   async liveSessions(): Promise<SessionSummary[]> {
-    const [snapshot, history] = await Promise.all([
+    const [snapshot, history, activeCounts] = await Promise.all([
       this.herdr.snapshot(),
       this.store.listHistory(),
+      this.subagentRuns.activeCounts(),
     ]);
     const historyByPath = new Map(history.map((item) => [item.path, item]));
     const pathCounts = new Map<string, number>();
@@ -90,6 +93,7 @@ export class SessionService {
         const mapping = !path ? 'unmapped' : pathCounts.get(path) === 1 ? 'mapped' : 'ambiguous';
         const cwd = agent.foreground_cwd || agent.cwd || historical?.cwd || '';
         const sessionId = historical?.sessionId ?? piSessionId(agent);
+        const asyncActive = activeCountsFor(activeCounts, path, sessionId);
         return {
           id: `live:${agent.pane_id}`,
           kind: 'live',
@@ -113,17 +117,30 @@ export class SessionService {
           modified: historical?.modified ?? now,
           status: agent.agent_status,
           mapping,
+          ...(asyncActive ? { asyncRuns: { active: asyncActive } } : {}),
         };
       })
       .sort((a, b) => a.name.localeCompare(b.name));
   }
 
   async liveRevision(): Promise<string> {
-    const snapshot = await this.herdr.snapshot();
+    const [snapshot, activeRunIds] = await Promise.all([
+      this.herdr.snapshot(),
+      this.subagentRuns.activeRunIds(),
+    ]);
+    // One `.active-runs` readdir plus one stat per active run; rewriting a run's
+    // status.json moves this fingerprint so the SSE poll reports a session change.
+    const asyncFingerprint = await this.subagentRuns.fingerprint(activeRunIds);
     return JSON.stringify(
       snapshot.agents
         .filter(isPiAgent)
-        .map((agent) => [agent.pane_id, agent.agent_status, agent.revision, piSessionPath(agent)]),
+        .map((agent) => [
+          agent.pane_id,
+          agent.agent_status,
+          agent.revision,
+          piSessionPath(agent),
+          asyncFingerprint,
+        ]),
     );
   }
 
@@ -246,12 +263,24 @@ export class SessionService {
         revision: terminal.revision,
       };
     }
-    return detail;
+    return this.attachSubagentActivity(detail);
   }
 
   async historyDetail(path: string): Promise<SessionDetail> {
     const canonical = await this.store.validatePath(path);
-    return this.store.read(canonical);
+    return this.attachSubagentActivity(await this.store.read(canonical));
+  }
+
+  /**
+   * Attach detached run state for run ids the transcript references. History uses the same
+   * reader, so a launch whose artifacts are gone reports `observed: 'unavailable'` instead
+   * of leaving the UI on a running state that nothing will ever clear.
+   */
+  private async attachSubagentActivity(detail: SessionDetail): Promise<SessionDetail> {
+    const runIds = transcriptRunIds(detail.items);
+    if (runIds.length === 0) return detail;
+    const subagentActivity = await this.subagentRuns.activity(runIds);
+    return subagentActivity.runs.length > 0 ? { ...detail, subagentActivity } : detail;
   }
 
   async liveDiff(paneId: string, expectedPath?: string) {
@@ -740,6 +769,23 @@ export class SessionService {
     const agent = await this.resolveTarget(paneId, expectedPath);
     await this.herdr.close(agent.pane_id);
   }
+}
+
+/**
+ * Matches a live session against active-run counts keyed by canonical parent session path
+ * or bare session id. The transcript path is tried first, then the stable Pi id.
+ */
+function activeCountsFor(
+  activeCounts: Map<string, number>,
+  path: string | undefined,
+  sessionId: string | undefined,
+): number | undefined {
+  if (path) {
+    const count = activeCounts.get(resolve(path)) ?? activeCounts.get(path);
+    if (count) return count;
+  }
+  if (!sessionId) return undefined;
+  return activeCounts.get(sessionId) ?? activeCounts.get(resolve(sessionId));
 }
 
 function emptyStats() {

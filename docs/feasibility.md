@@ -76,9 +76,70 @@ their plain-text body into the delegated result and the per-child output preview
 that Pi-subagents only inline in that notice, dropping the correlation footer the
 parent agent needs. Rows also show a delegated-task snippet (expanding a non-finished row reveals the full
 prompt), the task panel collapses from its header, and the fleet span comes from launch
-and settlement timestamps. Other hidden custom messages remain omitted, and
-Hurrdurr does not read async run-state files, subscribe to child activity, or expose
-subagent mutation controls.
+and settlement timestamps. Other hidden custom messages remain omitted. Hurrdurr does not
+expose subagent mutation controls.
+
+## Detached subagent run state
+
+Verified against pi-subagents 0.90.0's documented consumer contract and installed artifact
+writer. Pi-subagents writes machine-readable lifecycle artifacts for detached runs, and
+Hurrdurr reads them read-only as the authoritative source for async activity instead of
+scraping terminal output or waiting for a completion notice. Its contract is:
+
+- `<tempRoot>/async-subagent-runs/<runId>/status.json` holds the run's projected state, and
+  `<tempRoot>/async-subagent-runs/.active-runs/<runId>` is an empty marker file created
+  while a run is `queued` or `running` and removed on terminal reconciliation. Only regular
+  marker files with path-safe names are read; the adjacent `tool-calls/` alias entries are
+  ignored.
+- The `.active-runs` index maps active runs to their owning parent session through
+  `status.json.sessionId`, which is the parent's session file path when persisted and a
+  bare session id otherwise. Hurrdurr matches both forms against the live session's
+  canonical JSONL path and its Pi session id.
+- `status.json` fields consumed: `sessionId` (ownership only, never serialized), `label` /
+  `sessionName`, `mode`, `state`, `activityState` (`needs_attention` only), `startedAt`,
+  `endedAt`, `lastUpdate`, `lastActivityAt`, `durationMs`, `turnCount`, `totalTokens` /
+  `tokens` (number or `{ total }`), `currentStep`, `currentTool`, `error`, `progressText`,
+  `watchdog` (`phase`, `reason`, `error`), and `steps[]`. Step entries consume
+  `childId`/`workflowKey`/`key`/`runId` as an identity, `label`/`sessionName`/`agent`,
+  `agent`, `status`, `activityState`, `currentTool`, `startedAt`/`endedAt`/`durationMs`,
+  `turnCount`, `tokens`/`totalTokens`, `error`/`progressText`, `watchdog`, and one level of
+  `children[]` with `id`/`runId`/`childId`, `label`/`sessionName`/`agent`, `agent`, `state`,
+  `activityState`, `currentTool`, timing, `turnCount`, `tokens`/`totalTokens`,
+  `error`/`progressText`, and `watchdog`. `workflow.trace`, `results`, `outputFile`, model,
+  cost, and extension fields are not projected.
+- Forward compatibility follows pi-subagents' own rule: unknown fields and unknown event or
+  state values are ignored rather than failing the artifact. Unrecognized
+  `state`/`status` values map to `unknown`; `pending` maps to `queued`,
+  `complete`/`completed` to `completed`, and `rejected` to `failed`.
+  `activityState: 'needs_attention'` or a watchdog `phase` of `stale`/`failed` upgrades
+  the run, step, or child to `attention`, with the watchdog reason, then `error`, then
+  `progressText` as the bounded note.
+- Path-bearing fields (`cwd`, `sessionFile`, `transcriptPath`, `asyncDir`, `sessionRoot`)
+  are never read or returned, and `details.asyncDir` in the transcript is deliberately
+  ignored. The root is derived from configuration: `HURRDURR_SUBAGENT_RUNS_ROOT`, else
+  `<PI_SUBAGENTS_TEMP_ROOT>/async-subagent-runs` (honouring Pi's own override so service
+  and Pi agree), else `<tmpdir>/pi-subagents-uid-<uid>/async-subagent-runs` on platforms
+  with `getuid`. Run ids must match `/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/` and are not
+  `tool-calls`; both the lexical path and its `realpath` must stay inside the canonical
+  root, and `status.json` must be a regular file of at most 512 KiB.
+- Projection is bounded: at most 10 runs per session (the newest transcript ids), 50
+  steps per run, 100 nested nodes, and 200 characters per returned string. Reads are
+  cached by a `stat` fingerprint (`path`, `mtimeMs`, `size`), and a missing, unreadable,
+  oversized, or malformed artifact projects to `state: 'unknown'`,
+  `observed: 'unavailable'` — never an error and never a guessed running state.
+- Run state is machine-local evidence, not a ledger. It lives in the machine's temporary
+  root (often `/tmp`), is subject to pi-subagents' retention cleanup (currently 30 days,
+  or 90 days while a resumable session file exists) and to the OS clearing the temporary
+  directory, and can disappear at any time. Hurrdurr keeps no copy: once the artifacts are
+  gone the UI says state is unavailable unless the transcript already recorded a terminal
+  outcome. `status.json` is rewritten when the activity classification changes rather
+  than as a fixed heartbeat, so a long quiet tool call can leave it unchanged; Hurrdurr
+  shows the reported timestamps and never infers failure or liveness from file age.
+- Live refresh reuses the existing SSE poll: `liveRevision()` includes a sorted
+  `runId:mtimeMs:size` fingerprint for active runs, so a rewritten `status.json` makes the
+  next poll emit `sessions-changed`. In-process `subagent:*` events are not consumed, no
+  child transcript is mirrored, no new endpoint is added, and subagent mutation controls
+  remain absent.
 
 ## Session workspaces and diff attribution
 

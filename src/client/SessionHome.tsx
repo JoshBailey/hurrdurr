@@ -63,6 +63,9 @@ function SessionCard({
   onDelete?: () => void;
 }) {
   const archived = session.workspace?.archived === true;
+  const asyncWorking = session.kind === 'live' ? (session.asyncRuns?.active ?? 0) : 0;
+  const asyncWorkingText = `${asyncWorking} subagent${asyncWorking === 1 ? '' : 's'} working`;
+  const asyncWorkingLabel = `${asyncWorkingText} in the background`;
   return (
     <article className={`session-card${selected ? ' selected' : ''}`}>
       <button
@@ -77,6 +80,15 @@ function SessionCard({
         </span>
         <span className="session-meta">
           <span>{repositoryName(session, projects)}</span>
+          {asyncWorking > 0 && (
+            <span
+              className="session-async-chip"
+              title={asyncWorkingLabel}
+              aria-label={asyncWorkingLabel}
+            >
+              {asyncWorkingText}
+            </span>
+          )}
           {archived && <span className="session-archived-badge">Archived</span>}
           <span>{session.messageCount} messages</span>
         </span>

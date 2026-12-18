@@ -445,6 +445,27 @@ describe('App live refresh traffic', () => {
     expect(mocks.liveDetail).toHaveBeenCalledTimes(1);
   });
 
+  it('re-reads the transcript while detached subagent work is active', async () => {
+    const activeData: BootstrapData = {
+      ...bootstrapData,
+      liveSessions: [{ ...liveSession, asyncRuns: { active: 1 } }],
+    };
+    mocks.bootstrap.mockResolvedValue(activeData);
+    window.history.replaceState({}, '', '/?session=live%3At99');
+    render(<App />);
+    expect(await screen.findByRole('button', { name: 'End session' })).toBeTruthy();
+    expect(mocks.liveDetail).toHaveBeenCalledTimes(1);
+    const { onSessionsChanged } = streamHandlers();
+
+    onSessionsChanged();
+    await settle(300);
+
+    // The summary signature is unchanged, but step-level progress lives in run-state
+    // artifacts outside the transcript, so the detail must still refresh.
+    expect(mocks.bootstrap).toHaveBeenCalledTimes(2);
+    expect(mocks.liveDetail).toHaveBeenCalledTimes(2);
+  });
+
   it('re-reads the transcript when the selected session settles', async () => {
     window.history.replaceState({}, '', '/?session=live%3At99');
     render(<App />);

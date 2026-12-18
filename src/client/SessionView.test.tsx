@@ -540,6 +540,51 @@ describe('SessionView working indicator', () => {
   });
 });
 
+describe('SessionView detached subagent work', () => {
+  const usage = {
+    input: 0,
+    output: 0,
+    cacheRead: 0,
+    cacheWrite: 0,
+    reasoning: 0,
+    totalTokens: 0,
+    cost: 0,
+  };
+
+  it('shows detached subagent work above the composer while Pi is idle', () => {
+    const summary = { ...liveSession('idle'), asyncRuns: { active: 1 } };
+    render(<SessionView summary={summary} detail={undefined} {...props()} />);
+
+    const status = screen.getByRole('status', { name: '1 subagent run still working' });
+    expect(status.className).toBe('async-work-status');
+    expect(within(status).getByText('1 subagent run still working')).toBeTruthy();
+    expect(status.closest('.conversation-scroll')).toBeNull();
+    expect(status.parentElement?.className).toBe('conversation-container');
+    const composer = screen.getByRole('textbox', { name: 'Message Pi' });
+    expect(
+      status.compareDocumentPosition(composer) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it('shows the Pi working indicator instead during a live turn', () => {
+    const summary = { ...liveSession('working'), asyncRuns: { active: 2 } };
+    const detail: SessionDetail = { summary, items: [], stats: { usage } };
+    render(<SessionView summary={summary} detail={detail} {...props()} />);
+
+    expect(screen.getByRole('status', { name: 'Pi is working' })).toBeTruthy();
+    expect(screen.queryByText(/subagent runs? still working/)).toBeNull();
+  });
+
+  it('shows neither status when asyncRuns is absent', () => {
+    const summary = liveSession('idle');
+    const detail: SessionDetail = { summary, items: [], stats: { usage } };
+    render(<SessionView summary={summary} detail={detail} {...props()} />);
+
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.queryByText(/still working/)).toBeNull();
+  });
+});
+
 describe('SessionView task area', () => {
   it('pins current tasks between the transcript and composer', () => {
     const summary = liveSession('working');
@@ -1167,6 +1212,21 @@ describe('SessionView composer', () => {
     fireEvent.click(send);
 
     await waitFor(() => expect(mocks.prompt).toHaveBeenCalledWith(summary, 'Try again', []));
+  });
+
+  it('keeps prompting enabled while detached subagents are working', async () => {
+    mocks.prompt.mockClear();
+    mocks.prompt.mockResolvedValue(undefined);
+    const summary = { ...liveSession('idle'), asyncRuns: { active: 1 } };
+    render(<SessionView summary={summary} detail={undefined} {...props()} />);
+    const input = screen.getByRole('textbox', { name: 'Message Pi' });
+
+    fireEvent.change(input, { target: { value: 'Keep going' } });
+    const send = screen.getByRole('button', { name: 'Send prompt' }) as HTMLButtonElement;
+    expect(send.disabled).toBe(false);
+    fireEvent.click(send);
+
+    await waitFor(() => expect(mocks.prompt).toHaveBeenCalledWith(summary, 'Keep going', []));
   });
 
   it('accepts a draft while working and submits it when the turn is done', async () => {

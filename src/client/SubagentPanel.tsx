@@ -1,6 +1,14 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 
-import type { MessageItem, ToolItem, TranscriptItem } from '../shared/types';
+import type {
+  MessageItem,
+  SubagentActivity,
+  SubagentActivityState,
+  SubagentRunActivity,
+  SubagentStepActivity,
+  ToolItem,
+  TranscriptItem,
+} from '../shared/types';
 import { CopyButton, Markdown } from './Markdown';
 import { SubagentStatusIcon, type SubagentStatus } from './SubagentStatusIcon';
 
@@ -39,6 +47,18 @@ interface SessionSubagent {
   endedAt?: number;
   durationMs?: number;
   report?: SubagentReport;
+  /** Authoritative pi-subagents run-state detail, when artifacts were readable. */
+  currentTool?: string;
+  lastActivityAt?: number;
+  lastUpdate?: number;
+  note?: string;
+  /** The step the run currently points at, when it is part of a multi-step run. */
+  active?: boolean;
+  currentStep?: number;
+  stepIndex?: number;
+  stepTotal?: number;
+  runState?: SubagentActivityState;
+  unconfirmed?: boolean;
 }
 
 interface SubagentRun extends SessionSubagent {
@@ -46,7 +66,18 @@ interface SubagentRun extends SessionSubagent {
 }
 
 const PROGRESS_MESSAGE_TYPES = new Set(['subagent-notify', 'subagent-incremental-child-notify']);
-const TERMINAL_STATUSES = new Set<SubagentStatus>(['completed', 'failed', 'paused', 'stopped']);
+const TERMINAL_STATUSES = new Set<SubagentStatus>([
+  'completed',
+  'failed',
+  'paused',
+  'partial',
+  'stopped',
+]);
+const LIVE_STATUSES = new Set<SubagentStatus>(['queued', 'running', 'attention']);
+
+function isLiveStatus(status: SubagentStatus): boolean {
+  return LIVE_STATUSES.has(status);
+}
 
 /**
  * Boilerplate that Pi-subagents appends to a completion notice. It is correlation metadata for
@@ -100,13 +131,25 @@ function taskSnippet(value: unknown): string | undefined {
     : collapsed;
 }
 
+const TRANSCRIPT_STATUSES: Record<string, SubagentStatus> = {
+  queued: 'queued',
+  pending: 'queued',
+  running: 'running',
+  detached: 'running',
+  paused: 'paused',
+  attention: 'attention',
+  needs_attention: 'attention',
+  partial: 'partial',
+  complete: 'completed',
+  completed: 'completed',
+  failed: 'failed',
+  rejected: 'failed',
+  stopped: 'stopped',
+  unknown: 'unknown',
+};
+
 function subagentStatus(value: unknown): SubagentStatus | undefined {
-  if (value === 'running' || value === 'detached' || value === 'pending') return 'running';
-  if (value === 'completed' || value === 'complete') return 'completed';
-  if (value === 'failed' || value === 'rejected') return 'failed';
-  if (value === 'paused') return 'paused';
-  if (value === 'stopped') return 'stopped';
-  return undefined;
+  return typeof value === 'string' ? TRANSCRIPT_STATUSES[value] : undefined;
 }
 
 /** Launch calls and passive lifecycle notices are projected into the pinned panel. */
@@ -265,6 +308,116 @@ function updateReportedChildren(run: SubagentRun, notification: Record<string, u
   }
 }
 
+function mergeActivitySteps(run: SubagentRun, steps: readonly SubagentStepActivity[]): void {
+  const matched = new Set<SessionSubagent>();
+  steps.forEach((step, index) => {
+    let existing =
+      run.children.find((candidate) => candidate.runId === step.key) ??
+      run.children.find((candidate) => candidate.workflowKey === step.key) ??
+      run.children.find((candidate) => candidate.key === step.key);
+    // pi-subagents leaves parallel/chain step records keyless, so the reader falls back
+    // to `step:${index}`. Parallel transcript children are built in launch order, so the
+    // same-position child is the same task and must be merged instead of duplicated.
+    const synthetic = /^step:(\d+)$/.exec(step.key);
+    if (!existing && synthetic) {
+      const positional = run.children[Number(synthetic[1])];
+      if (positional && !matched.has(positional)) existing = positional;
+    }
+    if (existing) matched.add(existing);
+    const stepIndex = index + 1;
+    const stepTotal = steps.length;
+    if (existing) {
+      existing.status = step.state;
+      existing.stepIndex = stepIndex;
+      existing.stepTotal = stepTotal;
+      if (step.startedAt !== undefined) existing.startedAt = step.startedAt;
+      if (step.endedAt !== undefined) existing.endedAt = step.endedAt;
+      if (step.durationMs !== undefined) existing.durationMs = step.durationMs;
+      if (step.currentTool !== undefined) existing.currentTool = step.currentTool;
+      if (step.note !== undefined) existing.note = step.note;
+      if (step.agent && existing.agent === 'Subagent') existing.agent = step.agent;
+      return;
+    }
+    run.children.push({
+      key: step.key,
+      label: step.label,
+      agent: step.agent ?? 'Subagent',
+      status: step.state,
+      ...(step.startedAt !== undefined ? { startedAt: step.startedAt } : {}),
+      ...(step.endedAt !== undefined ? { endedAt: step.endedAt } : {}),
+      ...(step.durationMs !== undefined ? { durationMs: step.durationMs } : {}),
+      ...(step.currentTool !== undefined ? { currentTool: step.currentTool } : {}),
+      ...(step.note !== undefined ? { note: step.note } : {}),
+      stepIndex,
+      stepTotal,
+    });
+  });
+}
+
+function applyRunActivity(run: SubagentRun, activity: SubagentRunActivity): void {
+  const transcriptStatus = run.status;
+  const unconfirmed = activity.observed === 'unavailable' || activity.state === 'unknown';
+  if (unconfirmed) {
+    // A terminal transcript outcome (typically a completion notice) is still useful when the
+    // machine-local artifacts have been cleaned up; only a still-running row becomes unconfirmed.
+    if (TERMINAL_STATUSES.has(transcriptStatus)) return;
+    run.status = 'unknown';
+    run.runState = 'unknown';
+    run.unconfirmed = true;
+    for (const child of run.children) {
+      if (TERMINAL_STATUSES.has(child.status)) continue;
+      child.status = 'unknown';
+      child.runState = 'unknown';
+      child.unconfirmed = true;
+    }
+    return;
+  }
+
+  if (activity.steps.length > 0) mergeActivitySteps(run, activity.steps);
+  if (activity.startedAt !== undefined) run.startedAt = activity.startedAt;
+  if (activity.endedAt !== undefined) run.endedAt = activity.endedAt;
+  if (activity.durationMs !== undefined) run.durationMs = activity.durationMs;
+  run.currentStep = activity.currentStep;
+  if (activity.currentTool !== undefined) run.currentTool = activity.currentTool;
+  if (activity.lastUpdate !== undefined) run.lastUpdate = activity.lastUpdate;
+  if (activity.lastActivityAt !== undefined) run.lastActivityAt = activity.lastActivityAt;
+  if (activity.note !== undefined) run.note = activity.note;
+  run.runState = activity.state;
+  run.status = activity.state;
+  if (TERMINAL_STATUSES.has(activity.state)) settleChildren(run, activity.state);
+
+  const currentIndex =
+    typeof activity.currentStep === 'number' &&
+    activity.currentStep >= 0 &&
+    activity.currentStep < activity.steps.length
+      ? activity.currentStep
+      : activity.steps.findIndex((step) => isLiveStatus(step.state));
+  let activeChild: SessionSubagent | undefined;
+  if (currentIndex >= 0) {
+    activeChild = run.children.find((child) => child.stepIndex === currentIndex + 1);
+  }
+  activeChild ??= run.children.find((child) => isLiveStatus(child.status));
+  if (activeChild) activeChild.active = true;
+
+  const activityAt = activity.lastActivityAt ?? activity.lastUpdate;
+  for (const child of run.children) {
+    child.runState = activity.state;
+    if (activityAt !== undefined && (isLiveStatus(child.status) || child.active)) {
+      child.lastActivityAt = activityAt;
+    }
+  }
+  if (activeChild && activity.currentTool && activeChild.currentTool === undefined) {
+    activeChild.currentTool = activity.currentTool;
+  }
+}
+
+function mergeRunActivity(runsById: Map<string, SubagentRun>, activity: SubagentActivity): void {
+  for (const activityRun of activity.runs) {
+    const run = runsById.get(activityRun.runId);
+    if (run) applyRunActivity(run, activityRun);
+  }
+}
+
 function childField(line: string, prefix: string): string | undefined {
   if (!line.startsWith(prefix)) return undefined;
   const value = line.slice(prefix.length).trim();
@@ -384,7 +537,7 @@ export function parseCompletionReport(content: string): SubagentReport {
 }
 
 function childMatchesReport(child: SessionSubagent, report: ChildReport): boolean {
-  if (report.runId && child.runId === report.runId) return true;
+  if (report.runId && (child.runId === report.runId || child.key === report.runId)) return true;
   if (report.key && (child.workflowKey === report.key || child.key === report.key)) return true;
   return false;
 }
@@ -403,7 +556,7 @@ function reportForChild(child: ChildReport): SubagentReport {
   };
 }
 
-function projectSubagents(items: TranscriptItem[]): SessionSubagent[] {
+function projectSubagents(items: TranscriptItem[], activity?: SubagentActivity): SessionSubagent[] {
   const runs = new Map<string, SubagentRun>();
   const runsById = new Map<string, SubagentRun>();
 
@@ -499,23 +652,60 @@ function projectSubagents(items: TranscriptItem[]): SessionSubagent[] {
     }
   }
 
+  if (activity) mergeRunActivity(runsById, activity);
+
   return [...runs.values()].flatMap((run) => {
     const reportedChildren = run.report?.children ?? [];
     if (run.children.length) {
-      return run.children.map((child) => {
+      return run.children.map((child, index) => {
         const reported = reportedChildren.find((candidate) => childMatchesReport(child, candidate));
         // Children inherit the workflow's span; per-child timing is not in the transcript.
         const startedAt = child.startedAt ?? run.startedAt;
         const endedAt = child.endedAt ?? run.endedAt;
+        const durationMs =
+          child.durationMs ?? (run.children.length === 1 ? run.durationMs : undefined);
+        const report =
+          reported !== undefined
+            ? reportForChild(reported)
+            : reportedChildren.length === 0 && index === 0 && hasReadableReport(run.report)
+              ? run.report
+              : undefined;
+        const note =
+          child.note ??
+          (child.status === 'attention' ||
+          child.runState === 'attention' ||
+          child.status === 'paused' ||
+          child.runState === 'paused' ||
+          child.active
+            ? run.note
+            : undefined);
+        const live = isLiveStatus(child.status);
+        const currentTool =
+          child.currentTool ?? (child.active || live ? run.currentTool : undefined);
+        const lastActivityAt =
+          child.lastActivityAt ?? (child.active || live ? run.lastActivityAt : undefined);
+        const lastUpdate = child.lastUpdate ?? (child.active || live ? run.lastUpdate : undefined);
+        const task = child.task ?? run.task;
+        const prompt = child.prompt ?? run.prompt;
+        const runState = child.runState ?? run.runState;
         return {
           ...child,
           key: `${run.key}:${child.key}`,
+          ...(task !== undefined ? { task } : {}),
+          ...(prompt !== undefined ? { prompt } : {}),
           ...(startedAt !== undefined ? { startedAt } : {}),
           ...(endedAt !== undefined ? { endedAt } : {}),
-          ...(reported ? { report: reportForChild(reported) } : {}),
+          ...(durationMs !== undefined ? { durationMs } : {}),
+          ...(currentTool !== undefined ? { currentTool } : {}),
+          ...(lastActivityAt !== undefined ? { lastActivityAt } : {}),
+          ...(lastUpdate !== undefined ? { lastUpdate } : {}),
+          ...(runState !== undefined ? { runState } : {}),
+          ...(note !== undefined ? { note } : {}),
+          ...(report ? { report } : {}),
         };
       });
     }
+    const active = isLiveStatus(run.status);
     return [
       {
         key: run.key,
@@ -529,6 +719,15 @@ function projectSubagents(items: TranscriptItem[]): SessionSubagent[] {
         ...(run.endedAt !== undefined ? { endedAt: run.endedAt } : {}),
         ...(run.durationMs !== undefined ? { durationMs: run.durationMs } : {}),
         ...(run.report ? { report: run.report } : {}),
+        ...(run.currentTool !== undefined ? { currentTool: run.currentTool } : {}),
+        ...(run.lastUpdate !== undefined ? { lastUpdate: run.lastUpdate } : {}),
+        ...(run.lastActivityAt !== undefined ? { lastActivityAt: run.lastActivityAt } : {}),
+        ...(run.note !== undefined ? { note: run.note } : {}),
+        ...(run.runState !== undefined ? { runState: run.runState } : {}),
+        ...(active ? { active: true } : {}),
+        ...(run.unconfirmed ? { unconfirmed: true } : {}),
+        ...(run.stepIndex !== undefined ? { stepIndex: run.stepIndex } : {}),
+        ...(run.stepTotal !== undefined ? { stepTotal: run.stepTotal } : {}),
       },
     ];
   });
@@ -544,6 +743,58 @@ function formatDuration(milliseconds: number): string | undefined {
   return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
 }
 
+function formatStepDuration(milliseconds: number): string | undefined {
+  if (!Number.isFinite(milliseconds) || milliseconds < 0) return undefined;
+  if (milliseconds < 1000) return `${Math.round(milliseconds)}ms`;
+  return formatDuration(milliseconds);
+}
+
+function relativeTime(timestamp: number, now: number): string | undefined {
+  const elapsed = now - timestamp;
+  if (!Number.isFinite(elapsed)) return undefined;
+  const seconds = Math.max(0, Math.floor(elapsed / 1000));
+  if (seconds < 5) return 'just now';
+  if (seconds < 60) return `${seconds}s ago`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h ago`;
+  return `${Math.floor(hours / 24)}d ago`;
+}
+
+interface SubagentMeta {
+  kind: 'live' | 'done' | 'unavailable';
+  text: string;
+}
+
+function subagentMeta(subagent: SessionSubagent, now: number): SubagentMeta | undefined {
+  if (subagent.status === 'unknown' || subagent.unconfirmed) {
+    return { kind: 'unavailable', text: 'State unavailable · run artifacts are gone' };
+  }
+  if (isLiveStatus(subagent.status)) {
+    const parts: string[] = [];
+    if (subagent.currentTool) parts.push(subagent.currentTool);
+    const activityAt = subagent.lastActivityAt ?? subagent.lastUpdate;
+    if (activityAt !== undefined) {
+      const relative = relativeTime(activityAt, now);
+      if (relative) parts.push(`active ${relative}`);
+    }
+    if (subagent.status === 'attention' && subagent.note) parts.push(subagent.note);
+    if (!parts.length && subagent.status === 'queued') parts.push('Queued');
+    return parts.length ? { kind: 'live', text: parts.join(' · ') } : undefined;
+  }
+  const durationMs =
+    subagent.durationMs ??
+    (subagent.startedAt !== undefined && subagent.endedAt !== undefined
+      ? subagent.endedAt - subagent.startedAt
+      : undefined);
+  if (durationMs !== undefined) {
+    const duration = formatStepDuration(durationMs);
+    if (duration) return { kind: 'done', text: duration };
+  }
+  return undefined;
+}
+
 /**
  * Wall-clock span of the fleet: from the first launch to the last terminal state, or to now while
  * anything is still running. Exact per-run durations come from the notice when it reports one.
@@ -553,17 +804,20 @@ function fleetElapsed(
   now: number,
   running: boolean,
 ): string | undefined {
-  const starts = subagents.flatMap((subagent) =>
+  const counted = subagents.filter(
+    (subagent) => subagent.status !== 'unknown' && !subagent.unconfirmed,
+  );
+  const starts = counted.flatMap((subagent) =>
     subagent.startedAt === undefined ? [] : [subagent.startedAt],
   );
   if (!starts.length) {
     // A notice-only run has no observable launch time, but may still report its own duration.
-    const durations = subagents.flatMap((subagent) =>
+    const durations = counted.flatMap((subagent) =>
       subagent.durationMs === undefined ? [] : [subagent.durationMs],
     );
     return durations.length ? formatDuration(Math.max(...durations)) : undefined;
   }
-  const ends = subagents.flatMap((subagent) => {
+  const ends = counted.flatMap((subagent) => {
     if (subagent.endedAt !== undefined) return [subagent.endedAt];
     if (subagent.startedAt !== undefined && subagent.durationMs !== undefined) {
       return [subagent.startedAt + subagent.durationMs];
@@ -571,8 +825,8 @@ function fleetElapsed(
     return [];
   });
   const start = Math.min(...starts);
-  const end = running || !ends.length ? now : Math.max(...ends);
-  if (end <= start) return undefined;
+  const end = running ? now : ends.length ? Math.max(...ends) : undefined;
+  if (end === undefined || end <= start) return undefined;
   return formatDuration(end - start);
 }
 
@@ -695,11 +949,13 @@ function SubagentRow({
   subagent,
   cwd,
   expanded,
+  now,
   onToggle,
 }: {
   subagent: SessionSubagent;
   cwd?: string;
   expanded: boolean;
+  now: number;
   onToggle: () => void;
 }) {
   const bodyId = useId();
@@ -715,13 +971,22 @@ function SubagentRow({
   const prompt = hasExpandablePrompt(subagent) ? subagent.prompt : undefined;
   const expandable = hasReport || Boolean(prompt);
   const disclosureLabel = hasReport ? 'result from' : 'prompt for';
+  const meta = subagentMeta(subagent, now);
 
   const content = (
     <>
       <span className="subagent-panel-subject">
-        <span className="task-panel-subject">{subject}</span>
-        {showAgent && <span className="subagent-panel-type">{subagent.agent}</span>}
-        {task && <span className="subagent-panel-task">{task}</span>}
+        <span className="subagent-panel-subject-line">
+          <span className="task-panel-subject">{subject}</span>
+          {showAgent && <span className="subagent-panel-type">{subagent.agent}</span>}
+          {task && <span className="subagent-panel-task">{task}</span>}
+        </span>
+        {(subagent.active || meta) && (
+          <span className="subagent-panel-submeta">
+            {subagent.active && <span className="subagent-panel-active">Active</span>}
+            {meta && <span className={`subagent-panel-meta ${meta.kind}`}>{meta.text}</span>}
+          </span>
+        )}
       </span>
       {hasReport && <ResultMarkIcon />}
       <SubagentStatusIcon status={subagent.status} />
@@ -730,7 +995,8 @@ function SubagentRow({
 
   return (
     <li
-      className={`task-panel-item subagent-panel-item ${subagent.status}${expanded ? ' is-expanded' : ''}`}
+      className={`task-panel-item subagent-panel-item ${subagent.status}${subagent.active ? ' is-active' : ''}${expanded ? ' is-expanded' : ''}`}
+      aria-current={subagent.active ? 'step' : undefined}
     >
       {expandable ? (
         // The whole row is the disclosure target, so a missed tap on a 24px chip is not the only way in.
@@ -764,14 +1030,30 @@ function SubagentRow({
   );
 }
 
-export function SubagentPanel({ items, cwd }: { items: TranscriptItem[]; cwd?: string }) {
-  const subagents = useMemo(() => projectSubagents(items), [items]);
+function chipNotes(subagents: readonly SessionSubagent[]): string {
+  return [...new Set(subagents.flatMap((subagent) => (subagent.note ? [subagent.note] : [])))].join(
+    ' · ',
+  );
+}
+
+export function SubagentPanel({
+  items,
+  cwd,
+  activity,
+}: {
+  items: TranscriptItem[];
+  cwd?: string;
+  activity?: SubagentActivity;
+}) {
+  const subagents = useMemo(() => projectSubagents(items, activity), [items, activity]);
   // The panel starts collapsed so the header never steals transcript height until asked.
   const [expanded, setExpanded] = useState(false);
   const [expandedRow, setExpandedRow] = useState<string>();
   const panelRef = useRef<HTMLElement>(null);
   const listId = useId();
-  const running = subagents.some((subagent) => !TERMINAL_STATUSES.has(subagent.status));
+  const live = subagents.some(
+    (subagent) => isLiveStatus(subagent.status) || isLiveStatus(subagent.runState ?? 'unknown'),
+  );
   const [now, setNow] = useState(() => Date.now());
   const stateRevision = subagents
     .map((subagent) => `${subagent.key}:${subagent.status}`)
@@ -785,11 +1067,11 @@ export function SubagentPanel({ items, cwd }: { items: TranscriptItem[]; cwd?: s
   }, [stateRevision, expandedRow]);
 
   useEffect(() => {
-    if (!running) return;
+    if (!live) return;
     setNow(Date.now());
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
-  }, [running]);
+  }, [live]);
 
   // A row that stops existing must not keep the panel in its tall expanded shape.
   useEffect(() => {
@@ -805,7 +1087,19 @@ export function SubagentPanel({ items, cwd }: { items: TranscriptItem[]; cwd?: s
 
   const count = (status: SubagentStatus) =>
     subagents.filter((subagent) => subagent.status === status).length;
-  const counts = (['running', 'completed', 'failed', 'paused', 'stopped'] as const)
+  const counts = (
+    [
+      'running',
+      'queued',
+      'attention',
+      'partial',
+      'completed',
+      'failed',
+      'paused',
+      'stopped',
+      'unknown',
+    ] as const
+  )
     .map((status) => {
       const total = count(status);
       return total ? `${total} ${status}` : undefined;
@@ -818,7 +1112,32 @@ export function SubagentPanel({ items, cwd }: { items: TranscriptItem[]; cwd?: s
   ];
   const runningNames =
     runningAgents.length > 0 && runningAgents.length <= 2 ? ` (${runningAgents.join(', ')})` : '';
-  const elapsed = fleetElapsed(subagents, now, running);
+  const activeStep = live
+    ? (subagents.find((subagent) => subagent.active && isLiveStatus(subagent.status)) ??
+      subagents.find((subagent) => isLiveStatus(subagent.status)))
+    : undefined;
+  const progress =
+    activeStep?.stepIndex !== undefined && activeStep.stepTotal !== undefined
+      ? `step ${activeStep.stepIndex} of ${activeStep.stepTotal}`
+      : undefined;
+  const attentionRows = subagents.filter(
+    (subagent) =>
+      subagent.status === 'attention' ||
+      subagent.runState === 'attention' ||
+      subagent.status === 'paused' ||
+      subagent.runState === 'paused',
+  );
+  const needsAttention = attentionRows.some(
+    (subagent) => subagent.status === 'attention' || subagent.runState === 'attention',
+  );
+  const chip = attentionRows.length
+    ? {
+        label: 'Needs attention',
+        tone: needsAttention ? 'attention' : 'paused',
+        notes: chipNotes(attentionRows),
+      }
+    : undefined;
+  const elapsed = fleetElapsed(subagents, now, live);
 
   return (
     <section
@@ -842,7 +1161,20 @@ export function SubagentPanel({ items, cwd }: { items: TranscriptItem[]; cwd?: s
         </span>
         <span className="subagent-panel-summary">
           <span aria-live="polite">{counts}</span>
+          {chip && (
+            <span
+              className={`subagent-panel-chip ${chip.tone}`}
+              role="status"
+              aria-label={chip.notes ? `${chip.label}: ${chip.notes}` : chip.label}
+              title={chip.notes ? `${chip.label}: ${chip.notes}` : chip.label}
+            >
+              <span className="subagent-panel-chip-label">{chip.label}</span>
+              {chip.notes && <span className="subagent-panel-chip-note">{chip.notes}</span>}
+            </span>
+          )}
           {runningNames && <span className="subagent-panel-running">{runningNames}</span>}
+          {activeStep && <span className="subagent-panel-active-step">{activeStep.label}</span>}
+          {progress && <span className="subagent-panel-progress">{progress}</span>}
           {elapsed && <span className="subagent-panel-elapsed"> · {elapsed}</span>}
         </span>
       </button>
@@ -858,6 +1190,7 @@ export function SubagentPanel({ items, cwd }: { items: TranscriptItem[]; cwd?: s
             subagent={subagent}
             cwd={cwd}
             expanded={expandedRow === subagent.key}
+            now={now}
             onToggle={() =>
               setExpandedRow((current) => (current === subagent.key ? undefined : subagent.key))
             }

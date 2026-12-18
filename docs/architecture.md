@@ -35,6 +35,7 @@ Browser PWA (React, public/sw.js)
 Fastify server, 127.0.0.1:8787  ── Tailscale Serve (tailnet-only HTTPS) in front
    ├─ spawn herdr-core  (argv arrays, shell:false) ──► Pi terminals in Herdr Core
    ├─ read Pi JSONL     (~/.pi/agent/sessions/**)   ──► transcripts, usage, context
+   ├─ read run state    (<tempRoot>/async-subagent-runs) ──► detached subagent activity
    ├─ spawn pi --list-models --offline              ──► model suggestions (60s cache)
    ├─ spawn git         (argv arrays, shell:false)  ──► worktrees, diffs
    └─ serve allowlisted host files                  ──► /api/files, dist/client
@@ -46,14 +47,15 @@ Authoritative sources of truth:
 | -------------------------------- | ---------------------------------------------- |
 | Conversation, tools, usage       | Pi JSONL session files                         |
 | Live terminals, status, pane IDs | `herdr-core` snapshot                          |
+| Detached subagent activity       | pi-subagents `async-subagent-runs` artifacts   |
 | Session name to persist          | Pi `/name` (mirrored to Core label)            |
 | Worktree, branch, baseline       | `$HURRDURR_STATE_DIR/workspaces/<key>.json`    |
 | Project list                     | immediate child directories of `PROJECTS_ROOT` |
 
 Short-lived caches only: 1s history list (`PiSessionStore.listHistory`, revalidated per
-session directory by file `stat`), a content-addressed image cache, and a 60s model
-catalog. Everything else re-reads live state on demand — usually more than once per
-mutation on purpose.
+session directory by file `stat`), a content-addressed image cache, a `stat`-fingerprint
+cache of pi-subagents run state (≤256 runs), and a 60s model catalog. Everything else
+re-reads live state on demand — usually more than once per mutation on purpose.
 
 ## Runtime and deployment topology
 
@@ -83,6 +85,7 @@ mutation on purpose.
 | `src/server/herdr.ts`              | Only Herdr Core boundary: CLI adapter, terminal normalization, Pi identity discovery.                          |
 | `src/server/repositories.ts`       | Create projects beneath `PROJECTS_ROOT`: Git init, starter commit, GitHub repo, origin push.                   |
 | `src/server/pi-sessions.ts`        | Pi JSONL discovery, active-branch projection, usage/context math, path authorization.                          |
+| `src/server/subagent-run-state.ts` | Bounded read-only reader for pi-subagents async run state: `status.json`, active index, fingerprint.           |
 | `src/server/session-service.ts`    | Live-session mapping, mutation guards, orchestration, bootstrap aggregation.                                   |
 | `src/server/session-workspaces.ts` | Per-session worktrees, branches, metadata, archive/activate/remove.                                            |
 | `src/server/git.ts`                | Only `git` spawn surface; bounded output, timeouts, exit-code policy.                                          |
@@ -109,9 +112,9 @@ mutation on purpose.
 ### `app.ts` — HTTP surface
 
 `buildApp(config)` constructs `TranscriptImageStore`, `PiSessionStore`, `HerdrClient`,
-`PiCommandCatalog`, `PiModelCatalog`, `SessionService`, `SessionWorkspaceStore`,
-`PromptAttachmentStore`, `LocalFileService`, `SessionFileWatcher`, `PushService`,
-`PushEventLog`, and `StatusMonitor`, then:
+`PiCommandCatalog`, `PiModelCatalog`, `SubagentRunStore`, `SessionService`,
+`SessionWorkspaceStore`, `PromptAttachmentStore`, `LocalFileService`,
+`SessionFileWatcher`, `PushService`, `PushEventLog`, and `StatusMonitor`, then:
 
 - `onRequest`: `Cache-Control: no-store` for every `/api/*`; origin check for
   non-GET/HEAD/OPTIONS against `PUBLIC_ORIGIN`, the two Vite dev origins, and the request's
@@ -171,6 +174,28 @@ mutation on purpose.
   both the assembled and per-directory history caches.
 - `read()` on `ENOENT` returns an empty detail rather than throwing (file rotated).
 
+### `subagent-run-state.ts` — detached subagent activity
+
+- `SubagentRunStore(root)` is the only reader of pi-subagents' temp artifacts.
+  `activity(runIds)` projects up to 10 transcript-referenced run ids into
+  `SubagentActivity`; `activeRunIds()` lists regular `.active-runs/<runId>` markers;
+  `activeCounts()` maps them to resolved parent session paths or bare session ids from
+  `status.json.sessionId`; `fingerprint(runIds)` returns a sorted `runId:mtimeMs:size`
+  signature for `liveRevision()` covering every active run, without the 10-run display cap.
+- Run ids must match `^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$` and are not `tool-calls`.
+  Ids that fail this check are ignored before projection and never appear in a response.
+  `status.json` is read only after lexical containment and `realpath` containment inside
+  the canonical root; it must be a regular file ≤512 KiB. Missing, malformed, or oversized
+  artifacts project to `state: 'unknown'`, `observed: 'unavailable'` instead of throwing.
+- Projection is bounded (10 runs, 50 steps, 100 nested nodes, 200-character strings) and
+  whitelists metadata only: `cwd`, `sessionFile`, `transcriptPath`, `asyncDir`, and
+  `sessionRoot` are never read or returned. Unknown fields are ignored and unknown state
+  values map to `unknown`.
+- `transcriptRunIds(items)` collects `details.asyncId`/`runId` from `subagent` tool
+  results and `details.runs[].runId`/`workflowRunId` plus
+  `details.workflowChildren.children[].runId` from `subagent-notify` custom messages,
+  ignoring `details.asyncDir`.
+
 ### `session-service.ts` — orchestration and guards
 
 `SessionService` is the only caller of the Herdr adapter for product operations and the
@@ -178,7 +203,13 @@ only place mutation policy lives.
 
 - `bootstrap()` aggregates projects, live sessions, and history in parallel, drops history
   rows that match a live path or session id, and decorates rows with `repositoryName` from
-  workspace metadata.
+  workspace metadata and, for live rows, `asyncRuns: { active }` when the `.active-runs`
+  index maps detached runs to that session path or Pi id.
+- `liveRevision()` appends a per-snapshot async fingerprint of active run `status.json`
+  files to `[paneId, status, turn, path]`, so rewriting run state moves the SSE revision.
+  `liveDetail()` and `historyDetail()` attach `subagentActivity` when transcript items
+  reference async run ids; history uses the same reader, so cleaned-up artifacts report
+  `observed: 'unavailable'` rather than leaving a stale running row.
 - `liveSessions()` builds `SessionSummary[]` from the snapshot plus history: `mapping`
   (`mapped|ambiguous|unmapped`), a `cwd` fallback chain, and name priority
   `hurrdurr.rename`, then history name, Core name, title, workspace label, `basename(cwd)`,
@@ -245,11 +276,14 @@ only place mutation policy lives.
 ## Request and data flows
 
 1. **Bootstrap** — `GET /api/bootstrap` → `SessionService.bootstrap()` →
-   `projects()` + `liveSessions()` (`HerdrClient.snapshot()` + `PiSessionStore.listHistory()`)
-   → filtered/deduplicated `BootstrapData`.
+   `projects()` + `liveSessions()` (`HerdrClient.snapshot()` +
+   `PiSessionStore.listHistory()` + `SubagentRunStore.activeCounts()`) →
+   filtered/deduplicated `BootstrapData`; live rows carry `asyncRuns.active` while detached
+   work runs.
 2. **Open a session** — client `api.liveDetail` (with `?expectedPath=`) or
    `api.historyDetail` → `resolveTarget`/`validatePath` → `PiSessionStore.read` →
-   `projectTranscript` + stats/context → `SessionDetail`.
+   `projectTranscript` + stats/context; when items reference async run ids,
+   `attachSubagentActivity` appends read-only `subagentActivity` → `SessionDetail`.
 3. **Live mutation** (prompt, rename, stop, keys, close) — route → `SessionService`
    method → `resolveTarget` (fresh snapshot) → state assertion → `HerdrClient` call →
    client `refreshAll()`.
@@ -269,9 +303,12 @@ only place mutation policy lives.
    retained branch if archived) → `startSession --session <path>`.
 7. **Live updates** — `SessionFileWatcher` (chokidar, `.jsonl`, depth 2, 100ms debounce,
    `awaitWriteFinish`) → `invalidateHistory()` and SSE `transcript-changed`; SSE also polls
-   `liveRevision()` every 2s and emits `sessions-changed` when the tuple
-   `[paneId, status, turn, path]` changes. The first poll never emits, so the page re-reads
-   state itself when the stream opens or the page becomes visible again.
+   `liveRevision()` every 2s and emits `sessions-changed` when
+   `[paneId, status, turn, path, asyncFingerprint]` changes. The async fingerprint is a
+   sorted `runId:mtimeMs:size` list of active runs, so a rewritten `status.json` refreshes
+   clients even though run artifacts live outside the watched session root. The first poll
+   never emits, so the page re-reads state itself when the stream opens or the page
+   becomes visible again.
 8. **Session diff** — `liveDiff` requires the workspace worktree to be the pane's cwd
    (realpath compare), then `readSessionDiff`; `historyDiff` uses the archived branch tree.
 9. **Host file fetch** — Markdown link → `resolveFileLink` → `GET /api/files?path=&cwd=` →
@@ -320,34 +357,35 @@ Error envelope is always `{error:{code,message}}`. Every mutating live request c
 
 ## Client map
 
-| File                     | Role                                                                                        |
-| ------------------------ | ------------------------------------------------------------------------------------------- |
-| `main.tsx`               | Mount `<App/>`; register the service worker in production builds only.                      |
-| `App.tsx`                | All routing/selection state, bootstrap, SSE subscription, drafts, errors.                   |
-| `api.ts`                 | Typed fetch wrappers, `ApiError`, connection classification, `subscribe()`.                 |
-| `NewSessionDialog.tsx`   | Project/model selection and inline new GitHub-backed repository creation.                   |
-| `SessionHome.tsx`        | Live/history list, tabs, search, status badges, resume/archive/delete actions.              |
-| `SessionView.tsx`        | Session header, stats/context meter, approval panel, transcript/changes tabs, scroll jumps. |
-| `ModelPicker.tsx`        | Shared fuzzy model combobox + effort select for new and running sessions.                   |
-| `SettingsDialog.tsx`     | Top-level Settings dialog: editable Pi default model/effort + read-only global settings.    |
-| `PiSettingsDetails.tsx`  | Read-only rendering of projected global Pi settings, including the subagents block.         |
-| `model-search.ts`        | Token/subsequence ranking for the model combobox.                                           |
-| `ChangeModelDialog.tsx`  | Live-session model/effort change form, submitted through the API.                           |
-| `PromptComposer.tsx`     | Draft, attachments, slash palette/tooltips, paste, Enter-to-send, stop.                     |
-| `Transcript.tsx`         | Item dispatch and message cards; drops items owned by pinned panels.                        |
-| `ToolCall.tsx`           | Tool card classification, collapse rules, diff/JSON/image result bodies.                    |
-| `Markdown.tsx`           | react-markdown with safe `a`/`img` overrides and file-link resolution.                      |
-| `TaskPanel.tsx`          | Replays task tools into pinned task progress.                                               |
-| `SubagentPanel.tsx`      | Replays subagent launches/notifications into pinned run/child progress.                     |
-| `SubagentActionCard.tsx` | Card for subagent control tool calls (spawn/steer/validate...).                             |
-| `SessionDiffView.tsx`    | Fetches session diff, renders patch, archive/delete session actions.                        |
-| `workspace-actions.ts`   | Shared archive/delete confirmation flows, including ignored-file and unmerged retries.      |
-| `notifications.ts`       | Page-side delivery for a forwarded push, notice payload validation.                         |
-| `push.ts`                | VAPID key decoding, subscription create/reuse/remove.                                       |
-| `useNotifications.ts`    | Permission, enable/disable, subscription registration, forwarded notices.                   |
-| `NotificationToggle.tsx` | Bell and transient status for blocked or failed subscriptions.                              |
-| `public/sw.js`           | Shell precache, navigation fallback, `push` display, notification click routing.            |
-| `styles.css`             | Rosé Pine Dawn/Rosé Pine tokens, responsive layout, 1200px breakpoint.                      |
+| File                     | Role                                                                                                                  |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------- |
+| `main.tsx`               | Mount `<App/>`; register the service worker in production builds only.                                                |
+| `App.tsx`                | All routing/selection state, bootstrap, SSE subscription, drafts, errors.                                             |
+| `api.ts`                 | Typed fetch wrappers, `ApiError`, connection classification, `subscribe()`.                                           |
+| `NewSessionDialog.tsx`   | Project/model selection and inline new GitHub-backed repository creation.                                             |
+| `SessionHome.tsx`        | Live/history list, tabs, search, status badges, background-work chip, resume/archive/delete actions.                  |
+| `SessionView.tsx`        | Session header, stats/context meter, approval panel, transcript/changes tabs, background-work status, scroll jumps.   |
+| `ModelPicker.tsx`        | Shared fuzzy model combobox + effort select for new and running sessions.                                             |
+| `SettingsDialog.tsx`     | Top-level Settings dialog: editable Pi default model/effort + read-only global settings.                              |
+| `PiSettingsDetails.tsx`  | Read-only rendering of projected global Pi settings, including the subagents block.                                   |
+| `model-search.ts`        | Token/subsequence ranking for the model combobox.                                                                     |
+| `ChangeModelDialog.tsx`  | Live-session model/effort change form, submitted through the API.                                                     |
+| `PromptComposer.tsx`     | Draft, attachments, slash palette/tooltips, paste, Enter-to-send, stop.                                               |
+| `Transcript.tsx`         | Item dispatch and message cards; drops items owned by pinned panels.                                                  |
+| `ToolCall.tsx`           | Tool card classification, collapse rules, diff/JSON/image result bodies.                                              |
+| `Markdown.tsx`           | react-markdown with safe `a`/`img` overrides and file-link resolution.                                                |
+| `TaskPanel.tsx`          | Replays task tools into pinned task progress.                                                                         |
+| `SubagentPanel.tsx`      | Replays subagent launches/notifications into pinned run/child progress, merged with authoritative detached run state. |
+| `SubagentStatusIcon.tsx` | Shared status glyph and label for run, step, and control-tool outcomes.                                               |
+| `SubagentActionCard.tsx` | Card for subagent control tool calls (spawn/steer/validate...).                                                       |
+| `SessionDiffView.tsx`    | Fetches session diff, renders patch, archive/delete session actions.                                                  |
+| `workspace-actions.ts`   | Shared archive/delete confirmation flows, including ignored-file and unmerged retries.                                |
+| `notifications.ts`       | Page-side delivery for a forwarded push, notice payload validation.                                                   |
+| `push.ts`                | VAPID key decoding, subscription create/reuse/remove.                                                                 |
+| `useNotifications.ts`    | Permission, enable/disable, subscription registration, forwarded notices.                                             |
+| `NotificationToggle.tsx` | Bell and transient status for blocked or failed subscriptions.                                                        |
+| `public/sw.js`           | Shell precache, navigation fallback, `push` display, notification click routing.                                      |
+| `styles.css`             | Rosé Pine Dawn/Rosé Pine tokens, responsive layout, 1200px breakpoint.                                                |
 
 ### Client state and update flow
 
@@ -355,7 +393,9 @@ Error envelope is always `{error:{code,message}}`. Every mutating live request c
 2. `openSession` pushes history, clears `detail`, fetches detail, and applies the result
    only if the selection is still current.
 3. One `EventSource`: `sessions-changed` → `refreshAll()`; `transcript-changed` →
-   `refreshDetail(current)` when the path matches; bootstrap refresh on every event. Every
+   `refreshDetail(current)` when the path matches; bootstrap refresh on every event. While
+   the selected live session has `asyncRuns.active > 0`, each refresh also re-reads the
+   detail so step-level run state updates even without a transcript change. Every
    stream open (including a reconnect), every return to a visible page, bfcache `pageshow`,
    and network recovery also refresh: the server's first poll after a connection only
    re-baselines, so a suspended mobile page would otherwise keep the state it froze with.
@@ -424,10 +464,11 @@ Error envelope is always `{error:{code,message}}`. Every mutating live request c
 ## Shared contracts and limits
 
 - `SessionSummary` (`id`, `kind`, optional `sessionId`, `path`, `paneId`, `status`,
-  `mapping`), `SessionDetail` (`summary`, `items`, `stats`, optional `approval`),
-  `TranscriptItem = MessageItem | ToolItem | BashItem`, `SessionStats` / `UsageTotals` /
-  `ContextUsage`, `PromptAttachment`, `SessionDiff` / `SessionWorkspaceInfo`,
-  `ServerEvent`.
+  `mapping`, `asyncRuns`, `workspace`), `SessionDetail` (`summary`, `items`, `stats`,
+  optional `approval`, `subagentActivity`), `TranscriptItem` (message, tool, and bash
+  items), `SessionStats` / `UsageTotals` / `ContextUsage`, `PromptAttachment`,
+  `SessionDiff` / `SessionWorkspaceInfo`, `SubagentActivity` / `SubagentRunActivity` /
+  `SubagentStepActivity` with the shared `SubagentActivityState` vocabulary, `ServerEvent`.
 - Attachments: 5 files, 10 MiB each, 20 MiB combined, base64 only, no multipart.
   `PROMPT_BODY_LIMIT_BYTES` is derived in `src/shared/attachments.ts`; keep the server
   schema, the composer, and tests aligned.
@@ -446,6 +487,9 @@ Error envelope is always `{error:{code,message}}`. Every mutating live request c
   models.json                         # model catalog + context windows
   settings.json                       # Pi global settings; Hurrdurr updates only default model/effort
   bin/pi                              # Pi binary used for the catalog
+<TMPDIR>/pi-subagents-uid-<uid>/async-subagent-runs/  # or HURRDURR_SUBAGENT_RUNS_ROOT / PI_SUBAGENTS_TEMP_ROOT
+  <runId>/status.json                 # pi-subagents detached run state (read-only evidence)
+  .active-runs/<runId>                # active-run markers pi-subagents creates and releases
 $HURRDURR_STATE_DIR/                  # default ~/.local/state/hurrdurr
   workspaces/<key>.json               # SessionWorkspace metadata (0600)
   worktrees/<key>/                    # git worktree on hurrdurr/session-<key>
@@ -463,6 +507,7 @@ dist/client/                          # Vite build output served in production
 - Never guess a session's JSONL path from cwd, title, or timestamps — only
   `pi.session`, `PI_SESSION_FILE`, or a unique intercom id resolved against Pi's header.
 - Prompt only in `idle|done|error`; stop = `interrupt`; close = `kill` + confirmation.
+  Detached subagent work does not change this gate.
 - New sessions only in immediate children of `PROJECTS_ROOT`; historical paths must
   canonicalize beneath Pi's session root.
 - `/api/*` is `no-store`; `/api/` must never reach Cache Storage; the service worker caches
@@ -472,6 +517,15 @@ dist/client/                          # Vite build output served in production
 - Reads that drive the refresh loop (`bootstrap`, session detail) are bounded by a deadline
   so a black-holed tailnet request cannot wedge the shared bootstrap read forever.
 - No duplicate transcript store, no API response caching, no raw HTML in Markdown.
+- Detached subagent state is read-only evidence: never trust `details.asyncDir` or any
+  transcript-supplied path. Derive the root from `HURRDURR_SUBAGENT_RUNS_ROOT`,
+  `PI_SUBAGENTS_TEMP_ROOT`, or the uid-scoped temp default, and enforce run-id and
+  `realpath` containment inside it.
+- Missing async artifacts are `unknown` / `unavailable`, never failed and never a guessed
+  running state. Hurrdurr keeps no copy, so unavailable is final once retention or a
+  cleared temp directory removes the artifacts.
+- Detached work grants no subagent mutation controls and no child transcript mirroring;
+  the service never reads or streams child JSONL.
 - Tailnet-only: loopback bind, Tailscale Serve in front, never Funnel or a public proxy.
 - The backend never restarts, updates, or kills the user's Herdr Core daemon or unrelated
   terminals.
@@ -483,11 +537,23 @@ dist/client/                          # Vite build output served in production
 - The watcher emits `watch-error`, not `error`: emitting reserved `error` with no listener
   would crash the process.
 - `liveRevision()` starts from `''` so the first poll is silent; a revision change is
-  `[paneId, status, turn, path]`, not transcript content. That applies to every connection,
-  including a reconnect: a page suspended across a status change must refresh on `ready` /
-  `visibilitychange`, because no event will replay the transition. A resume refresh can
-  fail while the tailnet is still coming back, so it retries instead of leaving the frozen
-  list on screen.
+  `[paneId, status, turn, path, asyncFingerprint]`, not transcript content. That applies
+  to every connection, including a reconnect: a page suspended across a status change must
+  refresh on `ready` / `visibilitychange`, because no event will replay the transition. A
+  resume refresh can fail while the tailnet is still coming back, so it retries instead of
+  leaving the frozen list on screen.
+- Async run-state gotchas: `.active-runs` markers sit under
+  `async-subagent-runs/.active-runs` (not the temp root itself), and `tool-calls/` aliases
+  are ignored. `status.json.sessionId` is the parent session path when persisted and a
+  bare session id otherwise, so active counts match both forms. `details.asyncDir` is
+  ignored, and unknown run-state fields or state strings degrade to ignored/`unknown`.
+- `status.json` is rewritten when pi-subagents' activity classification changes rather
+  than on a fixed heartbeat, so a long quiet tool call can leave it stale. Never judge
+  liveness or failure by file age; show reported timestamps and keep missing artifacts as
+  unavailable, not failed.
+- `PI_SUBAGENTS_TEMP_ROOT` must be visible to both Pi and the service; systemd's temp
+  directory can differ from the Pi terminal's `TMPDIR`. Use a systemd drop-in override
+  when they differ (the installer does not emit these variables).
 - `BootstrapData.serverTime` is stamped before the state reads, not after. Concurrent
   bootstraps can finish out of order, and the client drops replies whose start precedes
   the last applied read; stamping at completion would rank stale, slow reads as newest.
@@ -547,11 +613,15 @@ dist/client/                          # Vite build output served in production
   mutates default model/thinking level.
 - Client acceptance of a new server response shape is explicit (`isSessionDiff`); stale
   service workers/backends surface as `incompatible_diff_response`.
-- `projectTasks` and `projectSubagents` are memoized on `items`.
+- `projectTasks` is memoized on `items`; `projectSubagents` is memoized on `items` and
+  `activity`, so a changed `subagentActivity` re-projects the panel.
 - Desktop layout exists in two places: `App.tsx` (`min-width: 1200px` media query) and
   `styles.css`. Change both.
 - Notifications are decided and delivered by the backend (`status-monitor.ts` →
-  `push-service.ts`); only `working → done|idle|blocked|error` transitions notify. The
+  `push-service.ts`); `working → done|idle|blocked|error` transitions notify, except
+  `done`/`idle` while detached runs are active. When a session's active background count
+  drops to zero, a completion notice is delivered with a separate `-background` tag so it
+  does not replace an unread settled-turn notice. The
   service worker shows them, so the page must never own detection: a suspended PWA runs no
   JavaScript. A focused window receives a `hurrdurr:push` message instead, and the page
   suppresses the session it is already showing.
@@ -576,35 +646,37 @@ dist/client/                          # Vite build output served in production
 
 ## Where to change what
 
-| Task                                  | Files                                                                                                                  |
-| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| New endpoint or request field         | `server/app.ts` schema + handler, `client/api.ts`, `shared/types.ts`                                                   |
-| New service rule or mutation guard    | `server/session-service.ts` (`assertCondition`, `resolveTarget`)                                                       |
-| Repository creation/GitHub sync       | `server/repositories.ts`, `server/app.ts` `/api/projects`, `client/NewSessionDialog.tsx`                               |
-| New Core subcommand / argv            | `server/herdr.ts`, `test/fixtures/fake-herdr.mjs`, argv assertion                                                      |
-| Transcript item shape or tool pairing | `server/pi-sessions.ts` `projectTranscript`, `shared/types.ts`                                                         |
-| Usage/context math                    | `server/pi-sessions.ts` (`addUsage`, `projectContextUsage`)                                                            |
-| Workspace metadata or layout          | `server/session-workspaces.ts` + `SessionWorkspaceInfo`, `docs/operations.md`                                          |
-| Diff contents or limits               | `server/git-diff.ts`, `server/git.ts`                                                                                  |
-| Attachment limits or staging          | `shared/attachments.ts`, `server/prompt-attachments.ts`, composer                                                      |
-| File allowlist / served types         | `server/config.ts` `parseFileRoots`, `server/local-files.ts`                                                           |
-| Error status mapping                  | `server/app.ts` `setErrorHandler`, `server/errors.ts`                                                                  |
-| SSE events or polling cadence         | `server/app.ts` `/api/events`, `shared/types.ts` `ServerEvent`                                                         |
-| URL/selection/history behavior        | `client/App.tsx`                                                                                                       |
-| Composer or draft behavior            | `client/PromptComposer.tsx`, `client/SessionView.tsx`, `App.tsx`                                                       |
-| Transcript scroll jump controls       | `client/SessionView.tsx` (`previousUserMessage`), `client/styles.css` `.scroll-jump-bar`                               |
-| Slash command policy or discovery     | `server/pi-commands.ts`, `server/session-service.ts` `runCommand`, `client/PromptComposer.tsx`                         |
-| Model or effort picker                | `client/ModelPicker.tsx`, `client/ChangeModelDialog.tsx`, `server/session-service.ts` `changeModel`                    |
-| Pi default settings                   | `server/pi-settings.ts`, `client/SettingsDialog.tsx`, `client/PiSettingsDetails.tsx`, `shared/types.ts`                |
-| Tool card presentation                | `client/ToolCall.tsx` (`presentTool`, `COLLAPSIBLE_KINDS`)                                                             |
-| Markdown/link/image policy            | `shared/file-links.ts`, `client/Markdown.tsx`                                                                          |
-| Task or subagent panels               | `client/TaskPanel.tsx`, `client/SubagentPanel.tsx`                                                                     |
-| Notifications                         | `server/status-monitor.ts`, `push-service.ts`, `shared/notifications.ts`, `public/sw.js`, `client/useNotifications.ts` |
-| Layout/breakpoints                    | `client/styles.css` + `App.tsx` media query                                                                            |
-| Colours or dark mode                  | `client/styles.css` token blocks, `index.html` `theme-color`, `manifest.webmanifest`                                   |
-| Env var or config                     | `server/config.ts`, `scripts/install-service.ts`, systemd template, `.env.example`, `docs/operations.md`               |
-| Service worker cache                  | `public/sw.js` (+ bump `CACHE`, update `client/sw.test.ts`)                                                            |
-| PWA icons                             | `scripts/generate-icons.ts` → `public/icons/*` and `sw.js` `CORE`                                                      |
+| Task                                  | Files                                                                                                                                            |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| New endpoint or request field         | `server/app.ts` schema + handler, `client/api.ts`, `shared/types.ts`                                                                             |
+| New service rule or mutation guard    | `server/session-service.ts` (`assertCondition`, `resolveTarget`)                                                                                 |
+| Repository creation/GitHub sync       | `server/repositories.ts`, `server/app.ts` `/api/projects`, `client/NewSessionDialog.tsx`                                                         |
+| New Core subcommand / argv            | `server/herdr.ts`, `test/fixtures/fake-herdr.mjs`, argv assertion                                                                                |
+| Transcript item shape or tool pairing | `server/pi-sessions.ts` `projectTranscript`, `shared/types.ts`                                                                                   |
+| Usage/context math                    | `server/pi-sessions.ts` (`addUsage`, `projectContextUsage`)                                                                                      |
+| Workspace metadata or layout          | `server/session-workspaces.ts` + `SessionWorkspaceInfo`, `docs/operations.md`                                                                    |
+| Diff contents or limits               | `server/git-diff.ts`, `server/git.ts`                                                                                                            |
+| Attachment limits or staging          | `shared/attachments.ts`, `server/prompt-attachments.ts`, composer                                                                                |
+| File allowlist / served types         | `server/config.ts` `parseFileRoots`, `server/local-files.ts`                                                                                     |
+| Error status mapping                  | `server/app.ts` `setErrorHandler`, `server/errors.ts`                                                                                            |
+| SSE events or polling cadence         | `server/app.ts` `/api/events`, `shared/types.ts` `ServerEvent`                                                                                   |
+| URL/selection/history behavior        | `client/App.tsx`                                                                                                                                 |
+| Composer or draft behavior            | `client/PromptComposer.tsx`, `client/SessionView.tsx`, `App.tsx`                                                                                 |
+| Transcript scroll jump controls       | `client/SessionView.tsx` (`previousUserMessage`), `client/styles.css` `.scroll-jump-bar`                                                         |
+| Slash command policy or discovery     | `server/pi-commands.ts`, `server/session-service.ts` `runCommand`, `client/PromptComposer.tsx`                                                   |
+| Model or effort picker                | `client/ModelPicker.tsx`, `client/ChangeModelDialog.tsx`, `server/session-service.ts` `changeModel`                                              |
+| Pi default settings                   | `server/pi-settings.ts`, `client/SettingsDialog.tsx`, `client/PiSettingsDetails.tsx`, `shared/types.ts`                                          |
+| Tool card presentation                | `client/ToolCall.tsx` (`presentTool`, `COLLAPSIBLE_KINDS`)                                                                                       |
+| Markdown/link/image policy            | `shared/file-links.ts`, `client/Markdown.tsx`                                                                                                    |
+| Task panel                            | `client/TaskPanel.tsx`                                                                                                                           |
+| Subagent panel and activity surfaces  | `client/SubagentPanel.tsx`, `client/SubagentStatusIcon.tsx`, `client/SubagentActionCard.tsx`, `client/SessionHome.tsx`, `client/SessionView.tsx` |
+| Detached subagent run state           | `server/subagent-run-state.ts`, `server/config.ts`, `shared/types.ts`, `server/session-service.ts`                                               |
+| Notifications                         | `server/status-monitor.ts`, `push-service.ts`, `shared/notifications.ts`, `public/sw.js`, `client/useNotifications.ts`                           |
+| Layout/breakpoints                    | `client/styles.css` + `App.tsx` media query                                                                                                      |
+| Colours or dark mode                  | `client/styles.css` token blocks, `index.html` `theme-color`, `manifest.webmanifest`                                                             |
+| Env var or config                     | `server/config.ts`, `scripts/install-service.ts`, systemd template, `.env.example`, `docs/operations.md`                                         |
+| Service worker cache                  | `public/sw.js` (+ bump `CACHE`, update `client/sw.test.ts`)                                                                                      |
+| PWA icons                             | `scripts/generate-icons.ts` → `public/icons/*` and `sw.js` `CORE`                                                                                |
 
 ## Tests, build, and deployment
 
@@ -638,6 +710,9 @@ dist/client/                          # Vite build output served in production
   never repository-wide changes misattributed to a session.
 - Approvals and questions come from the terminal fallback, not typed Pi objects.
 - No steering/follow-up queue while Pi is working; draft and send after it settles.
+- Detached subagent state is a read-only projection of pi-subagents' machine-local temp
+  artifacts: no copy is kept, child transcripts are not mirrored, and there are no
+  subagent mutation controls.
 - No time-based cleanup; archive/delete are explicit. Session delete unlinks the Pi JSONL
   and its sibling artifact directory (`<session-basename>/`, which holds subagent runs) and
   invalidates both history caches, so the conversation cannot reappear.
