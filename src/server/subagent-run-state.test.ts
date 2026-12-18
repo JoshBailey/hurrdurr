@@ -807,3 +807,53 @@ describe('SubagentRunStore output artifacts', () => {
     ]);
   });
 });
+
+describe('SubagentRunStore structured output', () => {
+  it('projects bounded serialized structured output for steps and runs', async () => {
+    const root = await makeTempDir();
+    const runId = 'structured-run-1';
+    const structured = {
+      verdict: 'ok',
+      summary: 'All checks passed.',
+      findings: [
+        {
+          severity: 'P2',
+          title: 'Minor note',
+          location: 'src/example.ts:10',
+          evidence: 'Observed detail.',
+          requiredFix: 'Optional cleanup.',
+        },
+      ],
+    };
+    await writeStatus(root, runId, {
+      runId,
+      state: 'completed',
+      structuredOutput: { status: 'final-run-result' },
+      steps: [
+        {
+          workflowKey: 'review',
+          runId: 'child-run-1',
+          agent: 'reviewer',
+          status: 'completed',
+          structuredOutput: JSON.stringify(structured),
+        },
+        {
+          workflowKey: 'huge',
+          runId: 'child-run-2',
+          agent: 'worker',
+          status: 'completed',
+          structuredOutput: 'x'.repeat(70_000),
+        },
+      ],
+    });
+
+    const store = new SubagentRunStore(root);
+    const activity = await store.activity([runId]);
+    const run = firstRun(activity);
+
+    expect(run.structuredOutput).toContain('final-run-result');
+    expect(JSON.parse(stepAt(run, 0).structuredOutput ?? '')).toEqual(structured);
+    expect(stepAt(run, 0).runId).toBe('child-run-1');
+    expect(stepAt(run, 1).structuredOutput).toHaveLength(64 * 1024);
+  });
+});

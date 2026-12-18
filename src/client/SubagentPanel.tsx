@@ -49,6 +49,8 @@ interface SessionSubagent {
   report?: SubagentReport;
   /** Completed worker output artifact contents, when readable (never a filesystem path). */
   artifact?: SubagentOutputArtifact;
+  /** Serialized final structured output from pi-subagents (preferred over the text artifact). */
+  structuredOutput?: string;
   /** Authoritative pi-subagents run-state detail, when artifacts were readable. */
   currentTool?: string;
   lastActivityAt?: number;
@@ -331,6 +333,7 @@ function mergeActivitySteps(run: SubagentRun, steps: readonly SubagentStepActivi
     if (existing) {
       existing.status = step.state;
       if (step.runId) existing.runId = step.runId;
+      if (step.structuredOutput) existing.structuredOutput = step.structuredOutput;
       existing.stepIndex = stepIndex;
       existing.stepTotal = stepTotal;
       if (step.startedAt !== undefined) existing.startedAt = step.startedAt;
@@ -341,9 +344,11 @@ function mergeActivitySteps(run: SubagentRun, steps: readonly SubagentStepActivi
       if (step.agent && existing.agent === 'Subagent') existing.agent = step.agent;
       return;
     }
+    const fallbackRunId = steps.length === 1 ? run.runId : undefined;
+    const childRunId = step.runId ?? fallbackRunId;
     run.children.push({
       key: step.key,
-      ...(step.runId ? { runId: step.runId } : {}),
+      ...(childRunId ? { runId: childRunId } : {}),
       label: step.label,
       agent: step.agent ?? 'Subagent',
       status: step.state,
@@ -352,6 +357,7 @@ function mergeActivitySteps(run: SubagentRun, steps: readonly SubagentStepActivi
       ...(step.durationMs !== undefined ? { durationMs: step.durationMs } : {}),
       ...(step.currentTool !== undefined ? { currentTool: step.currentTool } : {}),
       ...(step.note !== undefined ? { note: step.note } : {}),
+      ...(step.structuredOutput ? { structuredOutput: step.structuredOutput } : {}),
       stepIndex,
       stepTotal,
     });
@@ -386,6 +392,7 @@ function applyRunActivity(run: SubagentRun, activity: SubagentRunActivity): void
   if (activity.lastUpdate !== undefined) run.lastUpdate = activity.lastUpdate;
   if (activity.lastActivityAt !== undefined) run.lastActivityAt = activity.lastActivityAt;
   if (activity.note !== undefined) run.note = activity.note;
+  if (activity.structuredOutput) run.structuredOutput = activity.structuredOutput;
   run.runState = activity.state;
   run.status = activity.state;
   if (TERMINAL_STATUSES.has(activity.state)) settleChildren(run, activity.state);
@@ -580,6 +587,27 @@ function projectSubagents(items: TranscriptItem[], activity?: SubagentActivity):
         ...(prompt ? { prompt } : {}),
         children: parallelChildren(item, status),
       };
+      if (status === 'completed' && !startedAsyncRun(item)) {
+        const details = record(item.details);
+        const results = Array.isArray(details?.results) ? details.results : [];
+        const first = record(results[0]);
+        const structured = first?.structuredOutput;
+        if (structured !== undefined) {
+          const serialized =
+            typeof structured === 'string' ? structured : JSON.stringify(structured, null, 2);
+          if (serialized?.trim()) run.structuredOutput = serialized;
+        }
+        const rawOutput =
+          text(first?.finalOutput) ??
+          text(
+            toolResultText(item)
+              .replace(/^Run fan-out:.*\n?/m, '')
+              .trim(),
+          );
+        if (rawOutput) {
+          run.report = { summary: rawOutput, warnings: [], children: [], paths: [] };
+        }
+      }
       runs.set(run.key, run);
       if (id) runsById.set(id, run);
       withWorkflowChildren(run, item.details);
@@ -719,6 +747,7 @@ function projectSubagents(items: TranscriptItem[], activity?: SubagentActivity):
         ...(run.durationMs !== undefined ? { durationMs: run.durationMs } : {}),
         ...(run.report ? { report: run.report } : {}),
         ...(runArtifact ? { artifact: runArtifact } : {}),
+        ...(run.structuredOutput ? { structuredOutput: run.structuredOutput } : {}),
         ...(run.currentTool !== undefined ? { currentTool: run.currentTool } : {}),
         ...(run.lastUpdate !== undefined ? { lastUpdate: run.lastUpdate } : {}),
         ...(run.lastActivityAt !== undefined ? { lastActivityAt: run.lastActivityAt } : {}),
@@ -823,19 +852,25 @@ function PathLine({ label, path }: { label: string; path: string }) {
   );
 }
 
+interface FinalResult {
+  text: string;
+  truncated?: boolean;
+  bytes?: number;
+}
+
 function SubagentReportView({
   report,
-  artifact,
+  result,
   cwd,
   id,
 }: {
   report: SubagentReport;
-  artifact?: SubagentOutputArtifact;
+  result?: FinalResult;
   cwd?: string;
   id: string;
 }) {
   const hasSummary = report.summary.trim().length > 0;
-  const artifactText = artifact?.text.trim() ? artifact : undefined;
+  const resultText = result?.text.trim() ? result : undefined;
   return (
     <div className="subagent-report" id={id}>
       {report.warnings.length > 0 && (
@@ -850,15 +885,17 @@ function SubagentReportView({
           {report.error}
         </p>
       )}
-      {artifactText ? (
+      {resultText ? (
         <div className="subagent-artifact">
-          <div className="tool-section-label">Output artifact</div>
-          <div className="subagent-report-text" tabIndex={0} aria-label="Output artifact contents">
-            <Markdown text={artifactText.text} cwd={cwd} />
+          <div className="tool-section-label">Final result</div>
+          <div className="subagent-report-text" tabIndex={0} aria-label="Subagent final result">
+            <Markdown text={resultText.text} cwd={cwd} />
           </div>
-          {artifactText.truncated && (
+          {resultText.truncated && (
             <p className="subagent-report-empty">
-              Output artifact truncated ({Math.ceil(artifactText.bytes / 1024)} KB on disk).
+              Final result truncated (
+              {(resultText.bytes ?? 0) > 0 ? Math.ceil((resultText.bytes ?? 0) / 1024) : 0} KB on
+              disk).
             </p>
           )}
         </div>
@@ -895,7 +932,7 @@ function SubagentReportView({
       {report.paths.map((entry) => (
         <PathLine key={entry.label} label={entry.label} path={entry.path} />
       ))}
-      {!artifactText && !hasSummary && !report.error && report.children.length === 0 && (
+      {!resultText && !hasSummary && !report.error && report.children.length === 0 && (
         <p className="subagent-report-empty">No result text was recorded for this run.</p>
       )}
     </div>
@@ -943,15 +980,82 @@ function hasExpandablePrompt(subagent: SessionSubagent): boolean {
 function isExpandableSubagent(subagent: SessionSubagent): boolean {
   return (
     hasReadableReport(subagent.report) ||
-    hasResultArtifact(subagent) ||
+    Boolean(finalResultFor(subagent)) ||
     hasExpandablePrompt(subagent)
   );
 }
 
-/** Completed workers reveal their full output artifact contents instead of a truncated preview. */
-function hasResultArtifact(subagent: SessionSubagent): boolean {
-  if (!subagent.artifact?.text.trim()) return false;
-  return TERMINAL_STATUSES.has(subagent.status) || subagent.status === 'unknown';
+/**
+ * Formats a serialized structured output for reading. Reviewer-style `{verdict, summary,
+ * findings}` results become Markdown; anything else is pretty-printed JSON so no fields
+ * are hidden.
+ */
+function formatStructuredOutput(raw: string): string {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return raw;
+  }
+  if (typeof parsed === 'string') {
+    const inner = parsed;
+    try {
+      parsed = JSON.parse(inner);
+    } catch {
+      return inner;
+    }
+  }
+  const value = record(parsed);
+  if (
+    value &&
+    typeof value.verdict === 'string' &&
+    typeof value.summary === 'string' &&
+    Object.keys(value).every((key) => ['verdict', 'summary', 'findings'].includes(key))
+  ) {
+    const lines = [`**Verdict:** ${value.verdict}`, '', value.summary.trim()];
+    const findings = Array.isArray(value.findings) ? value.findings : [];
+    if (findings.length > 0) {
+      lines.push('', `**Findings (${findings.length})**`);
+      findings.forEach((entry, index) => {
+        const finding = record(entry);
+        if (!finding) {
+          lines.push(`- ${String(entry)}`);
+          return;
+        }
+        const severity = text(finding.severity);
+        const title = text(finding.title) ?? `Finding ${index + 1}`;
+        const location = text(finding.location);
+        lines.push(
+          '',
+          `- **${severity ? `[${severity}] ` : ''}${title}**${location ? ` — \`${location}\`` : ''}`,
+        );
+        if (text(finding.evidence)) lines.push(`  - Evidence: ${text(finding.evidence)}`);
+        if (text(finding.requiredFix)) lines.push(`  - Required fix: ${text(finding.requiredFix)}`);
+      });
+    }
+    return lines.join('\n');
+  }
+  return `\`\`\`json\n${JSON.stringify(parsed, null, 2)}\n\`\`\``;
+}
+
+/**
+ * Final result of a completed worker: its structured output when the agent ended with one,
+ * otherwise the retained output artifact text. Intermediate transcript prompts/previews are
+ * never preferred over these.
+ */
+function finalResultFor(subagent: SessionSubagent): FinalResult | undefined {
+  if (!(TERMINAL_STATUSES.has(subagent.status) || subagent.status === 'unknown')) return undefined;
+  const structured = subagent.structuredOutput?.trim();
+  if (structured) return { text: formatStructuredOutput(structured) };
+  const artifactText = subagent.artifact?.text.trim();
+  if (subagent.artifact && artifactText) {
+    return {
+      text: subagent.artifact.text,
+      truncated: subagent.artifact.truncated,
+      bytes: subagent.artifact.bytes,
+    };
+  }
+  return undefined;
 }
 
 function SubagentRow({
@@ -976,8 +1080,8 @@ function SubagentRow({
       ? subagent.task
       : undefined;
   const report = subagent.report;
-  const artifact = hasResultArtifact(subagent) ? subagent.artifact : undefined;
-  const hasReport = hasReadableReport(report) || Boolean(artifact);
+  const result = finalResultFor(subagent);
+  const hasReport = hasReadableReport(report) || Boolean(result);
   const prompt = hasExpandablePrompt(subagent) ? subagent.prompt : undefined;
   const expandable = hasReport || Boolean(prompt);
   const disclosureLabel = hasReport ? 'result from' : 'prompt for';
@@ -1031,10 +1135,10 @@ function SubagentRow({
               <p className="subagent-prompt-text">{prompt}</p>
             </div>
           )}
-          {(report || artifact) && hasReport && (
+          {(report || result) && hasReport && (
             <SubagentReportView
               report={report ?? { summary: '', warnings: [], children: [], paths: [] }}
-              artifact={artifact}
+              result={result}
               cwd={cwd}
               id={`${bodyId}-report`}
             />

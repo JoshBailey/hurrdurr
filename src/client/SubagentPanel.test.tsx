@@ -700,6 +700,91 @@ describe('SubagentPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: /Show result from/ }));
     expect(screen.getByRole('heading', { name: 'Worker report' })).toBeDefined();
     expect(screen.getByText(/All tests passed/)).toBeDefined();
-    expect(screen.getByText(/Output artifact truncated/)).toBeDefined();
+    expect(screen.getByText(/Final result truncated/)).toBeDefined();
+  });
+
+  it('prefers structured output over an intermediate text artifact for completed workers', () => {
+    const launch = asyncLaunch({ agent: 'reviewer', task: 'Review work item' }, 'workflow-1');
+    const notice = completion('workflow-1', 'completed', {
+      childRuns: [
+        {
+          runId: 'child-review',
+          workflowKey: 'review-1',
+          agent: 'reviewer',
+          status: 'completed',
+        },
+      ],
+    });
+    const activity: SubagentActivity = {
+      runs: [
+        {
+          runId: 'workflow-1',
+          state: 'completed',
+          observed: 'reported',
+          steps: [
+            {
+              key: 'review-1',
+              runId: 'child-review',
+              label: 'Review work item',
+              agent: 'reviewer',
+              state: 'completed',
+              structuredOutput: JSON.stringify({
+                verdict: 'ok',
+                summary: 'All acceptance criteria are satisfied.',
+                findings: [
+                  {
+                    severity: 'P2',
+                    title: 'Minor note',
+                    location: 'src/example.ts:10',
+                    evidence: 'Observed detail.',
+                    requiredFix: 'Optional cleanup.',
+                  },
+                ],
+              }),
+            },
+          ],
+        },
+      ],
+      artifacts: {
+        'child-review': {
+          text: 'Checking exact line numbers for a downstream note.',
+          truncated: false,
+          bytes: 54,
+        },
+      },
+    };
+
+    renderExpanded([launch, notice], activity);
+
+    fireEvent.click(screen.getAllByRole('button', { name: /Show result from/ })[0]!);
+    expect(screen.getByText('Verdict:')).toBeDefined();
+    expect(screen.getByText('ok')).toBeDefined();
+    expect(screen.getByText(/All acceptance criteria are satisfied/)).toBeDefined();
+    expect(screen.getByText(/Minor note/)).toBeDefined();
+    expect(screen.queryByText(/Checking exact line numbers/)).toBeNull();
+  });
+
+  it('shows a synchronous completed subagent final result when expanded', () => {
+    renderExpanded([
+      makeTool(
+        { agent: 'planner', task: 'Plan the change' },
+        {
+          status: 'completed',
+          result: [{ type: 'text', text: 'Run fan-out: 1/64 used, 63 remaining\nProgress note' }],
+          details: {
+            results: [
+              {
+                finalOutput: 'Progress note',
+                structuredOutput: { summary: 'Plan result summary', workItems: [] },
+              },
+            ],
+          },
+        },
+      ),
+    ]);
+
+    fireEvent.click(screen.getByRole('button', { name: /Show result from/ }));
+    expect(screen.getByText(/Plan result summary/)).toBeDefined();
+    expect(screen.queryByText(/Progress note/)).toBeNull();
   });
 });

@@ -102,11 +102,15 @@ scraping terminal output or waiting for a completion notice. Its contract is:
   `watchdog` (`phase`, `reason`, `error`), and `steps[]`. Step entries consume
   `childId`/`workflowKey`/`key`/`runId` as an identity, `label`/`sessionName`/`agent`,
   `agent`, `status`, `activityState`, `currentTool`, `startedAt`/`endedAt`/`durationMs`,
-  `turnCount`, `tokens`/`totalTokens`, `error`/`progressText`, `watchdog`, and one level of
-  `children[]` with `id`/`runId`/`childId`, `label`/`sessionName`/`agent`, `agent`, `state`,
-  `activityState`, `currentTool`, timing, `turnCount`, `tokens`/`totalTokens`,
-  `error`/`progressText`, and `watchdog`. `workflow.trace`, `results`, `outputFile`, model,
-  cost, and extension fields are not projected.
+  `turnCount`, `tokens`/`totalTokens`, `error`/`progressText`, `watchdog`,
+  `structuredOutput`, and one level of `children[]` with `id`/`runId`/`childId`,
+  `label`/`sessionName`/`agent`, `agent`, `state`, `activityState`, `currentTool`, timing,
+  `turnCount`, `tokens`/`totalTokens`, `error`/`progressText`, `watchdog`, and
+  `structuredOutput`. `workflow.trace`, `results`, `outputFile`, model, cost, and extension
+  fields are not projected. `structuredOutput` is bounded to 64 KiB and is preferred over
+  the text output artifact as a completed worker's final result, because agents that end
+  with a `structured_output` call often leave only an intermediate progress sentence in
+  `_output.md`.
 - Forward compatibility follows pi-subagents' own rule: unknown fields and unknown event or
   state values are ignored rather than failing the artifact. Unrecognized
   `state`/`status` values map to `unknown`; `pending` maps to `queued`,

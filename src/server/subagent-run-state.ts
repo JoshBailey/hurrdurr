@@ -23,6 +23,7 @@ const MAX_CACHE_ENTRIES = 256;
 const MAX_ARTIFACT_BYTES = 64 * 1024;
 const MAX_ARTIFACT_TOTAL_BYTES = 256 * 1024;
 const MAX_ARTIFACT_FILES = 32;
+const MAX_STRUCTURED_CHARS = 64 * 1024;
 
 /**
  * pi-subagents writes `status.state` (and step `status`) values that predate this
@@ -84,6 +85,26 @@ function finiteNumber(value: unknown): number | undefined {
 
 function mapState(value: unknown): SubagentActivityState {
   return typeof value === 'string' ? (STATUS_STATES[value] ?? 'unknown') : 'unknown';
+}
+
+/**
+ * Structured output is the agent's final machine-readable result (for example a reviewer's
+ * verdict and findings). Keep it as text and bounded; it is result content, not metadata.
+ */
+function structuredOutputText(value: unknown): string | undefined {
+  if (value === undefined || value === null) return undefined;
+  let output: string;
+  if (typeof value === 'string') {
+    output = value.trim();
+  } else {
+    try {
+      output = JSON.stringify(value, null, 2) ?? '';
+    } catch {
+      return undefined;
+    }
+  }
+  if (!output) return undefined;
+  return output.length > MAX_STRUCTURED_CHARS ? output.slice(0, MAX_STRUCTURED_CHARS) : output;
 }
 
 /** Accepts either a bare token count or pi-subagents' structured `{ total }` usage. */
@@ -156,6 +177,7 @@ function projectStep(
   const label =
     clip(source.label) ?? clip(source.sessionName) ?? clip(source.agent) ?? `Step ${index + 1}`;
   const note = noteFrom(source, watchdog.record);
+  const structuredOutput = structuredOutputText(source.structuredOutput);
   budget.remaining -= 1;
 
   const children: SubagentStepActivity[] = [];
@@ -184,6 +206,7 @@ function projectStep(
       : {}),
     ...(tokenTotal(source.tokens) !== undefined ? { tokens: tokenTotal(source.tokens) } : {}),
     ...(note ? { note } : {}),
+    ...(structuredOutput ? { structuredOutput } : {}),
     ...(children.length > 0 ? { children } : {}),
   };
 }
@@ -200,6 +223,7 @@ function projectChild(
   const key = clip(source.id) ?? clip(source.runId) ?? clip(source.childId) ?? `child:${index}`;
   const label = clip(source.label) ?? clip(source.sessionName) ?? clip(source.agent) ?? key;
   const note = noteFrom(source, watchdog.record);
+  const structuredOutput = structuredOutputText(source.structuredOutput);
   budget.remaining -= 1;
   return {
     key,
@@ -220,6 +244,7 @@ function projectChild(
       ? { tokens: tokenTotal(source.totalTokens ?? source.tokens) }
       : {}),
     ...(note ? { note } : {}),
+    ...(structuredOutput ? { structuredOutput } : {}),
   };
 }
 
@@ -259,6 +284,9 @@ function projectRun(runId: string, status: JsonRecord): SubagentRunActivity {
   const tokens = tokenTotal(status.totalTokens) ?? tokenTotal(status.tokens);
   const lastUpdate = finiteNumber(status.lastUpdate);
   const lastActivityAt = finiteNumber(status.lastActivityAt);
+  const structuredOutput = structuredOutputText(
+    status.structuredOutput ?? current?.structuredOutput,
+  );
 
   return {
     runId,
@@ -275,6 +303,7 @@ function projectRun(runId: string, status: JsonRecord): SubagentRunActivity {
     ...(currentTool ? { currentTool } : {}),
     ...(lastActivityAt !== undefined ? { lastActivityAt } : {}),
     ...(runNote ? { note: runNote } : {}),
+    ...(structuredOutput ? { structuredOutput } : {}),
     steps,
     observed: 'reported',
   };

@@ -192,6 +192,10 @@ re-reads live state on demand — usually more than once per mutation on purpose
   whitelists metadata only: `cwd`, `sessionFile`, `transcriptPath`, `asyncDir`, and
   `sessionRoot` are never read or returned. Unknown fields are ignored and unknown state
   values map to `unknown`.
+- Completed steps/runs project pi-subagents' `structuredOutput` (serialized, bounded to
+  64 KiB) as their final machine-readable result. The panel prefers it over text artifacts
+  when present, so reviewer verdicts and findings are shown instead of an intermediate
+  progress sentence.
 - `artifacts(runIds, sessionPath)` attaches completed workers' `_output.md` contents as
   `SubagentActivity.artifacts` keyed by run id, never their paths. The session file must
   canonicalize inside `config.piSessionsDir`, and `<session-dir>/subagent-artifacts` plus
@@ -559,8 +563,9 @@ dist/client/                          # Vite build output served in production
   `status.json.artifactsDir` are ignored (the session's sibling `subagent-artifacts`
   directory is derived and containment-checked instead), and unknown run-state fields or
   state strings degrade to ignored/`unknown`. Completed workers' `_output.md` artifacts are
-  matched by `<runId>_` prefix and rendered as bounded contents in the expanded panel row;
-  their absolute paths are never serialized or shown as links.
+  matched by `<runId>_` prefix and rendered as bounded contents in the expanded panel row (or
+  replaced by `structuredOutput` when the agent produced a final structured result); their
+  absolute paths are never serialized or shown as links.
 - `status.json` is rewritten when pi-subagents' activity classification changes rather
   than on a fixed heartbeat, so a long quiet tool call can leave it stale. Never judge
   liveness or failure by file age; show reported timestamps and keep missing artifacts as

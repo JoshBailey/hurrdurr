@@ -56,7 +56,8 @@ recovering from an error you can send the next prompt; while it works you can dr
 Task and subagent progress stays pinned above the composer instead of scrolling away.
 Running subagents expand to show the full delegated prompt, and parallel or scripted
 workflow children report their own outcomes, and expanding a completed async worker shows
-the full contents of its retained output artifact instead of a filesystem path. Detached
+its final result — the structured output when the agent produced one, otherwise the full
+retained output artifact — instead of an intermediate progress line or a filesystem path. Detached
 (background) subagent runs also report live state from Pi's own run-state artifacts: the
 panel names the active step and tool, shows step progress and recent activity, raises a
 **Needs attention** chip when a run is flagged, and shows **State unavailable** once the

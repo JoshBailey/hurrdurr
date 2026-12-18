@@ -157,6 +157,8 @@ export interface SubagentStepActivity {
   turnCount?: number;
   tokens?: number;
   note?: string;
+  /** Serialized final structured output captured from pi-subagents, when present. */
+  structuredOutput?: string;
   children?: SubagentStepActivity[];
 }
 
@@ -175,6 +177,8 @@ export interface SubagentRunActivity {
   currentTool?: string;
   lastActivityAt?: number;
   note?: string;
+  /** Serialized final structured output captured from pi-subagents, when present. */
+  structuredOutput?: string;
   steps: SubagentStepActivity[];
   observed: 'reported' | 'unavailable';
 }
