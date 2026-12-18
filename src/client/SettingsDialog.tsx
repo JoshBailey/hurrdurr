@@ -4,10 +4,12 @@ import {
   THINKING_LEVELS,
   type ModelInfo,
   type PiDefaults,
+  type PiSettingsInfo,
   type ThinkingLevel,
   type UpdatePiSettingsInput,
 } from '../shared/types';
 import { ModelPicker, THINKING_LABELS } from './ModelPicker';
+import { PiSettingsDetails } from './PiSettingsDetails';
 
 /**
  * Edits Pi's global default model and reasoning effort. The values live in Pi's own
@@ -17,12 +19,14 @@ import { ModelPicker, THINKING_LABELS } from './ModelPicker';
 export function SettingsDialog({
   models,
   defaults,
+  info,
   busy,
   onCancel,
   onSave,
 }: {
   models: ModelInfo[];
   defaults?: PiDefaults;
+  info?: PiSettingsInfo;
   busy: boolean;
   onCancel: () => void;
   onSave: (input: UpdatePiSettingsInput) => void;
@@ -70,63 +74,71 @@ export function SettingsDialog({
         <p className="dialog-description">
           Defaults for new Pi sessions on this machine. Saved to Pi&apos;s settings file, so they
           also apply to sessions started from Pi&apos;s terminal; running sessions keep their
-          current model and effort.
+          current model and effort. Read-only global Pi settings are shown below.
         </p>
         {defaults ? (
-          <form onSubmit={submit}>
-            <div className="settings-model-field">
-              <ModelPicker
-                models={models}
-                model={model}
-                onModelChange={setModel}
-                label="Default model"
-                optional
-                placeholder="Pi default"
-                autoFocus
-              />
-              {model.trim() && (
+          <>
+            <form onSubmit={submit}>
+              <div className="settings-model-field">
+                <ModelPicker
+                  models={models}
+                  model={model}
+                  onModelChange={setModel}
+                  label="Default model"
+                  optional
+                  placeholder="Pi default"
+                  autoFocus
+                />
+                {model.trim() && (
+                  <button
+                    className="settings-clear-button"
+                    type="button"
+                    onClick={() => setModel('')}
+                    disabled={busy}
+                  >
+                    Use Pi default
+                  </button>
+                )}
+              </div>
+              <label>
+                <span className="field-label">
+                  Default effort{' '}
+                  <span className="optional" aria-hidden="true">
+                    optional
+                  </span>
+                </span>
+                <select
+                  value={thinkingLevel}
+                  onChange={(event) => setThinkingLevel(event.target.value as ThinkingLevel | '')}
+                >
+                  <option value="">Pi default</option>
+                  {THINKING_LEVELS.map((level) => (
+                    <option value={level} key={level}>
+                      {THINKING_LABELS[level]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <p className="form-note">
+                Model choices come from this machine&apos;s Pi catalog. Leaving either field on “Pi
+                default” clears the explicit setting.
+              </p>
+              <div className="dialog-actions">
                 <button
-                  className="settings-clear-button"
+                  className="secondary-button"
                   type="button"
-                  onClick={() => setModel('')}
+                  onClick={onCancel}
                   disabled={busy}
                 >
-                  Use Pi default
+                  Cancel
                 </button>
-              )}
-            </div>
-            <label>
-              <span className="field-label">
-                Default effort{' '}
-                <span className="optional" aria-hidden="true">
-                  optional
-                </span>
-              </span>
-              <select
-                value={thinkingLevel}
-                onChange={(event) => setThinkingLevel(event.target.value as ThinkingLevel | '')}
-              >
-                <option value="">Pi default</option>
-                {THINKING_LEVELS.map((level) => (
-                  <option value={level} key={level}>
-                    {THINKING_LABELS[level]}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <p className="form-note">
-              Model choices come from this machine&apos;s Pi catalog. Leaving either field on “Pi
-              default” clears the explicit setting.
-            </p>
-            <div className="dialog-actions">
-              <button className="secondary-button" type="button" onClick={onCancel} disabled={busy}>
-                Cancel
-              </button>
-              <button className="primary-button" type="submit" disabled={busy}>
-                {busy ? 'Saving…' : 'Save settings'}
-              </button>
-            </div>
-          </form>
+                <button className="primary-button" type="submit" disabled={busy}>
+                  {busy ? 'Saving…' : 'Save settings'}
+                </button>
+              </div>
+            </form>
+            {info && <PiSettingsDetails info={info} />}
+          </>
         ) : (
           <>
             <p className="form-note" role="status">

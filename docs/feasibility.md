@@ -177,11 +177,19 @@ and deleting a legacy session that has no managed workspace.
     and `HC_SCOPE` so a backend started inside a Herdr terminal behaves the same.
 - Defaults: Pi stores its global default model and effort in
   `~/.pi/agent/settings.json` as `defaultProvider`, `defaultModel`, and
-  `defaultThinkingLevel`. Hurrdurr's Settings dialog reads and updates only those keys,
-  keeping every other Pi setting intact. The model is validated against
+  `defaultThinkingLevel`. Hurrdurr's Settings dialog updates only those keys, keeping
+  every other Pi setting intact. The model is validated against
   `pi --list-models --offline` and split at the first `/` into provider and model ID so
   it matches Pi's lookup; new sessions pass no `--model` unless the user overrides it at
-  creation, leaving Pi to apply the saved defaults.
+  creation, leaving Pi to apply the saved defaults. `GET /api/settings` additionally
+  returns a read-only `info` view of the remaining top-level global keys, including a
+  typed subagents projection (`subagents.defaultModel`, `defaultProvider`,
+  `defaultThinking`, `maxThinking`, `disableThinking`, and per-agent `agentOverrides`
+  with model/thinking plus any extra keys). Credential-looking keys (`apiKey`, `secret`,
+  `token`, `password`, `credential`, `authorization`, `cookie`, `privateKey`) and
+  `!`-prefixed command values are redacted before leaving the backend; only global
+  settings are shown, not per-project `.pi/settings.json` overrides. The PUT route
+  still only mutates the three default keys while preserving the rest.
 - Commands: because `herdr-core send` pastes into Pi's interactive editor, any raw
   leading `/` or `!`/`!!` would execute there. Hurrdurr therefore rejects
   command-shaped text on the prompt route and exposes a structured command route.

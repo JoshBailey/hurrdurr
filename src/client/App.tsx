@@ -6,6 +6,7 @@ import type {
   CreateSessionInput,
   ModelInfo,
   PiDefaults,
+  PiSettingsInfo,
   ProjectInfo,
   SessionDetail,
   SessionSummary,
@@ -132,6 +133,7 @@ export default function App() {
   const [newOpen, setNewOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsDefaults, setSettingsDefaults] = useState<PiDefaults | undefined>(undefined);
+  const [settingsInfo, setSettingsInfo] = useState<PiSettingsInfo | undefined>(undefined);
   const [models, setModels] = useState<ModelInfo[]>([]);
   const [error, setError] = useState<string | undefined>(undefined);
   // Set when the device cannot reach the backend at all, which for a tailnet-only service
@@ -579,10 +581,14 @@ export default function App() {
     if (!settingsOpen) return;
     let cancelled = false;
     setSettingsDefaults(undefined);
+    setSettingsInfo(undefined);
     void api
       .settings()
       .then((result) => {
-        if (!cancelled) setSettingsDefaults(result.defaults);
+        if (cancelled) return;
+        setSettingsDefaults(result.defaults);
+        // A stale backend may omit `info`; the dialog still opens and hides the read-only view.
+        setSettingsInfo(result.info ?? undefined);
       })
       .catch((cause: unknown) => {
         if (cancelled) return;
@@ -816,6 +822,7 @@ export default function App() {
         <SettingsDialog
           models={models}
           defaults={settingsDefaults}
+          info={settingsInfo}
           busy={busy}
           onCancel={() => {
             if (!busy) setSettingsOpen(false);

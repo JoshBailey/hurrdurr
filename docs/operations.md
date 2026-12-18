@@ -125,6 +125,11 @@ session must be closed before it can be deleted. No time-based cleanup runs.
   paths and can inspect text or supported images with its tools. Attachment directories
   are retained after successful submission so they remain available during the turn;
   failed submissions remove their newly staged files.
+- The Settings dialog shows Pi's global `settings.json` contents read-only. Before the
+  response leaves the backend, credential-looking values (`apiKey`, `secret`, `token`,
+  `password`, `credential`, `authorization`, `cookie`, `privateKey`) and `!`-prefixed
+  command values are redacted to `[redacted]`. Per-project `.pi/settings.json` overrides
+  are not displayed.
 - The service worker caches only application-shell assets. `/api/` responses and
   transcripts are never added to Cache Storage.
 - Screenshots and attachments that Pi stores inline as base64 are extracted to

@@ -3,6 +3,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import type { PiSettingsInfo } from '../shared/types';
 import { SettingsDialog } from './SettingsDialog';
 
 const models = [
@@ -88,5 +89,64 @@ describe('SettingsDialog', () => {
     );
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(onCancel).not.toHaveBeenCalled();
+  });
+
+  it('renders read-only Pi info alongside the editable form', () => {
+    const info: PiSettingsInfo = {
+      subagents: {
+        defaultModel: 'anthropic/claude-sonnet-5',
+        defaultProvider: 'openrouter',
+        defaultThinking: false,
+        maxThinking: 'xhigh',
+        disableThinking: false,
+        overrides: [
+          {
+            agent: 'reviewer',
+            model: 'anthropic/claude-sonnet-5',
+            defaultProvider: 'openrouter',
+            thinking: false,
+            extra: [{ key: 'disabled', value: true }],
+          },
+        ],
+        extra: [{ key: 'modelScope', value: 'all' }],
+      },
+      entries: [{ key: 'theme', value: 'dark' }],
+    };
+    render(
+      <SettingsDialog
+        models={models}
+        defaults={{ model: null, thinkingLevel: null }}
+        info={info}
+        busy={false}
+        onCancel={vi.fn()}
+        onSave={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByLabelText(/^Default model/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Save settings' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Subagents' })).toBeTruthy();
+    expect(screen.getByText('reviewer')).toBeTruthy();
+    expect(screen.getAllByText('off')).toHaveLength(2);
+    expect(screen.getByText('Other Pi settings (1)')).toBeTruthy();
+    expect(screen.getByText(/Read-only from Pi/)).toBeTruthy();
+  });
+
+  it('hides the read-only section when info is absent', () => {
+    render(
+      <SettingsDialog
+        models={models}
+        defaults={{ model: null, thinkingLevel: null }}
+        info={undefined}
+        busy={false}
+        onCancel={vi.fn()}
+        onSave={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByLabelText(/^Default model/)).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Subagents' })).toBeNull();
+    expect(screen.queryByText(/Other Pi settings/)).toBeNull();
+    expect(screen.queryByText(/Read-only from Pi/)).toBeNull();
   });
 });

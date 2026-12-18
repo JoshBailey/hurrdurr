@@ -7,6 +7,7 @@ import type {
   ProjectInfo,
   MutationResult,
   PiDefaults,
+  PiSettingsResponse,
   PromptAttachment,
   RunSessionCommandInput,
   ServerEvent,
@@ -201,7 +202,7 @@ export const api = {
       request<BootstrapData>('/api/bootstrap', { signal: read }),
     ),
   models: () => request<{ models: ModelInfo[] }>('/api/models'),
-  settings: () => request<{ defaults: PiDefaults }>('/api/settings'),
+  settings: () => request<PiSettingsResponse>('/api/settings'),
   updateSettings: (input: UpdatePiSettingsInput) =>
     request<{ defaults: PiDefaults }>('/api/settings', {
       method: 'PUT',

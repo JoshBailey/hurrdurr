@@ -114,7 +114,10 @@ beforeEach(() => {
   mocks.bootstrap.mockResolvedValue(bootstrapData);
   mocks.createRepository.mockReset();
   mocks.models.mockResolvedValue({ models: [] });
-  mocks.settings.mockResolvedValue({ defaults: { model: null, thinkingLevel: null } });
+  mocks.settings.mockResolvedValue({
+    defaults: { model: null, thinkingLevel: null },
+    info: { entries: [] },
+  });
   mocks.updateSettings
     .mockReset()
     .mockResolvedValue({ defaults: { model: null, thinkingLevel: null } });
@@ -154,7 +157,7 @@ describe('App desktop workspace', () => {
     expect(screen.getByRole('textbox', { name: 'Message Pi' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Back to sessions' })).toBeNull();
     expect(screen.queryByRole('group', { name: 'Session content' })).toBeNull();
-    expect(mocks.workingTreeDiff).toHaveBeenCalledWith(liveSession);
+    await waitFor(() => expect(mocks.workingTreeDiff).toHaveBeenCalledWith(liveSession));
   });
 
   it('shows an empty detail pane until a session is selected', async () => {
@@ -214,6 +217,7 @@ describe('App settings', () => {
         model: 'openrouter/~deepseek/deepseek-flash-latest',
         thinkingLevel: 'medium',
       },
+      info: { entries: [] },
     });
     mocks.updateSettings.mockResolvedValue({
       defaults: {
@@ -238,6 +242,76 @@ describe('App settings', () => {
       expect(mocks.updateSettings).toHaveBeenCalledWith({
         defaultModel: 'openrouter/~anthropic/claude-sonnet-latest',
         defaultThinkingLevel: 'high',
+      }),
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('shows read-only subagent settings from the server in Settings', async () => {
+    mocks.settings.mockResolvedValue({
+      defaults: { model: null, thinkingLevel: null },
+      info: {
+        subagents: {
+          defaultModel: 'anthropic/claude-sonnet-5',
+          defaultProvider: 'openrouter',
+          defaultThinking: false,
+          maxThinking: 'xhigh',
+          disableThinking: false,
+          overrides: [
+            {
+              agent: 'reviewer',
+              model: 'anthropic/claude-sonnet-5',
+              defaultProvider: 'openrouter',
+              thinking: false,
+              extra: [{ key: 'disabled', value: true }],
+            },
+          ],
+          extra: [{ key: 'modelScope', value: 'all' }],
+        },
+        entries: [{ key: 'theme', value: 'dark' }],
+      },
+    });
+    render(<App />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Settings' }));
+    expect(await screen.findByRole('heading', { name: 'Subagents' })).toBeTruthy();
+    expect(screen.getByText('reviewer')).toBeTruthy();
+    expect(screen.getAllByText('off')).toHaveLength(2);
+    expect(screen.getByText('Other Pi settings (1)')).toBeTruthy();
+    expect(screen.getByLabelText(/^Default model/)).toBeTruthy();
+  });
+
+  it('opens and saves when a stale server response omits info', async () => {
+    mocks.settings.mockResolvedValue({
+      defaults: {
+        model: 'openrouter/~deepseek/deepseek-flash-latest',
+        thinkingLevel: 'medium',
+      },
+    });
+    mocks.updateSettings.mockResolvedValue({
+      defaults: {
+        model: 'openrouter/~anthropic/claude-sonnet-latest',
+        thinkingLevel: 'high',
+      },
+    });
+    render(<App />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Settings' }));
+    const modelInput = (await screen.findByLabelText(/^Default model/)) as HTMLInputElement;
+    await waitFor(() =>
+      expect(modelInput.value).toBe('openrouter/~deepseek/deepseek-flash-latest'),
+    );
+    expect(screen.queryByRole('heading', { name: 'Subagents' })).toBeNull();
+    expect(screen.queryByText(/Other Pi settings/)).toBeNull();
+    fireEvent.change(modelInput, {
+      target: { value: 'openrouter/~anthropic/claude-sonnet-latest' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+
+    await waitFor(() =>
+      expect(mocks.updateSettings).toHaveBeenCalledWith({
+        defaultModel: 'openrouter/~anthropic/claude-sonnet-latest',
+        defaultThinkingLevel: 'medium',
       }),
     );
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());

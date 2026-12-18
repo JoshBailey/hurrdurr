@@ -200,6 +200,47 @@ export interface UpdatePiSettingsInput {
   defaultThinkingLevel?: ThinkingLevel | null;
 }
 
+/** JSON-safe setting value; credential-looking entries are replaced before transport. */
+export type PiSettingValue =
+  string | number | boolean | null | PiSettingValue[] | { [key: string]: PiSettingValue };
+
+/** One read-only settings entry, preserving Pi's key spelling and file order. */
+export interface PiSettingEntry {
+  key: string;
+  value: PiSettingValue;
+}
+
+/** One `subagents.agentOverrides` entry projected for display. */
+export interface PiSubagentOverride {
+  agent: string;
+  model: string | null;
+  defaultProvider: string | null;
+  thinking: string | false | null;
+  extra: PiSettingEntry[];
+}
+
+/** Read-only projection of Pi's `subagents` settings block. */
+export interface PiSubagentSettings {
+  defaultModel: string | null;
+  defaultProvider: string | null;
+  defaultThinking: string | false | null;
+  maxThinking: string | null;
+  disableThinking: boolean;
+  overrides: PiSubagentOverride[];
+  extra: PiSettingEntry[];
+}
+
+/** Read-only view of Pi's global settings beyond the editable defaults. */
+export interface PiSettingsInfo {
+  subagents?: PiSubagentSettings;
+  entries: PiSettingEntry[];
+}
+
+export interface PiSettingsResponse {
+  defaults: PiDefaults;
+  info: PiSettingsInfo;
+}
+
 export type SessionCommandSource = 'builtin' | 'prompt' | 'skill';
 export type SessionCommandPolicy = 'run' | 'confirm' | 'unavailable';
 

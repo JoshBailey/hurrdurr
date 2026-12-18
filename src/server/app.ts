@@ -351,7 +351,7 @@ export async function buildApp(config: AppConfig, dependencies: AppDependencies 
       return { models: [] };
     }
   });
-  app.get('/api/settings', async () => ({ defaults: await settings.read() }));
+  app.get('/api/settings', async () => settings.read());
   app.put('/api/settings', async (request) => ({
     defaults: await settings.update(updateSettingsSchema.parse(request.body)),
   }));

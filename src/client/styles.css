@@ -3272,6 +3272,101 @@ button.subagent-panel-row[aria-expanded='true'] {
   background: var(--surface-raised);
   color: var(--text);
 }
+.settings-info {
+  min-width: 0;
+  margin-top: 20px;
+}
+.settings-info-body {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  margin-top: 12px;
+}
+.settings-info-note {
+  margin: 0;
+}
+.settings-info-section {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.settings-info h3 {
+  margin: 0;
+  font-size: 15px;
+}
+.settings-info h4 {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 650;
+}
+.settings-info-list {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+}
+.settings-info-row {
+  display: grid;
+  grid-template-columns: minmax(96px, 1fr) minmax(0, 2fr);
+  gap: 8px;
+  align-items: start;
+  min-width: 0;
+}
+.settings-info-row dt {
+  min-width: 0;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.settings-info-row dd {
+  min-width: 0;
+  margin: 0;
+  color: var(--text);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.settings-info-value {
+  display: inline-block;
+  max-width: 100%;
+  color: var(--text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.settings-info-muted,
+.settings-info-empty {
+  color: var(--muted);
+}
+.settings-info-empty {
+  margin: 0;
+  font-size: 12px;
+}
+.settings-info-overrides {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.settings-info-override {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.settings-info-override-name {
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
 .confirm-dialog {
   width: min(100%, 440px);
 }

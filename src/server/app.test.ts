@@ -450,6 +450,18 @@ describe('API integration with isolated Herdr Core', () => {
       { mode: 0o755 },
     );
     const settingsPath = join(root, 'settings.json');
+    const searxng = { url: 'http://127.0.0.1:8080', apiKey: 'searxng-raw-secret' };
+    const subagents = {
+      defaultModel: 'z-ai/glm-latest',
+      defaultProvider: 'openrouter',
+      defaultThinking: 'medium',
+      maxThinking: 'high',
+      disableThinking: false,
+      modelScope: 'all',
+      agentOverrides: {
+        reviewer: { model: 'anthropic/claude-sonnet-5', thinking: 'high', disabled: false },
+      },
+    };
     await writeFile(
       settingsPath,
       JSON.stringify({
@@ -458,6 +470,8 @@ describe('API integration with isolated Herdr Core', () => {
         defaultProvider: 'openrouter',
         defaultModel: 'z-ai/glm-latest',
         defaultThinkingLevel: 'low',
+        searxng,
+        subagents,
       }),
     );
 
@@ -465,7 +479,32 @@ describe('API integration with isolated Herdr Core', () => {
     expect(initial.statusCode).toBe(200);
     expect(initial.json()).toEqual({
       defaults: { model: 'openrouter/z-ai/glm-latest', thinkingLevel: 'low' },
+      info: {
+        subagents: {
+          defaultModel: 'z-ai/glm-latest',
+          defaultProvider: 'openrouter',
+          defaultThinking: 'medium',
+          maxThinking: 'high',
+          disableThinking: false,
+          overrides: [
+            {
+              agent: 'reviewer',
+              model: 'anthropic/claude-sonnet-5',
+              defaultProvider: null,
+              thinking: 'high',
+              extra: [{ key: 'disabled', value: false }],
+            },
+          ],
+          extra: [{ key: 'modelScope', value: 'all' }],
+        },
+        entries: [
+          { key: 'theme', value: 'dark' },
+          { key: 'packages', value: ['npm:pi-subagents'] },
+          { key: 'searxng', value: { url: 'http://127.0.0.1:8080', apiKey: '[redacted]' } },
+        ],
+      },
     });
+    expect(initial.body).not.toContain('searxng-raw-secret');
 
     const updated = await app.inject({
       method: 'PUT',
@@ -488,6 +527,8 @@ describe('API integration with isolated Herdr Core', () => {
       defaultProvider: 'openrouter',
       defaultModel: 'anthropic/claude-sonnet-5',
       defaultThinkingLevel: 'high',
+      searxng,
+      subagents,
     });
 
     const cleared = await app.inject({
@@ -500,6 +541,8 @@ describe('API integration with isolated Herdr Core', () => {
     const clearedFile = JSON.parse(await readFile(settingsPath, 'utf8'));
     expect(clearedFile.theme).toBe('dark');
     expect(clearedFile.packages).toEqual(['npm:pi-subagents']);
+    expect(clearedFile.searxng).toEqual(searxng);
+    expect(clearedFile.subagents).toEqual(subagents);
     expect(clearedFile.defaultProvider).toBeUndefined();
     expect(clearedFile.defaultModel).toBeUndefined();
     expect(clearedFile.defaultThinkingLevel).toBeUndefined();

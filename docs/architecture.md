@@ -75,36 +75,36 @@ mutation on purpose.
 
 ## Server module map
 
-| File                               | Responsibility                                                                               |
-| ---------------------------------- | -------------------------------------------------------------------------------------------- |
-| `src/server/index.ts`              | Process entry: config, listen, signal handling.                                              |
-| `src/server/app.ts`                | Composition root, zod schemas, hooks, all routes, SSE, error mapping, static hosting.        |
-| `src/server/config.ts`             | `AppConfig`, env parsing, file-root allowlist defaults.                                      |
-| `src/server/herdr.ts`              | Only Herdr Core boundary: CLI adapter, terminal normalization, Pi identity discovery.        |
-| `src/server/repositories.ts`       | Create projects beneath `PROJECTS_ROOT`: Git init, starter commit, GitHub repo, origin push. |
-| `src/server/pi-sessions.ts`        | Pi JSONL discovery, active-branch projection, usage/context math, path authorization.        |
-| `src/server/session-service.ts`    | Live-session mapping, mutation guards, orchestration, bootstrap aggregation.                 |
-| `src/server/session-workspaces.ts` | Per-session worktrees, branches, metadata, archive/activate/remove.                          |
-| `src/server/git.ts`                | Only `git` spawn surface; bounded output, timeouts, exit-code policy.                        |
-| `src/server/git-diff.ts`           | Baseline-relative session patch including untracked files.                                   |
-| `src/server/prompt-attachments.ts` | Decode/stage prompt attachments, format prompt text with paths.                              |
-| `src/server/local-files.ts`        | Read-only allowlisted file reads for `/api/files`.                                           |
-| `src/server/transcript-images.ts`  | Content-addressed store for images embedded in Pi JSONL; serves `/api/images/:id`.           |
-| `src/server/pi-commands.ts`        | Curated Pi command policy; Pi package-resolved prompt-template/skill discovery.              |
-| `src/server/pi-models.ts`          | Parse `pi --list-models --offline` table; TTL cache.                                         |
-| `src/server/pi-settings.ts`        | Read/update Pi global default model/effort in `settings.json`, preserving other keys.        |
-| `src/server/file-watcher.ts`       | chokidar watcher over `piSessionsDir`; emits `changed` / `watch-error`.                      |
-| `src/server/status-monitor.ts`     | Backend status polling that pushes notices when a session stops working.                     |
-| `src/server/push-service.ts`       | VAPID keys, subscription store (`$HURRDURR_STATE_DIR/push`), Web Push delivery.              |
-| `src/server/push-events.ts`        | In-memory device-reported push milestones for `/api/push/events` diagnostics.                |
-| `src/server/errors.ts`             | `ServiceError` and `assertCondition` — the service-layer error vocabulary.                   |
-| `src/shared/types.ts`              | API and transcript contracts shared by server and client.                                    |
-| `src/shared/attachments.ts`        | Attachment and prompt-body limits shared by server schema and composer.                      |
-| `src/shared/file-links.ts`         | Path/link classification shared by `/api/files` and Markdown rendering.                      |
-| `src/shared/images.ts`             | Transcript image ID pattern and `/api/images/:id` URL builder.                               |
-| `src/shared/notifications.ts`      | Settled-status rules, transition tracker, and notice text shared by server and client.       |
-| `src/shared/workspace-paths.ts`    | Display-only workspace-relative path rewriting for tool titles.                              |
-| `src/shared/run-commands.ts`       | Display-only stripping of Pi's leading absolute `cd` wrapper from run titles.                |
+| File                               | Responsibility                                                                                                 |
+| ---------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `src/server/index.ts`              | Process entry: config, listen, signal handling.                                                                |
+| `src/server/app.ts`                | Composition root, zod schemas, hooks, all routes, SSE, error mapping, static hosting.                          |
+| `src/server/config.ts`             | `AppConfig`, env parsing, file-root allowlist defaults.                                                        |
+| `src/server/herdr.ts`              | Only Herdr Core boundary: CLI adapter, terminal normalization, Pi identity discovery.                          |
+| `src/server/repositories.ts`       | Create projects beneath `PROJECTS_ROOT`: Git init, starter commit, GitHub repo, origin push.                   |
+| `src/server/pi-sessions.ts`        | Pi JSONL discovery, active-branch projection, usage/context math, path authorization.                          |
+| `src/server/session-service.ts`    | Live-session mapping, mutation guards, orchestration, bootstrap aggregation.                                   |
+| `src/server/session-workspaces.ts` | Per-session worktrees, branches, metadata, archive/activate/remove.                                            |
+| `src/server/git.ts`                | Only `git` spawn surface; bounded output, timeouts, exit-code policy.                                          |
+| `src/server/git-diff.ts`           | Baseline-relative session patch including untracked files.                                                     |
+| `src/server/prompt-attachments.ts` | Decode/stage prompt attachments, format prompt text with paths.                                                |
+| `src/server/local-files.ts`        | Read-only allowlisted file reads for `/api/files`.                                                             |
+| `src/server/transcript-images.ts`  | Content-addressed store for images embedded in Pi JSONL; serves `/api/images/:id`.                             |
+| `src/server/pi-commands.ts`        | Curated Pi command policy; Pi package-resolved prompt-template/skill discovery.                                |
+| `src/server/pi-models.ts`          | Parse `pi --list-models --offline` table; TTL cache.                                                           |
+| `src/server/pi-settings.ts`        | Read/update Pi default model/effort in `settings.json`; project a read-only, redacted top-level settings view. |
+| `src/server/file-watcher.ts`       | chokidar watcher over `piSessionsDir`; emits `changed` / `watch-error`.                                        |
+| `src/server/status-monitor.ts`     | Backend status polling that pushes notices when a session stops working.                                       |
+| `src/server/push-service.ts`       | VAPID keys, subscription store (`$HURRDURR_STATE_DIR/push`), Web Push delivery.                                |
+| `src/server/push-events.ts`        | In-memory device-reported push milestones for `/api/push/events` diagnostics.                                  |
+| `src/server/errors.ts`             | `ServiceError` and `assertCondition` — the service-layer error vocabulary.                                     |
+| `src/shared/types.ts`              | API and transcript contracts shared by server and client.                                                      |
+| `src/shared/attachments.ts`        | Attachment and prompt-body limits shared by server schema and composer.                                        |
+| `src/shared/file-links.ts`         | Path/link classification shared by `/api/files` and Markdown rendering.                                        |
+| `src/shared/images.ts`             | Transcript image ID pattern and `/api/images/:id` URL builder.                                                 |
+| `src/shared/notifications.ts`      | Settled-status rules, transition tracker, and notice text shared by server and client.                         |
+| `src/shared/workspace-paths.ts`    | Display-only workspace-relative path rewriting for tool titles.                                                |
+| `src/shared/run-commands.ts`       | Display-only stripping of Pi's leading absolute `cd` wrapper from run titles.                                  |
 
 ### `app.ts` — HTTP surface
 
@@ -281,39 +281,39 @@ only place mutation policy lives.
 
 ## HTTP API
 
-| Method | Path                                               | Service call                                                  |
-| ------ | -------------------------------------------------- | ------------------------------------------------------------- |
-| GET    | `/api/health`                                      | inline `{ok:true}`                                            |
-| GET    | `/api/bootstrap`                                   | `service.bootstrap()`                                         |
-| POST   | `/api/projects`                                    | `repositories.create()` (201; validates name, `visibility`)   |
-| GET    | `/api/push/key`                                    | inline `{publicKey}`                                          |
-| POST   | `/api/push/subscriptions`                          | `push.addSubscription()` (idempotent per endpoint)            |
-| DELETE | `/api/push/subscriptions`                          | `push.removeSubscription()`                                   |
-| POST   | `/api/push/test`                                   | `push.send(testNotice())`; 409 with no subscribers            |
-| GET    | `/api/push/events`                                 | `pushEvents.recent()` (device milestones, newest first)       |
-| POST   | `/api/push/events`                                 | `pushEvents.record()` (device milestone report)               |
-| GET    | `/api/files?path&cwd`                              | `files.read()`                                                |
-| GET    | `/api/images/:imageId`                             | `images.read()`; immutable caching                            |
-| GET    | `/api/models`                                      | `models.list()` (never fails)                                 |
-| GET    | `/api/settings`                                    | `settings.read()` (Pi default model and thinking level)       |
-| PUT    | `/api/settings`                                    | `settings.update()` (validated against model catalog)         |
-| GET    | `/api/sessions/live/:paneId?expectedPath`          | `service.liveDetail()`                                        |
-| GET    | `/api/sessions/live/:paneId/commands?expectedPath` | `service.commands()` (curated policy + Pi-resolved resources) |
-| GET    | `/api/sessions/history?path`                       | `service.historyDetail()`                                     |
-| GET    | `/api/sessions/live/:paneId/diff?expectedPath`     | `service.liveDiff()`                                          |
-| GET    | `/api/sessions/history/diff?path`                  | `service.historyDiff()`                                       |
-| POST   | `/api/sessions/history/workspace/archive`          | `service.archiveWorkspace()`                                  |
-| POST   | `/api/sessions/history/delete`                     | `service.deleteSession()`                                     |
-| POST   | `/api/sessions`                                    | `service.create()` (201)                                      |
-| POST   | `/api/sessions/resume`                             | `service.resume()` (201)                                      |
-| POST   | `/api/sessions/live/:paneId/prompt`                | `service.prompt()` (rejects `/` and `!` prompts)              |
-| POST   | `/api/sessions/live/:paneId/command`               | `service.runCommand()` (structured, validated policy)         |
-| POST   | `/api/sessions/live/:paneId/name`                  | `service.rename()`                                            |
-| POST   | `/api/sessions/live/:paneId/model`                 | `service.changeModel()`                                       |
-| POST   | `/api/sessions/live/:paneId/stop`                  | `service.stop()`                                              |
-| POST   | `/api/sessions/live/:paneId/keys`                  | `service.approvalKeys()`                                      |
-| POST   | `/api/sessions/live/:paneId/close`                 | `service.close()`                                             |
-| GET    | `/api/events`                                      | SSE: `ready`, `sessions-changed`, `transcript-changed`        |
+| Method | Path                                               | Service call                                                    |
+| ------ | -------------------------------------------------- | --------------------------------------------------------------- |
+| GET    | `/api/health`                                      | inline `{ok:true}`                                              |
+| GET    | `/api/bootstrap`                                   | `service.bootstrap()`                                           |
+| POST   | `/api/projects`                                    | `repositories.create()` (201; validates name, `visibility`)     |
+| GET    | `/api/push/key`                                    | inline `{publicKey}`                                            |
+| POST   | `/api/push/subscriptions`                          | `push.addSubscription()` (idempotent per endpoint)              |
+| DELETE | `/api/push/subscriptions`                          | `push.removeSubscription()`                                     |
+| POST   | `/api/push/test`                                   | `push.send(testNotice())`; 409 with no subscribers              |
+| GET    | `/api/push/events`                                 | `pushEvents.recent()` (device milestones, newest first)         |
+| POST   | `/api/push/events`                                 | `pushEvents.record()` (device milestone report)                 |
+| GET    | `/api/files?path&cwd`                              | `files.read()`                                                  |
+| GET    | `/api/images/:imageId`                             | `images.read()`; immutable caching                              |
+| GET    | `/api/models`                                      | `models.list()` (never fails)                                   |
+| GET    | `/api/settings`                                    | `{defaults, info}`: editable defaults + read-only redacted view |
+| PUT    | `/api/settings`                                    | `{defaults}`: `settings.update()` (validated against catalog)   |
+| GET    | `/api/sessions/live/:paneId?expectedPath`          | `service.liveDetail()`                                          |
+| GET    | `/api/sessions/live/:paneId/commands?expectedPath` | `service.commands()` (curated policy + Pi-resolved resources)   |
+| GET    | `/api/sessions/history?path`                       | `service.historyDetail()`                                       |
+| GET    | `/api/sessions/live/:paneId/diff?expectedPath`     | `service.liveDiff()`                                            |
+| GET    | `/api/sessions/history/diff?path`                  | `service.historyDiff()`                                         |
+| POST   | `/api/sessions/history/workspace/archive`          | `service.archiveWorkspace()`                                    |
+| POST   | `/api/sessions/history/delete`                     | `service.deleteSession()`                                       |
+| POST   | `/api/sessions`                                    | `service.create()` (201)                                        |
+| POST   | `/api/sessions/resume`                             | `service.resume()` (201)                                        |
+| POST   | `/api/sessions/live/:paneId/prompt`                | `service.prompt()` (rejects `/` and `!` prompts)                |
+| POST   | `/api/sessions/live/:paneId/command`               | `service.runCommand()` (structured, validated policy)           |
+| POST   | `/api/sessions/live/:paneId/name`                  | `service.rename()`                                              |
+| POST   | `/api/sessions/live/:paneId/model`                 | `service.changeModel()`                                         |
+| POST   | `/api/sessions/live/:paneId/stop`                  | `service.stop()`                                                |
+| POST   | `/api/sessions/live/:paneId/keys`                  | `service.approvalKeys()`                                        |
+| POST   | `/api/sessions/live/:paneId/close`                 | `service.close()`                                               |
+| GET    | `/api/events`                                      | SSE: `ready`, `sessions-changed`, `transcript-changed`          |
 
 Error envelope is always `{error:{code,message}}`. Every mutating live request carries
 `expectedPath` so a recycled pane cannot be acted on by mistake.
@@ -329,7 +329,8 @@ Error envelope is always `{error:{code,message}}`. Every mutating live request c
 | `SessionHome.tsx`        | Live/history list, tabs, search, status badges, resume/archive/delete actions.              |
 | `SessionView.tsx`        | Session header, stats/context meter, approval panel, transcript/changes tabs, scroll jumps. |
 | `ModelPicker.tsx`        | Shared fuzzy model combobox + effort select for new and running sessions.                   |
-| `SettingsDialog.tsx`     | Top-level Settings dialog for Pi default model and reasoning effort.                        |
+| `SettingsDialog.tsx`     | Top-level Settings dialog: editable Pi default model/effort + read-only global settings.    |
+| `PiSettingsDetails.tsx`  | Read-only rendering of projected global Pi settings, including the subagents block.         |
 | `model-search.ts`        | Token/subsequence ranking for the model combobox.                                           |
 | `ChangeModelDialog.tsx`  | Live-session model/effort change form, submitted through the API.                           |
 | `PromptComposer.tsx`     | Draft, attachments, slash palette/tooltips, paste, Enter-to-send, stop.                     |
@@ -537,7 +538,13 @@ dist/client/                          # Vite build output served in production
 - Settings writes Pi's global `settings.json` atomically and preserves unrelated keys; a
   non-catalog default model is rejected so Pi cannot silently fall back on startup.
   New sessions with no model override rely on Pi's own defaults, so they pick up the
-  saved settings without extra CLI arguments.
+  saved settings without extra CLI arguments. `GET /api/settings` also returns a read-only
+  `info` projection of top-level global keys plus a typed `subagents` section; it is
+  global-settings-only (project `.pi/settings.json` overrides are not resolved or shown),
+  and every credential-looking key (`apiKey`, `secret`, `token`, `password`, `credential`,
+  `authorization`, `cookie`, `privateKey`) and every `!`-prefixed command value is redacted
+  to `[redacted]` recursively before leaving the backend. `PUT /api/settings` still only
+  mutates default model/thinking level.
 - Client acceptance of a new server response shape is explicit (`isSessionDiff`); stale
   service workers/backends surface as `incompatible_diff_response`.
 - `projectTasks` and `projectSubagents` are memoized on `items`.
@@ -588,7 +595,7 @@ dist/client/                          # Vite build output served in production
 | Transcript scroll jump controls       | `client/SessionView.tsx` (`previousUserMessage`), `client/styles.css` `.scroll-jump-bar`                               |
 | Slash command policy or discovery     | `server/pi-commands.ts`, `server/session-service.ts` `runCommand`, `client/PromptComposer.tsx`                         |
 | Model or effort picker                | `client/ModelPicker.tsx`, `client/ChangeModelDialog.tsx`, `server/session-service.ts` `changeModel`                    |
-| Pi default settings                   | `server/pi-settings.ts`, `client/SettingsDialog.tsx`, `shared/types.ts`                                                |
+| Pi default settings                   | `server/pi-settings.ts`, `client/SettingsDialog.tsx`, `client/PiSettingsDetails.tsx`, `shared/types.ts`                |
 | Tool card presentation                | `client/ToolCall.tsx` (`presentTool`, `COLLAPSIBLE_KINDS`)                                                             |
 | Markdown/link/image policy            | `shared/file-links.ts`, `client/Markdown.tsx`                                                                          |
 | Task or subagent panels               | `client/TaskPanel.tsx`, `client/SubagentPanel.tsx`                                                                     |

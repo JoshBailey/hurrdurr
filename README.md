@@ -91,7 +91,9 @@ and pushes the first commit so it syncs like your other projects.
 Click the model badge in a live session's stats bar to change its model and reasoning
 effort through Pi's own `/model` and `/thinking` commands, so the change persists on the
 session branch. The Settings dialog sets machine-wide defaults for new sessions by writing
-Pi's `settings.json`, so terminal Pi and Hurrdurr share one configuration.
+Pi's `settings.json`, so terminal Pi and Hurrdurr share one configuration. It also shows
+Pi's global settings read-only, including subagent defaults and per-agent model/thinking
+overrides, with credential-looking values redacted.
 
 | Change a live session                                                                                       | Machine-wide Pi defaults                                                               |
 | ----------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
