@@ -492,19 +492,20 @@ Error envelope is always `{error:{code,message}}`. Every mutating live request c
   call `resolveFileLink`; unresolved links degrade to a path chip.
 - Every rendered anchor uses `target="_blank"` with `rel="noopener noreferrer"`, including
   in-page `#fragment` links, so following a link never unloads the app's live transcript view.
-- `MessageCard` marks each article with `data-role`, which is how `SessionView` finds user
-  prompts for the floating `.scroll-jump-bar` pills ("↑ Previous input", "↓ Latest").
-  "Latest" appears past 100px from the bottom and resumes bottom-following; "Previous
-  input" needs the reader to have left that bottom tolerance first, then appears while a
-  prompt sits above the scrolled viewport and targets the closest one, re-measured after
-  each jump so repeated presses step backwards through the conversation. A long answer can
-  push its prompt off the top while the reader is still at the bottom, which is why the
-  jump is gated on having scrolled up. Neither measure is cached by index, so live appends and refreshes cannot
-  desynchronise them, and jumping backwards never resumes bottom-following. The pills are
-  solid, hue-keyed action buttons rather than translucent chrome: pine (`--accent`, matching
-  the user input bubble) for "Previous input" and iris for "Latest", each with ink text and
-  the shared 2px hard bottom edge. Label contrast measures 4.96:1 / 5.88:1 in Rosé Pine Dawn
-  and 9.97:1 / 5.50:1 in Rosé Pine.
+- `MessageCard` marks each article with `data-role`, and answer bubbles use
+  `.assistant-content` (thinking stays in `.message-thinking`, tool cards are separate
+  items). `SessionView` renders a right-gutter `.scroll-nav` rail with three tabs:
+  **Input** (last user input above), **Agent** (last agent answer bubble above), and
+  **Bottom** (bottom of the chat). Upward tabs scan live rects for the closest candidate
+  more than 8px above the scroller top; elements already parked at the 8px tolerance are
+  skipped, so pressing again walks to the previous input or answer. Upward tabs stay
+  available at the bottom when their target is above, while Bottom enables only once the
+  reader is 100px or more from the end and resumes bottom-following. Up jumps never resume
+  bottom-following. No measure is cached by index, so live appends and refreshes cannot
+  desynchronise them. Tabs are solid hue-keyed actions: pine (`--accent`, matching the user
+  input bubble) for Input and Agent, iris for Bottom, each with ink text and the shared
+  2px hard bottom edge; unavailable tabs are dimmed and disabled. Label contrast measures
+  4.96:1 / 5.88:1 in Rosé Pine Dawn and 9.97:1 / 5.50:1 in Rosé Pine.
 
 ## Shared contracts and limits
 
@@ -712,7 +713,7 @@ dist/client/                          # Vite build output served in production
 | SSE events or polling cadence         | `server/app.ts` `/api/events`, `shared/types.ts` `ServerEvent`                                                                                             |
 | URL/selection/history behavior        | `client/App.tsx`                                                                                                                                           |
 | Composer or draft behavior            | `client/PromptComposer.tsx`, `client/command-draft.ts`, `client/useCommandPalette.ts`, `client/SessionView.tsx`, `App.tsx`                                 |
-| Transcript scroll jump controls       | `client/SessionView.tsx` (`previousUserMessage`), `client/styles.css` `.scroll-jump-bar`                                                                   |
+| Transcript scroll navigation controls | `client/SessionView.tsx` (`previousUserInput`, `previousAgentOutput`), `client/styles.css` `.scroll-nav`                                                   |
 | Slash command policy or discovery     | `server/pi-commands.ts`, `server/session-service.ts` `runCommand`, `client/CommandPalette.tsx`, `client/PromptComposer.tsx`, `client/NewSessionDialog.tsx` |
 | Model or effort picker                | `client/ModelPicker.tsx`, `client/ChangeModelDialog.tsx`, `server/session-service.ts` `changeModel`                                                        |
 | Pi default settings                   | `server/pi-settings.ts`, `client/SettingsDialog.tsx`, `client/PiSettingsDetails.tsx`, `shared/types.ts`                                                    |

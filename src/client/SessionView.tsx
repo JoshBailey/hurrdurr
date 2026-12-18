@@ -23,62 +23,56 @@ import { Transcript } from './Transcript';
 
 const number = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 });
 
-/** The offset (px) allowed before a prompt counts as scrolled out of view. */
+/** The offset (px) allowed before a candidate counts as scrolled out of view. */
 const SCROLL_EDGE_TOLERANCE = 8;
 
-/** Prompts in document order, which is also the backward navigation order. */
-function userMessages(element: HTMLElement): HTMLElement[] {
+/** Distance (px) from the bottom that still counts as following live output. */
+const SCROLL_BOTTOM_TOLERANCE = 100;
+
+function isNearBottom(element: HTMLElement): boolean {
+  return element.scrollHeight - element.scrollTop - element.clientHeight < SCROLL_BOTTOM_TOLERANCE;
+}
+
+/** User inputs in document order, which is also the backward navigation order. */
+function userInputs(element: HTMLElement): HTMLElement[] {
   // Role labels are a fixed set, so a class query avoids escaping user-controlled IDs.
   return Array.from(element.querySelectorAll<HTMLElement>('.message[data-role="user"]'));
 }
 
-/**
- * Finds the prompt closest above the visible top edge, which is the next stop when the
- * reader walks backwards through the conversation. Prompts already on screen are not
- * candidates, so re-measuring after a jump targets the one before it: repeated presses
- * step back through earlier prompts instead of re-focusing the prompt now at the top.
- */
-function previousUserMessage(element: HTMLElement): HTMLElement | undefined {
-  // Measuring against the scroller rather than offsetTop keeps this correct regardless of
-  // which ancestor happens to be positioned.
-  const top = element.getBoundingClientRect().top;
-  let target: HTMLElement | undefined;
-  for (const message of userMessages(element)) {
-    if (message.getBoundingClientRect().top - top < -SCROLL_EDGE_TOLERANCE) target = message;
-  }
-  return target;
-}
-
-function assistantResponses(element: HTMLElement): HTMLElement[] {
-  // Only answer bubbles count as responses: `.message-thinking` blocks and separate tool
-  // items must never become jump targets, even when they are taller than the viewport.
+function assistantOutputs(element: HTMLElement): HTMLElement[] {
+  // Only answer bubbles count as agent output: `.message-thinking` blocks and separate
+  // tool items must never become jump targets.
   return Array.from(
     element.querySelectorAll<HTMLElement>('.message[data-role="assistant"] .assistant-content'),
   );
 }
 
 /**
- * Finds the oversized assistant response bubble that currently contains the top of the
- * viewport. Short replies already sit close to the previous prompt, and a response that
- * has scrolled completely past the top edge is no longer the one being read.
+ * Finds the nearest candidate above the visible top edge, which is the next stop when the
+ * reader walks backwards through the conversation. Elements already parked at the top edge
+ * are skipped, so repeated presses step to the previous candidate instead of refocusing
+ * the one now on screen.
  */
-function currentLongAssistantResponse(element: HTMLElement): HTMLElement | undefined {
-  const viewportHeight = element.clientHeight;
-  if (viewportHeight <= 0) return undefined;
+function previousCandidate(
+  element: HTMLElement,
+  candidates: HTMLElement[],
+): HTMLElement | undefined {
+  // Measuring against the scroller rather than offsetTop keeps this correct regardless of
+  // which ancestor happens to be positioned.
   const top = element.getBoundingClientRect().top;
-  const minimumHeight = viewportHeight * 1.5;
   let target: HTMLElement | undefined;
-  for (const response of assistantResponses(element)) {
-    const rect = response.getBoundingClientRect();
-    if (
-      rect.top < top - SCROLL_EDGE_TOLERANCE &&
-      rect.bottom > top &&
-      rect.height >= minimumHeight
-    ) {
-      target = response;
-    }
+  for (const candidate of candidates) {
+    if (candidate.getBoundingClientRect().top - top < -SCROLL_EDGE_TOLERANCE) target = candidate;
   }
   return target;
+}
+
+function previousUserInput(element: HTMLElement): HTMLElement | undefined {
+  return previousCandidate(element, userInputs(element));
+}
+
+function previousAgentOutput(element: HTMLElement): HTMLElement | undefined {
+  return previousCandidate(element, assistantOutputs(element));
 }
 
 function ContextMeter({ usage }: { usage: ContextUsage }) {
@@ -243,9 +237,9 @@ export function SessionView({
     argument: string;
   }>();
   const [view, setView] = useState<'transcript' | 'changes'>('transcript');
-  const [showScrollToLatest, setShowScrollToLatest] = useState(false);
-  const [showScrollToPreviousInput, setShowScrollToPreviousInput] = useState(false);
-  const [showScrollToResponseStart, setShowScrollToResponseStart] = useState(false);
+  const [canJumpToUserInput, setCanJumpToUserInput] = useState(false);
+  const [canJumpToAgentOutput, setCanJumpToAgentOutput] = useState(false);
+  const [canJumpToBottom, setCanJumpToBottom] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const stickToBottom = useRef(true);
   const isLive = summary.kind === 'live';
@@ -286,18 +280,24 @@ export function SessionView({
     onDraftChange?.(value);
   };
 
+  // Side-nav availability mirrors what the reader can actually reach from the current
+  // scroll position: upward controls need a candidate above the top edge, while the
+  // bottom control appears only once they have left the bottom tolerance.
+  const syncScrollControls = (element: HTMLDivElement, nearBottom: boolean) => {
+    setCanJumpToBottom(!nearBottom);
+    setCanJumpToUserInput(previousUserInput(element) !== undefined);
+    setCanJumpToAgentOutput(previousAgentOutput(element) !== undefined);
+  };
+
   useEffect(() => {
     const element = scrollRef.current;
     if (!element || (!showSideBySide && view === 'changes')) return;
     if (stickToBottom.current) {
       element.scrollTop = element.scrollHeight;
-      setShowScrollToLatest(false);
-      setShowScrollToPreviousInput(false);
+      syncScrollControls(element, true);
     } else {
-      setShowScrollToLatest(element.scrollHeight - element.scrollTop - element.clientHeight >= 100);
-      setShowScrollToPreviousInput(previousUserMessage(element) !== undefined);
+      syncScrollControls(element, isNearBottom(element));
     }
-    setShowScrollToResponseStart(currentLongAssistantResponse(element) !== undefined);
   }, [detail, showSideBySide, view]);
 
   useEffect(() => {
@@ -337,48 +337,35 @@ export function SessionView({
     };
   }, [showModelDialog]);
 
-  const scrollToLatest = () => {
+  const scrollToBottom = () => {
     const element = scrollRef.current;
     if (!element) return;
     stickToBottom.current = true;
     element.scrollTop = element.scrollHeight;
-    setShowScrollToLatest(false);
-    setShowScrollToPreviousInput(false);
-    setShowScrollToResponseStart(currentLongAssistantResponse(element) !== undefined);
+    syncScrollControls(element, true);
     element.focus({ preventScroll: true });
   };
 
-  // Deliberately does not resume following the bottom: the reader asked to re-read an
-  // earlier prompt, so new output must not yank them away from it.
-  const scrollToPreviousInput = () => {
+  // Upward reading jumps deliberately do not resume following the bottom, so live output
+  // cannot yank the reader away from an earlier prompt or answer.
+  const scrollToTarget = (target: HTMLElement | undefined) => {
     const element = scrollRef.current;
-    if (!element) return;
-    const message = previousUserMessage(element);
-    if (!message) return;
+    if (!element || !target) return;
     stickToBottom.current = false;
-    const offset = message.getBoundingClientRect().top - element.getBoundingClientRect().top;
+    const offset = target.getBoundingClientRect().top - element.getBoundingClientRect().top;
     element.scrollTop = Math.max(0, element.scrollTop + offset - SCROLL_EDGE_TOLERANCE);
-    setShowScrollToLatest(true);
-    // The prompt that just moved to the top edge is now on screen, so the button stays
-    // only while another prompt is still above it.
-    setShowScrollToPreviousInput(previousUserMessage(element) !== undefined);
-    setShowScrollToResponseStart(currentLongAssistantResponse(element) !== undefined);
+    syncScrollControls(element, isNearBottom(element));
     element.focus({ preventScroll: true });
   };
 
-  // Like the previous-input jump, this is a reading aid: it never resumes bottom-following.
-  const scrollToResponseStart = () => {
+  const scrollToUserInput = () => {
     const element = scrollRef.current;
-    if (!element) return;
-    const response = currentLongAssistantResponse(element);
-    if (!response) return;
-    stickToBottom.current = false;
-    const offset = response.getBoundingClientRect().top - element.getBoundingClientRect().top;
-    element.scrollTop = Math.max(0, element.scrollTop + offset - SCROLL_EDGE_TOLERANCE);
-    setShowScrollToLatest(element.scrollHeight - element.scrollTop - element.clientHeight >= 100);
-    setShowScrollToPreviousInput(previousUserMessage(element) !== undefined);
-    setShowScrollToResponseStart(currentLongAssistantResponse(element) !== undefined);
-    element.focus({ preventScroll: true });
+    if (element) scrollToTarget(previousUserInput(element));
+  };
+
+  const scrollToAgentOutput = () => {
+    const element = scrollRef.current;
+    if (element) scrollToTarget(previousAgentOutput(element));
   };
 
   const run = async (action: () => Promise<unknown>, refresh = true): Promise<boolean> => {
@@ -552,19 +539,9 @@ export function SessionView({
                     tabIndex={0}
                     onScroll={(event) => {
                       const element = event.currentTarget;
-                      const isAtBottom =
-                        element.scrollHeight - element.scrollTop - element.clientHeight < 100;
-                      stickToBottom.current = isAtBottom;
-                      setShowScrollToLatest(!isAtBottom);
-                      // A long answer can push the prompt that caused it off the top while the
-                      // reader is still following the bottom. Jumping back is a response to
-                      // scrolling up, so it stays hidden until they actually leave the bottom.
-                      setShowScrollToPreviousInput(
-                        !isAtBottom && previousUserMessage(element) !== undefined,
-                      );
-                      setShowScrollToResponseStart(
-                        currentLongAssistantResponse(element) !== undefined,
-                      );
+                      const nearBottom = isNearBottom(element);
+                      stickToBottom.current = nearBottom;
+                      syncScrollControls(element, nearBottom);
                     }}
                   >
                     {!detail ? (
@@ -587,40 +564,38 @@ export function SessionView({
                       </>
                     )}
                   </div>
-                  {showScrollToResponseStart && (
-                    <button
-                      className="scroll-jump-button response-start"
-                      type="button"
-                      onClick={scrollToResponseStart}
-                      aria-label="Scroll to start of response"
-                      title="Jump to the start of this response"
-                    >
-                      <span aria-hidden="true">↑</span> Start
-                    </button>
-                  )}
-                  {(showScrollToPreviousInput || showScrollToLatest) && (
-                    <div className="scroll-jump-bar">
-                      {showScrollToPreviousInput && (
-                        <button
-                          className="scroll-jump-button previous-prompt"
-                          type="button"
-                          onClick={scrollToPreviousInput}
-                          aria-label="Scroll to previous user message"
-                          title="Jump to the earlier prompt above this point"
-                        >
-                          <span aria-hidden="true">↑</span> Previous input
-                        </button>
-                      )}
-                      {showScrollToLatest && (
-                        <button
-                          className="scroll-jump-button latest-prompt"
-                          type="button"
-                          onClick={scrollToLatest}
-                          aria-label="Scroll to latest messages"
-                        >
-                          <span aria-hidden="true">↓</span> Latest
-                        </button>
-                      )}
+                  {(canJumpToUserInput || canJumpToAgentOutput || canJumpToBottom) && (
+                    <div className="scroll-nav" role="group" aria-label="Conversation navigation">
+                      <button
+                        className="scroll-nav-button user-input"
+                        type="button"
+                        disabled={!canJumpToUserInput}
+                        onClick={scrollToUserInput}
+                        aria-label="Scroll to last user input"
+                        title="Jump to the last user input above; press again for the previous one"
+                      >
+                        <span aria-hidden="true">↑</span> Input
+                      </button>
+                      <button
+                        className="scroll-nav-button agent-output"
+                        type="button"
+                        disabled={!canJumpToAgentOutput}
+                        onClick={scrollToAgentOutput}
+                        aria-label="Scroll to last agent output"
+                        title="Jump to the last agent output above; press again for the previous one"
+                      >
+                        <span aria-hidden="true">↑</span> Agent
+                      </button>
+                      <button
+                        className="scroll-nav-button chat-bottom"
+                        type="button"
+                        disabled={!canJumpToBottom}
+                        onClick={scrollToBottom}
+                        aria-label="Scroll to bottom of chat"
+                        title="Jump to the bottom of the conversation"
+                      >
+                        <span aria-hidden="true">↓</span> Bottom
+                      </button>
                     </div>
                   )}
                 </div>

@@ -992,91 +992,68 @@ summary:focus-visible,
   height: 100%;
   object-fit: contain;
 }
-.scroll-jump-bar {
+.scroll-nav {
   position: absolute;
   z-index: 2;
-  bottom: 16px;
-  left: 50%;
-  transform: translateX(-50%);
+  top: 50%;
+  right: 0;
+  transform: translateY(-50%);
   display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
+  flex-direction: column;
   gap: 8px;
-  /* Without max-content an absolutely positioned box shrink-wraps into the space right of
-     left:50%, which wraps the two pills onto separate rows on a phone. */
-  width: max-content;
-  max-width: calc(100% - 24px);
 }
-.scroll-jump-button {
+.scroll-nav-button {
   display: inline-flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  min-height: 44px;
-  padding: 0 16px;
+  gap: 0;
+  width: 50px;
+  min-height: 64px;
+  padding: 6px 2px;
   border: 1px solid transparent;
-  border-radius: 999px;
+  border-radius: 14px 0 0 14px;
   background: var(--accent);
   color: var(--accent-ink);
-  font-size: 12px;
+  font-size: 10px;
   font-weight: 750;
+  letter-spacing: 0.04em;
+  line-height: 1.2;
+  text-transform: uppercase;
   white-space: nowrap;
 }
-.scroll-jump-button span {
+.scroll-nav-button span {
   color: inherit;
   font-size: 18px;
   line-height: 1;
 }
-/* Two jump targets, two hues: pine (`--accent`, the same fill as the user input bubble)
-   for stepping back through prompts, iris for the newest content so the two pills never
-   match. Both are solid fills with ink text and the same 2px hard bottom edge the other
-   filled controls use, so they read as actions rather than translucent chrome over the
-   transcript. Declared after `:hover` so the same-specificity hover rule cannot grey out
-   the fills. */
-.scroll-jump-button.previous-prompt {
+.scroll-nav-button:disabled {
+  cursor: default;
+  opacity: 0.42;
+  box-shadow: none;
+}
+/* Upward reading jumps share the pine user-input fill, while the downward bottom jump
+   uses the iris Latest fill. Both keep the solid 2px hard bottom edge other filled
+   controls use, so they read as actions rather than translucent chrome over the gutter. */
+.scroll-nav-button.user-input,
+.scroll-nav-button.agent-output {
   background: var(--accent);
   box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-pine) 65%, var(--shade));
   color: var(--accent-ink);
 }
-.scroll-jump-button.previous-prompt:hover {
+.scroll-nav-button.user-input:hover:not(:disabled),
+.scroll-nav-button.agent-output:hover:not(:disabled) {
   background: var(--accent-hover);
 }
-.scroll-jump-button.latest-prompt {
-  /* A touch of text colour buys AA headroom on the light palette (4.66:1 at pure
-     `--iris-fill`); on the dark palette it only lightens the bright fill. */
+.scroll-nav-button.chat-bottom {
+  /* A touch of text colour buys AA headroom on the light palette; on the dark palette it
+     only lightens the bright fill. */
   background: color-mix(in srgb, var(--iris-fill) 90%, var(--rp-text));
   box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-iris) 65%, var(--shade));
   color: var(--filled-ink);
 }
-.scroll-jump-button.latest-prompt:hover {
+.scroll-nav-button.chat-bottom:hover:not(:disabled) {
   background: color-mix(in srgb, var(--iris-fill) 80%, var(--rp-text));
-}
-/* Docked to the transcript's right gutter so a long answer can offer its own start
-   without adding a third pill to the bottom bar or covering text. Uses the same solid
-   pine action treatment as Previous input. */
-.scroll-jump-button.response-start {
-  position: absolute;
-  z-index: 2;
-  top: 28%;
-  right: 0;
-  flex-direction: column;
-  gap: 0;
-  width: 44px;
-  min-height: 64px;
-  padding: 6px 2px;
-  border-radius: 14px 0 0 14px;
-  background: var(--accent);
-  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-pine) 65%, var(--shade));
-  color: var(--accent-ink);
-  font-size: 10px;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
-.scroll-jump-button.response-start span {
-  font-size: 18px;
-}
-.scroll-jump-button.response-start:hover {
-  background: var(--accent-hover);
 }
 .transcript {
   --assistant-inset: 12vw;
@@ -3721,7 +3698,7 @@ button.subagent-panel-row[aria-expanded='true'] {
 .secondary-button,
 .icon-button,
 .segmented button,
-.scroll-jump-button,
+.scroll-nav-button,
 .copy-button,
 .image-viewer-control,
 .key-grid button,
@@ -3769,7 +3746,7 @@ button.subagent-panel-row[aria-expanded='true'] {
   box-shadow: none;
   transform: translateY(2px);
 }
-.scroll-jump-button:active:not(:disabled) {
+.scroll-nav-button:active:not(:disabled) {
   box-shadow: none;
   transform: translateY(2px);
 }
@@ -3917,7 +3894,7 @@ button.subagent-panel-row[aria-expanded='true'] {
   .desktop-transcript-panel .transcript {
     --assistant-inset: min(12%, 80px);
   }
-  .desktop-transcript-panel .scroll-jump-button.response-start {
+  .desktop-transcript-panel .scroll-nav {
     /* Clear the native scrollbar on desktop while staying in the assistant gutter. */
     right: 16px;
   }

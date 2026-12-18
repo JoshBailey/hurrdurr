@@ -354,14 +354,25 @@ describe('SessionView transcript scrolling', () => {
     return { ...emptyDetail(summary), items };
   }
 
-  function promptTops(scroller: HTMLDivElement): [Element, number][] {
+  function conversationLayout(scroller: HTMLDivElement): [Element, number, number?][] {
     const prompts = Array.from(
       scroller.querySelectorAll<HTMLElement>('.message[data-role="user"]'),
     );
-    return prompts.map((prompt, index) => [prompt, 100 + index * TURN_HEIGHT]);
+    const answers = Array.from(scroller.querySelectorAll<HTMLElement>('.assistant-content'));
+    return [
+      ...prompts.map((prompt, index): [Element, number, number?] => [
+        prompt,
+        100 + index * TURN_HEIGHT,
+      ]),
+      ...answers.map((answer, index): [Element, number, number?] => [
+        answer,
+        100 + index * TURN_HEIGHT + 400,
+        300,
+      ]),
+    ];
   }
 
-  it('jumps to the latest messages and resumes following new content', () => {
+  it('jumps to the bottom of the chat and resumes following new content', () => {
     const summary = liveSession('working');
     const detail = emptyDetail(summary);
     const { rerender } = render(<SessionView summary={summary} detail={detail} {...props()} />);
@@ -373,11 +384,11 @@ describe('SessionView transcript scrolling', () => {
 
     scroller.scrollTop = 200;
     fireEvent.scroll(scroller);
-    const latest = screen.getByRole('button', { name: 'Scroll to latest messages' });
-    fireEvent.click(latest);
+    const bottom = screen.getByRole('button', { name: 'Scroll to bottom of chat' });
+    fireEvent.click(bottom);
 
     expect(scroller.scrollTop).toBe(1200);
-    expect(screen.queryByRole('button', { name: 'Scroll to latest messages' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Scroll to bottom of chat' })).toBeNull();
     expect(document.activeElement).toBe(scroller);
 
     scrollHeight = 1600;
@@ -401,11 +412,11 @@ describe('SessionView transcript scrolling', () => {
     rerender(<SessionView summary={summary} detail={{ ...detail }} {...props()} />);
 
     expect(scroller.scrollTop).toBe(200);
-    expect(screen.getByRole('button', { name: 'Scroll to latest messages' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Scroll to bottom of chat' })).toBeTruthy();
 
     scroller.scrollTop = 1150;
     fireEvent.scroll(scroller);
-    expect(screen.queryByRole('button', { name: 'Scroll to latest messages' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Scroll to bottom of chat' })).toBeNull();
   });
 
   it('walks back through earlier prompts when pressed repeatedly', () => {
@@ -417,24 +428,27 @@ describe('SessionView transcript scrolling', () => {
     }) as HTMLDivElement;
     let scrollHeight = 2400;
     setScrollMetrics(scroller, () => scrollHeight);
-    setLayout(scroller, promptTops(scroller));
+    setLayout(scroller, conversationLayout(scroller));
 
     // Scrolled up far enough to have left the bottom while the newest prompt sits above
     // the top edge.
     scroller.scrollTop = 1800;
     fireEvent.scroll(scroller);
 
-    // Each press parks the next prompt above the top at the 8px tolerance.
-    fireEvent.click(screen.getByRole('button', { name: 'Scroll to previous user message' }));
+    // Each press parks the next prompt at the 8px tolerance, then walks to the previous one.
+    fireEvent.click(screen.getByRole('button', { name: 'Scroll to last user input' }));
     expect(scroller.scrollTop).toBe(1692);
     expect(document.activeElement).toBe(scroller);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Scroll to previous user message' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Scroll to last user input' }));
     expect(scroller.scrollTop).toBe(892);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Scroll to previous user message' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Scroll to last user input' }));
     expect(scroller.scrollTop).toBe(92);
-    expect(screen.queryByRole('button', { name: 'Scroll to previous user message' })).toBeNull();
+    const inputJump = screen.getByRole('button', {
+      name: 'Scroll to last user input',
+    }) as HTMLButtonElement;
+    expect(inputJump.disabled).toBe(true);
 
     // Walking back is a reading aid, not a resume of live following.
     scrollHeight = 2800;
@@ -442,121 +456,91 @@ describe('SessionView transcript scrolling', () => {
     expect(scroller.scrollTop).toBe(92);
   });
 
-  it('only offers the previous-prompt jump once a prompt is above the viewport', () => {
+  it('only enables the user-input jump once an input is above the viewport', () => {
     const summary = liveSession('working');
     render(<SessionView summary={summary} detail={conversationDetail(summary)} {...props()} />);
     const scroller = screen.getByRole('region', {
       name: 'Session transcript',
     }) as HTMLDivElement;
     setScrollMetrics(scroller, () => 2400);
-    setLayout(scroller, promptTops(scroller));
+    setLayout(scroller, conversationLayout(scroller));
 
     // The first prompt is below the top edge, so nothing earlier is off screen above it.
-    // (Not at the bottom either, so the hidden state is not the bottom guard.)
     scroller.scrollTop = 0;
     fireEvent.scroll(scroller);
-    expect(screen.queryByRole('button', { name: 'Scroll to previous user message' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Scroll to latest messages' })).toBeTruthy();
+    const inputJump = screen.getByRole('button', {
+      name: 'Scroll to last user input',
+    }) as HTMLButtonElement;
+    expect(inputJump.disabled).toBe(true);
+    expect(
+      (
+        screen.getByRole('button', {
+          name: 'Scroll to bottom of chat',
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(false);
 
     scroller.scrollTop = 400;
     fireEvent.scroll(scroller);
-    expect(screen.getByRole('button', { name: 'Scroll to previous user message' })).toBeTruthy();
+    expect(inputJump.disabled).toBe(false);
   });
 
-  it('hides the previous-prompt jump until the reader scrolls up from the bottom', () => {
+  it('keeps upward jumps available at the bottom while the bottom jump disables', () => {
     const summary = liveSession('working');
     render(<SessionView summary={summary} detail={conversationDetail(summary)} {...props()} />);
     const scroller = screen.getByRole('region', {
       name: 'Session transcript',
     }) as HTMLDivElement;
     setScrollMetrics(scroller, () => 2400);
-    setLayout(scroller, promptTops(scroller));
+    setLayout(scroller, conversationLayout(scroller));
+    const inputJump = () =>
+      screen.getByRole('button', { name: 'Scroll to last user input' }) as HTMLButtonElement;
+    const bottomJump = () =>
+      screen.getByRole('button', { name: 'Scroll to bottom of chat' }) as HTMLButtonElement;
 
-    // At the bottom the newest prompt is already far above the top edge (a long answer
-    // does that every turn), but the reader has not asked to look back yet.
+    // At the bottom the newest prompt is above the top edge; it stays reachable.
     scroller.scrollTop = 2000;
     fireEvent.scroll(scroller);
-    expect(screen.queryByRole('button', { name: 'Scroll to previous user message' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Scroll to latest messages' })).toBeNull();
+    expect(inputJump().disabled).toBe(false);
+    expect(bottomJump().disabled).toBe(true);
 
     // A nudge inside the 100px bottom tolerance still counts as following the bottom.
     scroller.scrollTop = 1950;
     fireEvent.scroll(scroller);
-    expect(screen.queryByRole('button', { name: 'Scroll to previous user message' })).toBeNull();
+    expect(inputJump().disabled).toBe(false);
+    expect(bottomJump().disabled).toBe(true);
 
-    // Once the reader is clearly scrolled up, the jump appears.
+    // Once the reader is clearly scrolled up, the bottom jump enables.
     scroller.scrollTop = 1900;
     fireEvent.scroll(scroller);
-    expect(screen.getByRole('button', { name: 'Scroll to previous user message' })).toBeTruthy();
+    expect(bottomJump().disabled).toBe(false);
   });
 
-  it('offers a response-start jump deep inside a long answer', () => {
-    const summary = liveSession('working');
-    const detail = conversationDetail(summary, 1);
-    render(<SessionView summary={summary} detail={detail} {...props()} />);
-    const scroller = screen.getByRole('region', {
-      name: 'Session transcript',
-    }) as HTMLDivElement;
-    setScrollMetrics(scroller, () => 2400);
-    const prompt = scroller.querySelector<HTMLElement>('.message[data-role="user"]');
-    const answer = scroller.querySelector<HTMLElement>('.assistant-content');
-    if (!prompt || !answer) throw new Error('Expected a prompt and answer');
-    setLayout(scroller, [
-      [prompt, 100],
-      [answer, 200, 1600],
-    ]);
-
-    scroller.scrollTop = 800;
-    fireEvent.scroll(scroller);
-    const jump = screen.getByRole('button', { name: 'Scroll to start of response' });
-    fireEvent.click(jump);
-
-    // The answer's top lands at the 8px reading tolerance, so the control retires and the
-    // previous-input jump remains for earlier context.
-    expect(scroller.scrollTop).toBe(192);
-    expect(screen.queryByRole('button', { name: 'Scroll to start of response' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Scroll to previous user message' })).toBeTruthy();
-    expect(document.activeElement).toBe(scroller);
-  });
-
-  it('keeps the response-start jump hidden for short answers and past the answer', () => {
+  it('walks back through agent outputs when pressed repeatedly', () => {
     const summary = liveSession('working');
     const detail = conversationDetail(summary, 2);
     render(<SessionView summary={summary} detail={detail} {...props()} />);
     const scroller = screen.getByRole('region', {
       name: 'Session transcript',
     }) as HTMLDivElement;
-    setScrollMetrics(scroller, () => 2800);
-    const [prompt, nextPrompt] = Array.from(
-      scroller.querySelectorAll<HTMLElement>('.message[data-role="user"]'),
-    );
-    const [answer, nextAnswer] = Array.from(
-      scroller.querySelectorAll<HTMLElement>('.assistant-content'),
-    );
-    if (!prompt || !answer || !nextPrompt || !nextAnswer) {
-      throw new Error('Expected two turns');
-    }
-    // The first answer fills the viewport top but is not tall enough to count as long.
-    setLayout(scroller, [
-      [prompt, 100],
-      [answer, 200, 500],
-      [nextPrompt, 800],
-      [nextAnswer, 900],
-    ]);
-    scroller.scrollTop = 400;
-    fireEvent.scroll(scroller);
-    expect(screen.queryByRole('button', { name: 'Scroll to start of response' })).toBeNull();
+    setScrollMetrics(scroller, () => 2400);
+    setLayout(scroller, conversationLayout(scroller));
+    const agentJump = () =>
+      screen.getByRole('button', { name: 'Scroll to last agent output' }) as HTMLButtonElement;
 
-    // A tall answer that has fully scrolled past the top edge is no longer being read.
-    setLayout(scroller, [
-      [prompt, 100],
-      [answer, 200, 1600],
-      [nextPrompt, 1900],
-      [nextAnswer, 2000],
-    ]);
-    scroller.scrollTop = 2200;
+    // Inside the newest answer: the first press reaches its start.
+    scroller.scrollTop = 1400;
     fireEvent.scroll(scroller);
-    expect(screen.queryByRole('button', { name: 'Scroll to start of response' })).toBeNull();
+    expect(agentJump().disabled).toBe(false);
+    fireEvent.click(agentJump());
+    expect(scroller.scrollTop).toBe(1292);
+    expect(document.activeElement).toBe(scroller);
+
+    // Already at the top: the next press steps to the earlier answer.
+    expect(agentJump().disabled).toBe(false);
+    fireEvent.click(agentJump());
+    expect(scroller.scrollTop).toBe(492);
+    expect(agentJump().disabled).toBe(true);
   });
 
   it('targets the answer bubble instead of earlier thinking in the same message', () => {
@@ -598,18 +582,68 @@ describe('SessionView transcript scrolling', () => {
       [message, 200, 2000],
       [answer, 1000, 1200],
     ]);
+    const agentJump = () =>
+      screen.getByRole('button', { name: 'Scroll to last agent output' }) as HTMLButtonElement;
 
     // Scrolled inside thinking only: the tall message must not trigger a thinking jump.
     scroller.scrollTop = 400;
     fireEvent.scroll(scroller);
-    expect(screen.queryByRole('button', { name: 'Scroll to start of response' })).toBeNull();
+    expect(agentJump().disabled).toBe(true);
 
     // Inside the answer, the jump lands on the answer bubble's top, not the message top.
     scroller.scrollTop = 1300;
     fireEvent.scroll(scroller);
-    fireEvent.click(screen.getByRole('button', { name: 'Scroll to start of response' }));
+    fireEvent.click(agentJump());
     expect(scroller.scrollTop).toBe(992);
-    expect(screen.queryByRole('button', { name: 'Scroll to start of response' })).toBeNull();
+    expect(agentJump().disabled).toBe(true);
+  });
+
+  it('ignores tool cards when choosing an agent output', () => {
+    const summary = liveSession('working');
+    const detail: SessionDetail = {
+      ...emptyDetail(summary),
+      items: [
+        {
+          id: 'q1',
+          type: 'message',
+          role: 'user',
+          content: [{ type: 'text', text: 'Question' }],
+          timestamp: 1,
+        },
+        {
+          id: 't1',
+          type: 'tool',
+          callId: 'call-1',
+          name: 'read',
+          arguments: { path: 'src/client/SessionView.tsx' },
+          timestamp: 2,
+          status: 'completed',
+          result: [{ type: 'text', text: 'output' }],
+        },
+      ],
+    };
+    render(<SessionView summary={summary} detail={detail} {...props()} />);
+    const scroller = screen.getByRole('region', {
+      name: 'Session transcript',
+    }) as HTMLDivElement;
+    setScrollMetrics(scroller, () => 2400);
+    const prompt = scroller.querySelector<HTMLElement>('.message[data-role="user"]');
+    const tool = scroller.querySelector<HTMLElement>('.tool-call');
+    if (!prompt || !tool) throw new Error('Expected prompt and tool');
+    setLayout(scroller, [
+      [prompt, 100],
+      [tool, 600, 1200],
+    ]);
+
+    scroller.scrollTop = 800;
+    fireEvent.scroll(scroller);
+    expect(
+      (
+        screen.getByRole('button', {
+          name: 'Scroll to last agent output',
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true);
   });
 });
 
