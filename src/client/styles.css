@@ -1000,7 +1000,12 @@ summary:focus-visible,
   transform: translateY(-50%);
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
+}
+.scroll-nav-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
 .scroll-nav-button {
   display: inline-flex;
@@ -1009,7 +1014,7 @@ summary:focus-visible,
   justify-content: center;
   gap: 0;
   width: 50px;
-  min-height: 64px;
+  min-height: 56px;
   padding: 6px 2px;
   border: 1px solid transparent;
   border-radius: 14px 0 0 14px;
@@ -1032,9 +1037,9 @@ summary:focus-visible,
   opacity: 0.42;
   box-shadow: none;
 }
-/* Upward reading jumps share the pine user-input fill, while the downward bottom jump
-   uses the iris Latest fill. Both keep the solid 2px hard bottom edge other filled
-   controls use, so they read as actions rather than translucent chrome over the gutter. */
+/* Input and Agent tabs share the pine user-input fill in both directions, while the
+   bottom jump uses the iris Latest fill. All keep the solid 2px hard bottom edge other
+   filled controls use, so they read as actions rather than translucent chrome. */
 .scroll-nav-button.user-input,
 .scroll-nav-button.agent-output {
   background: var(--accent);

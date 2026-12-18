@@ -436,24 +436,52 @@ describe('SessionView transcript scrolling', () => {
     fireEvent.scroll(scroller);
 
     // Each press parks the next prompt at the 8px tolerance, then walks to the previous one.
-    fireEvent.click(screen.getByRole('button', { name: 'Scroll to last user input' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Scroll to previous user input' }));
     expect(scroller.scrollTop).toBe(1692);
     expect(document.activeElement).toBe(scroller);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Scroll to last user input' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Scroll to previous user input' }));
     expect(scroller.scrollTop).toBe(892);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Scroll to last user input' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Scroll to previous user input' }));
     expect(scroller.scrollTop).toBe(92);
-    const inputJump = screen.getByRole('button', {
-      name: 'Scroll to last user input',
+    const previousInput = screen.getByRole('button', {
+      name: 'Scroll to previous user input',
     }) as HTMLButtonElement;
-    expect(inputJump.disabled).toBe(true);
+    expect(previousInput.disabled).toBe(true);
 
     // Walking back is a reading aid, not a resume of live following.
     scrollHeight = 2800;
     rerender(<SessionView summary={summary} detail={{ ...detail }} {...props()} />);
     expect(scroller.scrollTop).toBe(92);
+  });
+
+  it('walks forward through later prompts when pressed repeatedly', () => {
+    const summary = liveSession('working');
+    const detail = conversationDetail(summary, 3);
+    render(<SessionView summary={summary} detail={detail} {...props()} />);
+    const scroller = screen.getByRole('region', {
+      name: 'Session transcript',
+    }) as HTMLDivElement;
+    setScrollMetrics(scroller, () => 2400);
+    setLayout(scroller, conversationLayout(scroller));
+    const nextInput = () =>
+      screen.getByRole('button', { name: 'Scroll to next user input' }) as HTMLButtonElement;
+
+    scroller.scrollTop = 0;
+    fireEvent.scroll(scroller);
+    expect(nextInput().disabled).toBe(false);
+
+    fireEvent.click(nextInput());
+    expect(scroller.scrollTop).toBe(92);
+    expect(document.activeElement).toBe(scroller);
+
+    fireEvent.click(nextInput());
+    expect(scroller.scrollTop).toBe(892);
+
+    fireEvent.click(nextInput());
+    expect(scroller.scrollTop).toBe(1692);
+    expect(nextInput().disabled).toBe(true);
   });
 
   it('only enables the user-input jump once an input is above the viewport', () => {
@@ -468,10 +496,17 @@ describe('SessionView transcript scrolling', () => {
     // The first prompt is below the top edge, so nothing earlier is off screen above it.
     scroller.scrollTop = 0;
     fireEvent.scroll(scroller);
-    const inputJump = screen.getByRole('button', {
-      name: 'Scroll to last user input',
+    const previousInput = screen.getByRole('button', {
+      name: 'Scroll to previous user input',
     }) as HTMLButtonElement;
-    expect(inputJump.disabled).toBe(true);
+    expect(previousInput.disabled).toBe(true);
+    expect(
+      (
+        screen.getByRole('button', {
+          name: 'Scroll to next user input',
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(false);
     expect(
       (
         screen.getByRole('button', {
@@ -482,7 +517,7 @@ describe('SessionView transcript scrolling', () => {
 
     scroller.scrollTop = 400;
     fireEvent.scroll(scroller);
-    expect(inputJump.disabled).toBe(false);
+    expect(previousInput.disabled).toBe(false);
   });
 
   it('keeps upward jumps available at the bottom while the bottom jump disables', () => {
@@ -493,21 +528,24 @@ describe('SessionView transcript scrolling', () => {
     }) as HTMLDivElement;
     setScrollMetrics(scroller, () => 2400);
     setLayout(scroller, conversationLayout(scroller));
-    const inputJump = () =>
-      screen.getByRole('button', { name: 'Scroll to last user input' }) as HTMLButtonElement;
+    const previousInput = () =>
+      screen.getByRole('button', { name: 'Scroll to previous user input' }) as HTMLButtonElement;
+    const nextInput = () =>
+      screen.getByRole('button', { name: 'Scroll to next user input' }) as HTMLButtonElement;
     const bottomJump = () =>
       screen.getByRole('button', { name: 'Scroll to bottom of chat' }) as HTMLButtonElement;
 
     // At the bottom the newest prompt is above the top edge; it stays reachable.
     scroller.scrollTop = 2000;
     fireEvent.scroll(scroller);
-    expect(inputJump().disabled).toBe(false);
+    expect(previousInput().disabled).toBe(false);
+    expect(nextInput().disabled).toBe(true);
     expect(bottomJump().disabled).toBe(true);
 
     // A nudge inside the 100px bottom tolerance still counts as following the bottom.
     scroller.scrollTop = 1950;
     fireEvent.scroll(scroller);
-    expect(inputJump().disabled).toBe(false);
+    expect(previousInput().disabled).toBe(false);
     expect(bottomJump().disabled).toBe(true);
 
     // Once the reader is clearly scrolled up, the bottom jump enables.
@@ -525,22 +563,50 @@ describe('SessionView transcript scrolling', () => {
     }) as HTMLDivElement;
     setScrollMetrics(scroller, () => 2400);
     setLayout(scroller, conversationLayout(scroller));
-    const agentJump = () =>
-      screen.getByRole('button', { name: 'Scroll to last agent output' }) as HTMLButtonElement;
+    const previousAgent = () =>
+      screen.getByRole('button', { name: 'Scroll to previous agent output' }) as HTMLButtonElement;
 
     // Inside the newest answer: the first press reaches its start.
     scroller.scrollTop = 1400;
     fireEvent.scroll(scroller);
-    expect(agentJump().disabled).toBe(false);
-    fireEvent.click(agentJump());
+    expect(previousAgent().disabled).toBe(false);
+    fireEvent.click(previousAgent());
     expect(scroller.scrollTop).toBe(1292);
     expect(document.activeElement).toBe(scroller);
 
     // Already at the top: the next press steps to the earlier answer.
-    expect(agentJump().disabled).toBe(false);
-    fireEvent.click(agentJump());
+    expect(previousAgent().disabled).toBe(false);
+    fireEvent.click(previousAgent());
     expect(scroller.scrollTop).toBe(492);
-    expect(agentJump().disabled).toBe(true);
+    expect(previousAgent().disabled).toBe(true);
+  });
+
+  it('walks forward through later agent outputs when pressed repeatedly', () => {
+    const summary = liveSession('working');
+    const detail = conversationDetail(summary, 3);
+    render(<SessionView summary={summary} detail={detail} {...props()} />);
+    const scroller = screen.getByRole('region', {
+      name: 'Session transcript',
+    }) as HTMLDivElement;
+    setScrollMetrics(scroller, () => 2400);
+    setLayout(scroller, conversationLayout(scroller));
+    const nextAgent = () =>
+      screen.getByRole('button', { name: 'Scroll to next agent output' }) as HTMLButtonElement;
+
+    scroller.scrollTop = 0;
+    fireEvent.scroll(scroller);
+    expect(nextAgent().disabled).toBe(false);
+
+    fireEvent.click(nextAgent());
+    expect(scroller.scrollTop).toBe(492);
+    expect(document.activeElement).toBe(scroller);
+
+    fireEvent.click(nextAgent());
+    expect(scroller.scrollTop).toBe(1292);
+
+    fireEvent.click(nextAgent());
+    expect(scroller.scrollTop).toBe(2092);
+    expect(nextAgent().disabled).toBe(true);
   });
 
   it('targets the answer bubble instead of earlier thinking in the same message', () => {
@@ -582,20 +648,26 @@ describe('SessionView transcript scrolling', () => {
       [message, 200, 2000],
       [answer, 1000, 1200],
     ]);
-    const agentJump = () =>
-      screen.getByRole('button', { name: 'Scroll to last agent output' }) as HTMLButtonElement;
+    const previousAgent = () =>
+      screen.getByRole('button', { name: 'Scroll to previous agent output' }) as HTMLButtonElement;
+    const nextAgent = () =>
+      screen.getByRole('button', { name: 'Scroll to next agent output' }) as HTMLButtonElement;
 
-    // Scrolled inside thinking only: the tall message must not trigger a thinking jump.
+    // Scrolled inside thinking only: the tall message must not trigger a thinking jump,
+    // but the answer below is still reachable with Next.
     scroller.scrollTop = 400;
     fireEvent.scroll(scroller);
-    expect(agentJump().disabled).toBe(true);
+    expect(previousAgent().disabled).toBe(true);
+    expect(nextAgent().disabled).toBe(false);
 
-    // Inside the answer, the jump lands on the answer bubble's top, not the message top.
+    // Inside the answer, Previous lands on the answer bubble's top, not the message top.
     scroller.scrollTop = 1300;
     fireEvent.scroll(scroller);
-    fireEvent.click(agentJump());
+    expect(previousAgent().disabled).toBe(false);
+    fireEvent.click(previousAgent());
     expect(scroller.scrollTop).toBe(992);
-    expect(agentJump().disabled).toBe(true);
+    expect(previousAgent().disabled).toBe(true);
+    expect(nextAgent().disabled).toBe(true);
   });
 
   it('ignores tool cards when choosing an agent output', () => {
@@ -640,7 +712,14 @@ describe('SessionView transcript scrolling', () => {
     expect(
       (
         screen.getByRole('button', {
-          name: 'Scroll to last agent output',
+          name: 'Scroll to previous agent output',
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true);
+    expect(
+      (
+        screen.getByRole('button', {
+          name: 'Scroll to next agent output',
         }) as HTMLButtonElement
       ).disabled,
     ).toBe(true);

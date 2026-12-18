@@ -494,18 +494,20 @@ Error envelope is always `{error:{code,message}}`. Every mutating live request c
   in-page `#fragment` links, so following a link never unloads the app's live transcript view.
 - `MessageCard` marks each article with `data-role`, and answer bubbles use
   `.assistant-content` (thinking stays in `.message-thinking`, tool cards are separate
-  items). `SessionView` renders a right-gutter `.scroll-nav` rail with three tabs:
-  **Input** (last user input above), **Agent** (last agent answer bubble above), and
-  **Bottom** (bottom of the chat). Upward tabs scan live rects for the closest candidate
-  more than 8px above the scroller top; elements already parked at the 8px tolerance are
-  skipped, so pressing again walks to the previous input or answer. Upward tabs stay
-  available at the bottom when their target is above, while Bottom enables only once the
-  reader is 100px or more from the end and resumes bottom-following. Up jumps never resume
+  items). `SessionView` renders a right-gutter `.scroll-nav` rail with three groups:
+  **Input** previous/next, **Agent** previous/next, and **Bottom** (bottom of the chat).
+  Input targets user messages and Agent targets `.assistant-content` answer bubbles
+  (never thinking or tool cards). Each direction scans live rects: Previous picks the last
+  candidate more than 8px above the scroller top and Next picks the first candidate more
+  than 8px below it, so a target parked at the 8px reading tolerance is skipped in both
+  directions and repeated presses keep walking. Input and Agent jumps never resume
+  bottom-following, and both directions stay available at the bottom when their target
+  exists; Bottom enables only once the reader is 100px or more from the end and resumes
   bottom-following. No measure is cached by index, so live appends and refreshes cannot
   desynchronise them. Tabs are solid hue-keyed actions: pine (`--accent`, matching the user
-  input bubble) for Input and Agent, iris for Bottom, each with ink text and the shared
-  2px hard bottom edge; unavailable tabs are dimmed and disabled. Label contrast measures
-  4.96:1 / 5.88:1 in Rosé Pine Dawn and 9.97:1 / 5.50:1 in Rosé Pine.
+  input bubble) for the Input and Agent pairs, iris for Bottom, each with ink text and the
+  shared 2px hard bottom edge; unavailable tabs are dimmed and disabled. Label contrast
+  measures 4.96:1 / 5.88:1 in Rosé Pine Dawn and 9.97:1 / 5.50:1 in Rosé Pine.
 
 ## Shared contracts and limits
 
@@ -713,7 +715,7 @@ dist/client/                          # Vite build output served in production
 | SSE events or polling cadence         | `server/app.ts` `/api/events`, `shared/types.ts` `ServerEvent`                                                                                             |
 | URL/selection/history behavior        | `client/App.tsx`                                                                                                                                           |
 | Composer or draft behavior            | `client/PromptComposer.tsx`, `client/command-draft.ts`, `client/useCommandPalette.ts`, `client/SessionView.tsx`, `App.tsx`                                 |
-| Transcript scroll navigation controls | `client/SessionView.tsx` (`previousUserInput`, `previousAgentOutput`), `client/styles.css` `.scroll-nav`                                                   |
+| Transcript scroll navigation controls | `client/SessionView.tsx` (`candidateTargets`, `userInputTargets`, `agentOutputTargets`), `client/styles.css` `.scroll-nav`                                 |
 | Slash command policy or discovery     | `server/pi-commands.ts`, `server/session-service.ts` `runCommand`, `client/CommandPalette.tsx`, `client/PromptComposer.tsx`, `client/NewSessionDialog.tsx` |
 | Model or effort picker                | `client/ModelPicker.tsx`, `client/ChangeModelDialog.tsx`, `server/session-service.ts` `changeModel`                                                        |
 | Pi default settings                   | `server/pi-settings.ts`, `client/SettingsDialog.tsx`, `client/PiSettingsDetails.tsx`, `shared/types.ts`                                                    |

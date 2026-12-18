@@ -33,7 +33,30 @@ function isNearBottom(element: HTMLElement): boolean {
   return element.scrollHeight - element.scrollTop - element.clientHeight < SCROLL_BOTTOM_TOLERANCE;
 }
 
-/** User inputs in document order, which is also the backward navigation order. */
+type ScrollDirection = 'previous' | 'next';
+
+interface CandidateTargets {
+  previous?: HTMLElement;
+  next?: HTMLElement;
+}
+
+interface ScrollNavAvailability {
+  previousUserInput: boolean;
+  nextUserInput: boolean;
+  previousAgentOutput: boolean;
+  nextAgentOutput: boolean;
+  bottom: boolean;
+}
+
+const EMPTY_SCROLL_NAV: ScrollNavAvailability = {
+  previousUserInput: false,
+  nextUserInput: false,
+  previousAgentOutput: false,
+  nextAgentOutput: false,
+  bottom: false,
+};
+
+/** User inputs in document order. */
 function userInputs(element: HTMLElement): HTMLElement[] {
   // Role labels are a fixed set, so a class query avoids escaping user-controlled IDs.
   return Array.from(element.querySelectorAll<HTMLElement>('.message[data-role="user"]'));
@@ -48,31 +71,30 @@ function assistantOutputs(element: HTMLElement): HTMLElement[] {
 }
 
 /**
- * Finds the nearest candidate above the visible top edge, which is the next stop when the
- * reader walks backwards through the conversation. Elements already parked at the top edge
- * are skipped, so repeated presses step to the previous candidate instead of refocusing
- * the one now on screen.
+ * Finds the nearest candidates on either side of the viewport top. A target parked at the
+ * 8px reading tolerance is skipped by both directions, so repeated presses keep walking
+ * to the previous or next candidate instead of refocusing the element already on screen.
  */
-function previousCandidate(
-  element: HTMLElement,
-  candidates: HTMLElement[],
-): HTMLElement | undefined {
+function candidateTargets(element: HTMLElement, candidates: HTMLElement[]): CandidateTargets {
   // Measuring against the scroller rather than offsetTop keeps this correct regardless of
   // which ancestor happens to be positioned.
   const top = element.getBoundingClientRect().top;
-  let target: HTMLElement | undefined;
+  let previous: HTMLElement | undefined;
+  let next: HTMLElement | undefined;
   for (const candidate of candidates) {
-    if (candidate.getBoundingClientRect().top - top < -SCROLL_EDGE_TOLERANCE) target = candidate;
+    const offset = candidate.getBoundingClientRect().top - top;
+    if (offset < -SCROLL_EDGE_TOLERANCE) previous = candidate;
+    if (!next && offset > SCROLL_EDGE_TOLERANCE) next = candidate;
   }
-  return target;
+  return { previous, next };
 }
 
-function previousUserInput(element: HTMLElement): HTMLElement | undefined {
-  return previousCandidate(element, userInputs(element));
+function userInputTargets(element: HTMLElement): CandidateTargets {
+  return candidateTargets(element, userInputs(element));
 }
 
-function previousAgentOutput(element: HTMLElement): HTMLElement | undefined {
-  return previousCandidate(element, assistantOutputs(element));
+function agentOutputTargets(element: HTMLElement): CandidateTargets {
+  return candidateTargets(element, assistantOutputs(element));
 }
 
 function ContextMeter({ usage }: { usage: ContextUsage }) {
@@ -237,9 +259,7 @@ export function SessionView({
     argument: string;
   }>();
   const [view, setView] = useState<'transcript' | 'changes'>('transcript');
-  const [canJumpToUserInput, setCanJumpToUserInput] = useState(false);
-  const [canJumpToAgentOutput, setCanJumpToAgentOutput] = useState(false);
-  const [canJumpToBottom, setCanJumpToBottom] = useState(false);
+  const [scrollNav, setScrollNav] = useState<ScrollNavAvailability>(EMPTY_SCROLL_NAV);
   const scrollRef = useRef<HTMLDivElement>(null);
   const stickToBottom = useRef(true);
   const isLive = summary.kind === 'live';
@@ -281,12 +301,18 @@ export function SessionView({
   };
 
   // Side-nav availability mirrors what the reader can actually reach from the current
-  // scroll position: upward controls need a candidate above the top edge, while the
-  // bottom control appears only once they have left the bottom tolerance.
+  // scroll position in both directions, while Bottom appears only once they have left the
+  // bottom tolerance.
   const syncScrollControls = (element: HTMLDivElement, nearBottom: boolean) => {
-    setCanJumpToBottom(!nearBottom);
-    setCanJumpToUserInput(previousUserInput(element) !== undefined);
-    setCanJumpToAgentOutput(previousAgentOutput(element) !== undefined);
+    const inputs = userInputTargets(element);
+    const outputs = agentOutputTargets(element);
+    setScrollNav({
+      previousUserInput: inputs.previous !== undefined,
+      nextUserInput: inputs.next !== undefined,
+      previousAgentOutput: outputs.previous !== undefined,
+      nextAgentOutput: outputs.next !== undefined,
+      bottom: !nearBottom,
+    });
   };
 
   useEffect(() => {
@@ -358,14 +384,14 @@ export function SessionView({
     element.focus({ preventScroll: true });
   };
 
-  const scrollToUserInput = () => {
+  const scrollToUserInput = (direction: ScrollDirection) => {
     const element = scrollRef.current;
-    if (element) scrollToTarget(previousUserInput(element));
+    if (element) scrollToTarget(userInputTargets(element)[direction]);
   };
 
-  const scrollToAgentOutput = () => {
+  const scrollToAgentOutput = (direction: ScrollDirection) => {
     const element = scrollRef.current;
-    if (element) scrollToTarget(previousAgentOutput(element));
+    if (element) scrollToTarget(agentOutputTargets(element)[direction]);
   };
 
   const run = async (action: () => Promise<unknown>, refresh = true): Promise<boolean> => {
@@ -430,6 +456,12 @@ export function SessionView({
     if (applied) setShowModelDialog(false);
   };
   const canRename = isLive && summary.status !== 'blocked' && summary.status !== 'unknown';
+  const showScrollNav =
+    scrollNav.previousUserInput ||
+    scrollNav.nextUserInput ||
+    scrollNav.previousAgentOutput ||
+    scrollNav.nextAgentOutput ||
+    scrollNav.bottom;
 
   return (
     <main className={`session-view${desktop ? ' desktop-session-view' : ''}`}>
@@ -564,32 +596,64 @@ export function SessionView({
                       </>
                     )}
                   </div>
-                  {(canJumpToUserInput || canJumpToAgentOutput || canJumpToBottom) && (
+                  {showScrollNav && (
                     <div className="scroll-nav" role="group" aria-label="Conversation navigation">
-                      <button
-                        className="scroll-nav-button user-input"
-                        type="button"
-                        disabled={!canJumpToUserInput}
-                        onClick={scrollToUserInput}
-                        aria-label="Scroll to last user input"
-                        title="Jump to the last user input above; press again for the previous one"
+                      <div
+                        className="scroll-nav-group"
+                        role="group"
+                        aria-label="User input navigation"
                       >
-                        <span aria-hidden="true">↑</span> Input
-                      </button>
-                      <button
-                        className="scroll-nav-button agent-output"
-                        type="button"
-                        disabled={!canJumpToAgentOutput}
-                        onClick={scrollToAgentOutput}
-                        aria-label="Scroll to last agent output"
-                        title="Jump to the last agent output above; press again for the previous one"
+                        <button
+                          className="scroll-nav-button user-input"
+                          type="button"
+                          disabled={!scrollNav.previousUserInput}
+                          onClick={() => scrollToUserInput('previous')}
+                          aria-label="Scroll to previous user input"
+                          title="Jump to the previous user input above; press again for the one before it"
+                        >
+                          <span aria-hidden="true">↑</span> Input
+                        </button>
+                        <button
+                          className="scroll-nav-button user-input"
+                          type="button"
+                          disabled={!scrollNav.nextUserInput}
+                          onClick={() => scrollToUserInput('next')}
+                          aria-label="Scroll to next user input"
+                          title="Jump to the next user input below; press again for the one after it"
+                        >
+                          <span aria-hidden="true">↓</span> Input
+                        </button>
+                      </div>
+                      <div
+                        className="scroll-nav-group"
+                        role="group"
+                        aria-label="Agent output navigation"
                       >
-                        <span aria-hidden="true">↑</span> Agent
-                      </button>
+                        <button
+                          className="scroll-nav-button agent-output"
+                          type="button"
+                          disabled={!scrollNav.previousAgentOutput}
+                          onClick={() => scrollToAgentOutput('previous')}
+                          aria-label="Scroll to previous agent output"
+                          title="Jump to the previous agent output above; press again for the one before it"
+                        >
+                          <span aria-hidden="true">↑</span> Agent
+                        </button>
+                        <button
+                          className="scroll-nav-button agent-output"
+                          type="button"
+                          disabled={!scrollNav.nextAgentOutput}
+                          onClick={() => scrollToAgentOutput('next')}
+                          aria-label="Scroll to next agent output"
+                          title="Jump to the next agent output below; press again for the one after it"
+                        >
+                          <span aria-hidden="true">↓</span> Agent
+                        </button>
+                      </div>
                       <button
                         className="scroll-nav-button chat-bottom"
                         type="button"
-                        disabled={!canJumpToBottom}
+                        disabled={!scrollNav.bottom}
                         onClick={scrollToBottom}
                         aria-label="Scroll to bottom of chat"
                         title="Jump to the bottom of the conversation"
