@@ -498,7 +498,8 @@ describe('SessionView transcript scrolling', () => {
       name: 'Session transcript',
     }) as HTMLDivElement;
     setScrollMetrics(scroller, () => 2400);
-    const [prompt, answer] = Array.from(scroller.querySelectorAll<HTMLElement>('.message'));
+    const prompt = scroller.querySelector<HTMLElement>('.message[data-role="user"]');
+    const answer = scroller.querySelector<HTMLElement>('.assistant-content');
     if (!prompt || !answer) throw new Error('Expected a prompt and answer');
     setLayout(scroller, [
       [prompt, 100],
@@ -526,8 +527,11 @@ describe('SessionView transcript scrolling', () => {
       name: 'Session transcript',
     }) as HTMLDivElement;
     setScrollMetrics(scroller, () => 2800);
-    const [prompt, answer, nextPrompt, nextAnswer] = Array.from(
-      scroller.querySelectorAll<HTMLElement>('.message'),
+    const [prompt, nextPrompt] = Array.from(
+      scroller.querySelectorAll<HTMLElement>('.message[data-role="user"]'),
+    );
+    const [answer, nextAnswer] = Array.from(
+      scroller.querySelectorAll<HTMLElement>('.assistant-content'),
     );
     if (!prompt || !answer || !nextPrompt || !nextAnswer) {
       throw new Error('Expected two turns');
@@ -552,6 +556,59 @@ describe('SessionView transcript scrolling', () => {
     ]);
     scroller.scrollTop = 2200;
     fireEvent.scroll(scroller);
+    expect(screen.queryByRole('button', { name: 'Scroll to start of response' })).toBeNull();
+  });
+
+  it('targets the answer bubble instead of earlier thinking in the same message', () => {
+    const summary = liveSession('working');
+    const detail: SessionDetail = {
+      ...emptyDetail(summary),
+      items: [
+        {
+          id: 'q1',
+          type: 'message',
+          role: 'user',
+          content: [{ type: 'text', text: 'Question' }],
+          timestamp: 1,
+        },
+        {
+          id: 'a1',
+          type: 'message',
+          role: 'assistant',
+          content: [
+            { type: 'thinking', text: 'Long reasoning before the answer' },
+            { type: 'text', text: 'Answer' },
+          ],
+          timestamp: 2,
+        },
+      ],
+    };
+    render(<SessionView summary={summary} detail={detail} {...props()} />);
+    const scroller = screen.getByRole('region', {
+      name: 'Session transcript',
+    }) as HTMLDivElement;
+    setScrollMetrics(scroller, () => 3000);
+    const prompt = scroller.querySelector<HTMLElement>('.message[data-role="user"]');
+    const message = scroller.querySelector<HTMLElement>('.message[data-role="assistant"]');
+    const answer = scroller.querySelector<HTMLElement>('.assistant-content');
+    if (!prompt || !message || !answer) throw new Error('Expected prompt, message, and answer');
+    // The message spans the viewport with a long thinking block first and the answer below.
+    setLayout(scroller, [
+      [prompt, 100],
+      [message, 200, 2000],
+      [answer, 1000, 1200],
+    ]);
+
+    // Scrolled inside thinking only: the tall message must not trigger a thinking jump.
+    scroller.scrollTop = 400;
+    fireEvent.scroll(scroller);
+    expect(screen.queryByRole('button', { name: 'Scroll to start of response' })).toBeNull();
+
+    // Inside the answer, the jump lands on the answer bubble's top, not the message top.
+    scroller.scrollTop = 1300;
+    fireEvent.scroll(scroller);
+    fireEvent.click(screen.getByRole('button', { name: 'Scroll to start of response' }));
+    expect(scroller.scrollTop).toBe(992);
     expect(screen.queryByRole('button', { name: 'Scroll to start of response' })).toBeNull();
   });
 });

@@ -49,29 +49,33 @@ function previousUserMessage(element: HTMLElement): HTMLElement | undefined {
   return target;
 }
 
-function assistantMessages(element: HTMLElement): HTMLElement[] {
-  return Array.from(element.querySelectorAll<HTMLElement>('.message[data-role="assistant"]'));
+function assistantResponses(element: HTMLElement): HTMLElement[] {
+  // Only answer bubbles count as responses: `.message-thinking` blocks and separate tool
+  // items must never become jump targets, even when they are taller than the viewport.
+  return Array.from(
+    element.querySelectorAll<HTMLElement>('.message[data-role="assistant"] .assistant-content'),
+  );
 }
 
 /**
- * Finds the oversized assistant response that currently contains the top of the viewport.
- * Short replies already sit close to the previous prompt, and a response that has scrolled
- * completely past the top edge is no longer the one being read.
+ * Finds the oversized assistant response bubble that currently contains the top of the
+ * viewport. Short replies already sit close to the previous prompt, and a response that
+ * has scrolled completely past the top edge is no longer the one being read.
  */
-function currentLongAssistantMessage(element: HTMLElement): HTMLElement | undefined {
+function currentLongAssistantResponse(element: HTMLElement): HTMLElement | undefined {
   const viewportHeight = element.clientHeight;
   if (viewportHeight <= 0) return undefined;
   const top = element.getBoundingClientRect().top;
   const minimumHeight = viewportHeight * 1.5;
   let target: HTMLElement | undefined;
-  for (const message of assistantMessages(element)) {
-    const rect = message.getBoundingClientRect();
+  for (const response of assistantResponses(element)) {
+    const rect = response.getBoundingClientRect();
     if (
       rect.top < top - SCROLL_EDGE_TOLERANCE &&
       rect.bottom > top &&
       rect.height >= minimumHeight
     ) {
-      target = message;
+      target = response;
     }
   }
   return target;
@@ -293,7 +297,7 @@ export function SessionView({
       setShowScrollToLatest(element.scrollHeight - element.scrollTop - element.clientHeight >= 100);
       setShowScrollToPreviousInput(previousUserMessage(element) !== undefined);
     }
-    setShowScrollToResponseStart(currentLongAssistantMessage(element) !== undefined);
+    setShowScrollToResponseStart(currentLongAssistantResponse(element) !== undefined);
   }, [detail, showSideBySide, view]);
 
   useEffect(() => {
@@ -340,7 +344,7 @@ export function SessionView({
     element.scrollTop = element.scrollHeight;
     setShowScrollToLatest(false);
     setShowScrollToPreviousInput(false);
-    setShowScrollToResponseStart(currentLongAssistantMessage(element) !== undefined);
+    setShowScrollToResponseStart(currentLongAssistantResponse(element) !== undefined);
     element.focus({ preventScroll: true });
   };
 
@@ -358,7 +362,7 @@ export function SessionView({
     // The prompt that just moved to the top edge is now on screen, so the button stays
     // only while another prompt is still above it.
     setShowScrollToPreviousInput(previousUserMessage(element) !== undefined);
-    setShowScrollToResponseStart(currentLongAssistantMessage(element) !== undefined);
+    setShowScrollToResponseStart(currentLongAssistantResponse(element) !== undefined);
     element.focus({ preventScroll: true });
   };
 
@@ -366,14 +370,14 @@ export function SessionView({
   const scrollToResponseStart = () => {
     const element = scrollRef.current;
     if (!element) return;
-    const message = currentLongAssistantMessage(element);
-    if (!message) return;
+    const response = currentLongAssistantResponse(element);
+    if (!response) return;
     stickToBottom.current = false;
-    const offset = message.getBoundingClientRect().top - element.getBoundingClientRect().top;
+    const offset = response.getBoundingClientRect().top - element.getBoundingClientRect().top;
     element.scrollTop = Math.max(0, element.scrollTop + offset - SCROLL_EDGE_TOLERANCE);
     setShowScrollToLatest(element.scrollHeight - element.scrollTop - element.clientHeight >= 100);
     setShowScrollToPreviousInput(previousUserMessage(element) !== undefined);
-    setShowScrollToResponseStart(currentLongAssistantMessage(element) !== undefined);
+    setShowScrollToResponseStart(currentLongAssistantResponse(element) !== undefined);
     element.focus({ preventScroll: true });
   };
 
@@ -559,7 +563,7 @@ export function SessionView({
                         !isAtBottom && previousUserMessage(element) !== undefined,
                       );
                       setShowScrollToResponseStart(
-                        currentLongAssistantMessage(element) !== undefined,
+                        currentLongAssistantResponse(element) !== undefined,
                       );
                     }}
                   >
