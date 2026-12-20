@@ -1,12 +1,13 @@
 import { execFile } from 'node:child_process';
-import { mkdtemp, mkdir, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readdir, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { ModelInfo, SessionSummary } from '../shared/types';
+import { MAX_SESSION_CLEANUP, type ModelInfo, type SessionSummary } from '../shared/types';
+import { ServiceError } from './errors';
 import type { HerdrAgent, HerdrSnapshot } from './herdr';
 import { HerdrClient } from './herdr';
 import { PiSessionStore } from './pi-sessions';
@@ -1179,6 +1180,194 @@ describe('live mutation guards', () => {
     // user message as a summary preview/name. That requires write access inside Pi's own
     // session storage, which is outside this endpoint's trust boundary.
     expect(escaped.items).toEqual([]);
+  });
+});
+
+describe('SessionService cleanupSessions', () => {
+  async function cleanupFixture() {
+    const root = await mkdtemp(join(tmpdir(), 'hurrdurr-cleanup-'));
+    tempDirs.push(root);
+    const sessions = join(root, 'sessions');
+    const group = join(sessions, '--demo--');
+    await mkdir(group, { recursive: true });
+    const writeSession = async (name: string, id = name) => {
+      const path = join(group, `${name}.jsonl`);
+      await writeFile(
+        path,
+        `${JSON.stringify({ type: 'session', version: 3, id, timestamp: '2026-01-01T00:00:00.000Z', cwd: '/projects/demo' })}\n`,
+      );
+      return path;
+    };
+    let liveAgents: HerdrAgent[] = [];
+    const herdr = {
+      snapshot: vi.fn(async () => ({
+        version: 'herdr-core',
+        protocol: 1,
+        agents: liveAgents,
+        workspaces: [],
+      })),
+    } as unknown as HerdrClient;
+    const workspaceEntries = new Map<string, unknown>();
+    const removed: Array<{ sessionId: string; discard: boolean }> = [];
+    let refuseWorkspace:
+      ((sessionId: string, discard: boolean) => ServiceError | undefined) | undefined;
+    const workspaces = {
+      get: vi.fn(async (sessionId: string) => workspaceEntries.get(sessionId)),
+      remove: vi.fn(async (sessionId: string, discard = false) => {
+        const refusal = refuseWorkspace?.(sessionId, discard);
+        if (refusal) throw refusal;
+        removed.push({ sessionId, discard });
+      }),
+    } as unknown as SessionWorkspaceStore;
+    const store = new PiSessionStore(sessions);
+    const service = new SessionService('/projects', herdr, store, workspaces, catalog());
+    return {
+      root,
+      sessions,
+      group,
+      writeSession,
+      store,
+      service,
+      workspaces,
+      workspaceEntries,
+      removed,
+      setLiveAgents: (agents: HerdrAgent[]) => {
+        liveAgents = agents;
+      },
+      refuseWorkspace: (
+        refusal: (sessionId: string, discard: boolean) => ServiceError | undefined,
+      ) => {
+        refuseWorkspace = refusal;
+      },
+    };
+  }
+
+  it('rejects empty and over-limit batches before validating paths', async () => {
+    const { service, store } = await cleanupFixture();
+    const validate = vi.spyOn(store, 'validatePath');
+
+    await expect(service.cleanupSessions([])).rejects.toMatchObject({ code: 'invalid_request' });
+    const overLimit = Array.from(
+      { length: MAX_SESSION_CLEANUP + 1 },
+      (_, index) => `/sessions/${index}.jsonl`,
+    );
+    await expect(service.cleanupSessions(overLimit)).rejects.toMatchObject({
+      code: 'invalid_request',
+    });
+    expect(validate).not.toHaveBeenCalled();
+  });
+
+  it('rejects any invalid or escaping path before deleting sessions in the batch', async () => {
+    const { root, writeSession, service, store, group } = await cleanupFixture();
+    const first = await writeSession('first');
+    const second = await writeSession('second');
+    const outside = join(root, 'outside.jsonl');
+    await writeFile(outside, '');
+    const notJsonl = join(group, 'notes.txt');
+    await writeFile(notJsonl, 'notes');
+    const escape = join(group, 'escape.jsonl');
+    await symlink(outside, escape);
+    const remove = vi.spyOn(store, 'remove');
+
+    for (const invalid of [outside, notJsonl, escape]) {
+      await expect(service.cleanupSessions([first, invalid, second])).rejects.toMatchObject({
+        code: 'invalid_session_path',
+      });
+      await expect(stat(first)).resolves.toBeDefined();
+      await expect(stat(second)).resolves.toBeDefined();
+    }
+    expect(remove).not.toHaveBeenCalled();
+  });
+
+  it('deletes valid sessions and artifacts while skipping missing paths', async () => {
+    const { group, writeSession, service } = await cleanupFixture();
+    const first = await writeSession('first');
+    const second = await writeSession('second');
+    const artifacts = join(group, 'first');
+    await mkdir(artifacts, { recursive: true });
+    await writeFile(join(artifacts, 'run.txt'), 'artifact');
+    const missing = join(group, 'missing.jsonl');
+
+    const result = await service.cleanupSessions([first, missing, second]);
+
+    expect(result).toEqual({
+      deleted: [first, second],
+      skipped: [
+        { path: missing, code: 'session_not_found', message: 'Pi session file not found.' },
+      ],
+    });
+    await expect(stat(first)).rejects.toMatchObject({ code: 'ENOENT' });
+    await expect(stat(second)).rejects.toMatchObject({ code: 'ENOENT' });
+    await expect(stat(artifacts)).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('processes duplicate and symlinked equivalent paths only once', async () => {
+    const { group, writeSession, service, store } = await cleanupFixture();
+    const real = await writeSession('real');
+    const alias = join(group, 'alias.jsonl');
+    await symlink(real, alias);
+    const remove = vi.spyOn(store, 'remove');
+
+    const result = await service.cleanupSessions([real, alias, real]);
+
+    expect(result).toEqual({ deleted: [real], skipped: [] });
+    expect(remove).toHaveBeenCalledTimes(1);
+    expect(remove).toHaveBeenCalledWith(real);
+  });
+
+  it('skips a live session and keeps processing later sessions', async () => {
+    const { writeSession, service, setLiveAgents } = await cleanupFixture();
+    const live = await writeSession('live');
+    const other = await writeSession('other');
+    setLiveAgents([
+      {
+        ...agent('idle'),
+        pane_id: 'w1:p7',
+        agent_session: { agent: 'pi', source: 'herdr:pi', kind: 'path', value: live },
+      },
+    ]);
+
+    const result = await service.cleanupSessions([live, other]);
+
+    expect(result.deleted).toEqual([other]);
+    expect(result.skipped).toMatchObject([{ path: live, code: 'session_active' }]);
+    await expect(stat(live)).resolves.toBeDefined();
+    await expect(stat(other)).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('skips refused workspaces and forwards discard on a retry', async () => {
+    const { writeSession, service, workspaceEntries, removed, refuseWorkspace } =
+      await cleanupFixture();
+    const blocked = await writeSession('blocked');
+    const clean = await writeSession('clean');
+    workspaceEntries.set('blocked', {});
+    refuseWorkspace((sessionId, discard) =>
+      sessionId === 'blocked' && !discard
+        ? new ServiceError(409, 'unmerged_session_changes', 'This session has unmerged commits.')
+        : undefined,
+    );
+
+    const firstPass = await service.cleanupSessions([blocked, clean]);
+
+    expect(firstPass).toEqual({
+      deleted: [clean],
+      skipped: [
+        {
+          path: blocked,
+          code: 'unmerged_session_changes',
+          message: 'This session has unmerged commits.',
+        },
+      ],
+    });
+    expect(removed).toEqual([]);
+    await expect(stat(blocked)).resolves.toBeDefined();
+    await expect(stat(clean)).rejects.toMatchObject({ code: 'ENOENT' });
+
+    const secondPass = await service.cleanupSessions([blocked], true);
+
+    expect(secondPass).toEqual({ deleted: [blocked], skipped: [] });
+    expect(removed).toEqual([{ sessionId: 'blocked', discard: true }]);
+    await expect(stat(blocked)).rejects.toMatchObject({ code: 'ENOENT' });
   });
 });
 

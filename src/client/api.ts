@@ -11,6 +11,7 @@ import type {
   PromptAttachment,
   RunSessionCommandInput,
   ServerEvent,
+  SessionCleanupResult,
   SessionCommandInfo,
   SessionDetail,
   SessionDiff,
@@ -271,6 +272,11 @@ export const api = {
       body: JSON.stringify({ path: session.path, confirm: true, discard }),
     });
   },
+  cleanupSessions: (paths: string[], discard = false) =>
+    request<SessionCleanupResult>(
+      '/api/sessions/history/cleanup',
+      post({ paths, confirm: true, discard }),
+    ),
   create: (input: CreateSessionInput) =>
     request<MutationResult & { paneId: string }>('/api/sessions', post(input)),
   createRepository: (input: CreateRepositoryInput) =>

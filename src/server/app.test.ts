@@ -1,5 +1,15 @@
 import { execFile } from 'node:child_process';
-import { mkdtemp, mkdir, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
+import {
+  mkdtemp,
+  mkdir,
+  readdir,
+  readFile,
+  realpath,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
@@ -7,6 +17,7 @@ import { promisify } from 'node:util';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { MAX_SESSION_CLEANUP } from '../shared/types';
 import { buildApp } from './app';
 import { loadConfig } from './config';
 
@@ -1370,6 +1381,202 @@ describe('API integration with isolated Herdr Core', () => {
 
     const bootstrap = await app.inject({ method: 'GET', url: '/api/bootstrap' });
     expect(bootstrap.json().historicalSessions).toEqual([]);
+  });
+
+  it('validates bulk history cleanup requests before deleting anything', async () => {
+    process.env.FAKE_HERDR_NO_SESSIONS = '1';
+    const overLimit = Array.from({ length: MAX_SESSION_CLEANUP + 1 }, (_, index) =>
+      join(root, 'sessions', '--demo--', `s${index}.jsonl`),
+    );
+    const payloads = [
+      { paths: [], confirm: true },
+      { paths: [sessionPath] },
+      { paths: [sessionPath], confirm: false },
+      { paths: overLimit, confirm: true },
+    ];
+
+    for (const payload of payloads) {
+      const response = await app.inject({
+        method: 'POST',
+        url: '/api/sessions/history/cleanup',
+        payload,
+      });
+      expect(response.statusCode).toBe(400);
+    }
+    await expect(stat(sessionPath)).resolves.toBeDefined();
+  });
+
+  it('rejects an invalid session path in a cleanup batch before removing any session', async () => {
+    process.env.FAKE_HERDR_NO_SESSIONS = '1';
+    const outside = join(root, 'outside.jsonl');
+    await writeFile(outside, '');
+    const notJsonl = join(root, 'sessions', '--demo--', 'notes.txt');
+    await writeFile(notJsonl, 'notes');
+    const escape = join(root, 'sessions', '--demo--', 'escape.jsonl');
+    await symlink(outside, escape);
+
+    for (const invalid of [outside, notJsonl, escape]) {
+      const response = await app.inject({
+        method: 'POST',
+        url: '/api/sessions/history/cleanup',
+        payload: { paths: [sessionPath, invalid], confirm: true },
+      });
+      expect(response.statusCode).toBe(400);
+      expect(response.json().error.code).toBe('invalid_session_path');
+      await expect(stat(sessionPath)).resolves.toBeDefined();
+    }
+  });
+
+  it('cleans up selected historical sessions and reports skipped ones', async () => {
+    const legacyPath = join(root, 'sessions', '--demo--', 'legacy.jsonl');
+    await writeFile(
+      legacyPath,
+      `${JSON.stringify({ type: 'session', version: 3, id: 'legacy', timestamp: '2026-01-01T00:00:00.000Z', cwd: projectPath })}\n${JSON.stringify({ type: 'message', id: 'legacy-a', parentId: null, timestamp: '2026-01-01T00:00:01.000Z', message: { role: 'user', content: 'Legacy fixture', timestamp: 1 } })}\n`,
+    );
+    const missing = join(root, 'sessions', '--demo--', 'missing.jsonl');
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/sessions/history/cleanup',
+      payload: { paths: [sessionPath, legacyPath, missing], confirm: true },
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({
+      deleted: [legacyPath],
+      skipped: [
+        {
+          path: sessionPath,
+          code: 'session_active',
+          message: 'Close the live session before deleting it.',
+        },
+        { path: missing, code: 'session_not_found', message: 'Pi session file not found.' },
+      ],
+    });
+    await expect(stat(sessionPath)).resolves.toBeDefined();
+    await expect(stat(legacyPath)).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('skips sessions with dirty or unmerged workspace commits until cleanup discards them', async () => {
+    delete process.env.FAKE_PI_SESSION;
+    delete process.env.FAKE_PI_SESSION_ID;
+    const argvLog = join(root, 'herdr-argv.jsonl');
+    process.env.FAKE_HERDR_ARGV_LOG = argvLog;
+    const resumed = await app.inject({
+      method: 'POST',
+      url: '/api/sessions/resume',
+      payload: { path: sessionPath },
+    });
+    expect(resumed.statusCode).toBe(201);
+    const commands = (await readFile(argvLog, 'utf8'))
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line) as string[]);
+    const run = commands.find((args) => args[0] === 'run')!;
+    const worktreeCwd = run[run.indexOf('--cwd') + 1]!;
+    await writeFile(join(worktreeCwd, 'session.ts'), 'export const session = true;\n');
+    process.env.FAKE_HERDR_NO_SESSIONS = '1';
+
+    const dirty = await app.inject({
+      method: 'POST',
+      url: '/api/sessions/history/cleanup',
+      payload: { paths: [sessionPath], confirm: true },
+    });
+    expect(dirty.statusCode).toBe(200);
+    expect(dirty.json()).toEqual({
+      deleted: [],
+      skipped: [
+        {
+          path: sessionPath,
+          code: 'workspace_dirty',
+          message: 'Commit or remove all session changes before deleting this workspace.',
+        },
+      ],
+    });
+    await expect(stat(sessionPath)).resolves.toBeDefined();
+
+    await execFileAsync('git', ['-C', worktreeCwd, 'add', '.']);
+    await execFileAsync('git', ['-C', worktreeCwd, 'commit', '--quiet', '-m', 'session work']);
+    const legacyPath = join(root, 'sessions', '--demo--', 'legacy.jsonl');
+    await writeFile(
+      legacyPath,
+      `${JSON.stringify({ type: 'session', version: 3, id: 'legacy', timestamp: '2026-01-01T00:00:00.000Z', cwd: projectPath })}\n`,
+    );
+
+    const firstPass = await app.inject({
+      method: 'POST',
+      url: '/api/sessions/history/cleanup',
+      payload: { paths: [sessionPath, legacyPath], confirm: true },
+    });
+    expect(firstPass.statusCode).toBe(200);
+    expect(firstPass.json()).toEqual({
+      deleted: [legacyPath],
+      skipped: [
+        {
+          path: sessionPath,
+          code: 'unmerged_session_changes',
+          message:
+            'This session has unmerged commits. Archive it or explicitly confirm discarding them.',
+        },
+      ],
+    });
+    await expect(stat(sessionPath)).resolves.toBeDefined();
+    await expect(stat(worktreeCwd)).resolves.toBeDefined();
+
+    const discarded = await app.inject({
+      method: 'POST',
+      url: '/api/sessions/history/cleanup',
+      payload: { paths: [sessionPath, legacyPath], confirm: true, discard: true },
+    });
+    expect(discarded.statusCode).toBe(200);
+    expect(discarded.json()).toEqual({
+      deleted: [sessionPath],
+      skipped: [
+        { path: legacyPath, code: 'session_not_found', message: 'Pi session file not found.' },
+      ],
+    });
+    await expect(stat(sessionPath)).rejects.toMatchObject({ code: 'ENOENT' });
+    await expect(stat(worktreeCwd)).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('skips a session whose managed worktree directory is missing', async () => {
+    delete process.env.FAKE_PI_SESSION;
+    delete process.env.FAKE_PI_SESSION_ID;
+    const argvLog = join(root, 'herdr-argv.jsonl');
+    process.env.FAKE_HERDR_ARGV_LOG = argvLog;
+    const resumed = await app.inject({
+      method: 'POST',
+      url: '/api/sessions/resume',
+      payload: { path: sessionPath },
+    });
+    expect(resumed.statusCode).toBe(201);
+    const commands = (await readFile(argvLog, 'utf8'))
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line) as string[]);
+    const run = commands.find((args) => args[0] === 'run')!;
+    const worktreeCwd = run[run.indexOf('--cwd') + 1]!;
+    await rm(worktreeCwd, { recursive: true, force: true });
+    process.env.FAKE_HERDR_NO_SESSIONS = '1';
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/sessions/history/cleanup',
+      payload: { paths: [sessionPath], confirm: true },
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({
+      deleted: [],
+      skipped: [
+        {
+          path: sessionPath,
+          code: 'missing_cwd',
+          message: 'This session working directory no longer exists.',
+        },
+      ],
+    });
+    await expect(stat(sessionPath)).resolves.toBeDefined();
   });
 
   it('resumes historical sessions with an explicit Pi executable', async () => {

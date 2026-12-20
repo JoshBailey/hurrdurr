@@ -473,9 +473,33 @@ summary:focus-visible,
 .search-input::placeholder {
   color: var(--muted);
 }
-.new-session-button {
-  width: 100%;
+.home-action-row {
+  display: flex;
+  gap: 10px;
   margin-top: 12px;
+}
+.home-action-row .new-session-button {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+  margin-top: 0;
+}
+.cleanup-sessions-button {
+  flex: 0 0 auto;
+  padding: 0 16px;
+  white-space: nowrap;
+  background: var(--danger-fill);
+  border-color: transparent;
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-love) 55%, var(--shade));
+  color: var(--filled-ink);
+}
+.cleanup-sessions-button:hover:not(:disabled) {
+  background: var(--danger-fill-hover);
+  border-color: transparent;
+}
+.cleanup-sessions-button:active:not(:disabled) {
+  box-shadow: none;
+  transform: translateY(2px);
 }
 .session-list {
   display: grid;
@@ -3561,6 +3585,143 @@ button.subagent-panel-row[aria-expanded='true'] {
 }
 .confirm-dialog .dialog-actions {
   margin-top: 22px;
+}
+.cleanup-dialog {
+  width: min(100%, 680px);
+}
+.cleanup-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
+}
+.dialog .cleanup-controls button {
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 12px;
+  font-size: 12px;
+  font-weight: 650;
+}
+.cleanup-selection-summary {
+  margin: 10px 0 0;
+}
+.cleanup-limit-message {
+  margin: 8px 0 0;
+  color: var(--danger);
+  font-size: 12px;
+}
+.cleanup-error {
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--danger) 45%, var(--border));
+  border-radius: 12px;
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: 12px;
+}
+.cleanup-session-list {
+  display: grid;
+  gap: 8px;
+  max-height: min(46dvh, 420px);
+  margin: 14px 0 0;
+  padding: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+}
+.cleanup-session-row {
+  min-width: 0;
+}
+.dialog .cleanup-session-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  cursor: pointer;
+}
+.dialog .cleanup-session-option:has(input:checked) {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  background: color-mix(in srgb, var(--accent) 8%, var(--surface));
+}
+.dialog .cleanup-session-option:has(input:disabled) {
+  cursor: not-allowed;
+  opacity: 0.65;
+}
+.dialog .cleanup-session-checkbox {
+  width: 24px;
+  height: 24px;
+  min-height: 24px;
+  margin: 0;
+  padding: 0;
+  flex: none;
+  accent-color: var(--accent);
+}
+.cleanup-session-details {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 400;
+}
+.cleanup-session-details strong {
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.cleanup-session-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.cleanup-outcome {
+  margin-top: 16px;
+}
+.cleanup-outcome-summary {
+  margin: 0 0 10px;
+  font-size: 13px;
+  font-weight: 650;
+}
+.cleanup-skipped-list {
+  display: grid;
+  gap: 8px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.cleanup-skipped-row {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.cleanup-skipped-name {
+  font-size: 13px;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.cleanup-skipped-code {
+  color: var(--muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+.cleanup-skipped-message {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.cleanup-empty {
+  padding: 12px;
+  color: var(--muted);
+  font-size: 12px;
 }
 .danger-confirm-button {
   background: var(--danger-fill);

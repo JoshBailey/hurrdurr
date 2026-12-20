@@ -39,11 +39,12 @@ function renderHome(
   data: BootstrapData,
   onResume = vi.fn(),
   onSettings = vi.fn(),
+  options: { busy?: boolean; onCleanup?: () => void } = {},
 ): ReturnType<typeof vi.fn> {
   render(
     <SessionHome
       data={data}
-      busy={false}
+      busy={options.busy ?? false}
       notifications={{
         state: 'granted',
         enabled: true,
@@ -56,6 +57,7 @@ function renderHome(
       onResume={onResume}
       onArchive={onArchive}
       onDelete={onDelete}
+      onCleanup={options.onCleanup}
     />,
   );
   return onResume;
@@ -265,6 +267,56 @@ describe('SessionHome card actions', () => {
   });
 
   afterEach(() => onDelete.mockReset());
+});
+
+describe('SessionHome history cleanup', () => {
+  it('opens bulk cleanup from a secondary History-tab button', () => {
+    const onCleanup = vi.fn();
+    renderHome(bootstrap({ historicalSessions: [session()] }), vi.fn(), vi.fn(), { onCleanup });
+
+    expect(screen.queryByRole('button', { name: 'Clean up old sessions' })).toBeNull();
+    showHistory();
+
+    const cleanup = screen.getByRole('button', { name: 'Clean up old sessions' });
+    expect(cleanup.className).toContain('cleanup-sessions-button');
+    expect(cleanup.getAttribute('title')).toBe('Clean up old sessions');
+    expect(cleanup.textContent).toBe('Clean up');
+    expect((cleanup as HTMLButtonElement).disabled).toBe(false);
+
+    fireEvent.click(cleanup);
+    expect(onCleanup).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: /Live/ }));
+    expect(screen.queryByRole('button', { name: 'Clean up old sessions' })).toBeNull();
+  });
+
+  it('disables bulk cleanup when there are no historical sessions', () => {
+    renderHome(bootstrap(), vi.fn(), vi.fn(), { onCleanup: vi.fn() });
+    showHistory();
+
+    expect(
+      (screen.getByRole('button', { name: 'Clean up old sessions' }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+  });
+
+  it('disables bulk cleanup while the app is busy', () => {
+    renderHome(bootstrap({ historicalSessions: [session()] }), vi.fn(), vi.fn(), {
+      busy: true,
+      onCleanup: vi.fn(),
+    });
+    showHistory();
+
+    expect(
+      (screen.getByRole('button', { name: 'Clean up old sessions' }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+  });
+
+  it('omits bulk cleanup when the parent provides no handler', () => {
+    renderHome(bootstrap({ historicalSessions: [session()] }));
+    showHistory();
+
+    expect(screen.queryByRole('button', { name: 'Clean up old sessions' })).toBeNull();
+  });
 });
 
 describe('SessionHome workspace archival', () => {

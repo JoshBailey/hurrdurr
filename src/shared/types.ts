@@ -353,5 +353,19 @@ export interface MutationResult {
   message?: string;
 }
 
+/** Upper bound on sessions accepted by one user-initiated history cleanup request. */
+export const MAX_SESSION_CLEANUP = 200;
+
+export interface SessionCleanupSkip {
+  path: string;
+  code: string;
+  message: string;
+}
+
+export interface SessionCleanupResult {
+  deleted: string[];
+  skipped: SessionCleanupSkip[];
+}
+
 export type ServerEvent =
   { type: 'ready' } | { type: 'sessions-changed' } | { type: 'transcript-changed'; path: string };

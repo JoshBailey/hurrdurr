@@ -81,6 +81,47 @@ describe('api.projectCommands', () => {
   });
 });
 
+describe('api.cleanupSessions', () => {
+  it('posts the selected paths with confirmation and discard disabled by default', async () => {
+    const result = {
+      deleted: ['/tmp/old.jsonl'],
+      skipped: [
+        { path: '/tmp/live.jsonl', code: 'session_active', message: 'Session is still live.' },
+      ],
+    };
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse(result));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(api.cleanupSessions(['/tmp/old.jsonl', '/tmp/live.jsonl'])).resolves.toEqual(
+      result,
+    );
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/sessions/history/cleanup',
+      expect.objectContaining({ method: 'POST' }),
+    );
+    const init = fetchMock.mock.calls[0]?.[1] as RequestInit;
+    expect(JSON.parse(String(init.body))).toEqual({
+      paths: ['/tmp/old.jsonl', '/tmp/live.jsonl'],
+      confirm: true,
+      discard: false,
+    });
+  });
+
+  it('forwards discard when retrying unmerged sessions', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ deleted: [], skipped: [] }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await api.cleanupSessions(['/tmp/unmerged.jsonl'], true);
+
+    const init = fetchMock.mock.calls[0]?.[1] as RequestInit;
+    expect(JSON.parse(String(init.body))).toEqual({
+      paths: ['/tmp/unmerged.jsonl'],
+      confirm: true,
+      discard: true,
+    });
+  });
+});
+
 describe('api.sessionDiff', () => {
   it('rejects the legacy response instead of letting the diff panel crash', async () => {
     vi.stubGlobal(

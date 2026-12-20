@@ -153,6 +153,7 @@ export function SessionHome({
   onResume,
   onArchive,
   onDelete,
+  onCleanup,
 }: {
   data: BootstrapData;
   busy: boolean;
@@ -165,6 +166,7 @@ export function SessionHome({
   onResume: (path: string) => void;
   onArchive?: (session: SessionSummary) => void;
   onDelete?: (session: SessionSummary) => void;
+  onCleanup?: () => void;
 }) {
   const [tab, setTab] = useState<'live' | 'history'>('live');
   const Shell = desktop ? 'aside' : 'main';
@@ -228,14 +230,28 @@ export function SessionHome({
           placeholder="Search sessions"
           aria-label="Search sessions"
         />
-        <button
-          className="primary-button new-session-button"
-          type="button"
-          onClick={onNew}
-          disabled={busy}
-        >
-          New Session
-        </button>
+        <div className="home-action-row">
+          <button
+            className="primary-button new-session-button"
+            type="button"
+            onClick={onNew}
+            disabled={busy}
+          >
+            New Session
+          </button>
+          {tab === 'history' && onCleanup && (
+            <button
+              className="secondary-button cleanup-sessions-button"
+              type="button"
+              onClick={onCleanup}
+              disabled={busy || data.historicalSessions.length === 0}
+              aria-label="Clean up old sessions"
+              title="Clean up old sessions"
+            >
+              Clean up
+            </button>
+          )}
+        </div>
       </div>
       <section className="session-list" aria-live="polite">
         {filtered.map((session) => (

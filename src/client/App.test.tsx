@@ -21,6 +21,7 @@ const mocks = vi.hoisted(() => ({
   workingTreeDiff: vi.fn(),
   archiveWorkspace: vi.fn(),
   deleteSession: vi.fn(),
+  cleanupSessions: vi.fn(),
   subscribe: vi.fn(),
   pushEvent: vi.fn(),
 }));
@@ -43,6 +44,7 @@ vi.mock('./api', async (importOriginal) => {
       sessionDiff: mocks.workingTreeDiff,
       archiveWorkspace: mocks.archiveWorkspace,
       deleteSession: mocks.deleteSession,
+      cleanupSessions: mocks.cleanupSessions,
       push: { event: mocks.pushEvent },
     },
     subscribe: mocks.subscribe,
@@ -139,6 +141,7 @@ beforeEach(() => {
       archived: false,
     },
   });
+  mocks.cleanupSessions.mockReset();
   mocks.subscribe.mockReset().mockReturnValue(vi.fn());
 });
 
@@ -386,6 +389,161 @@ describe('App history pane workspaces', () => {
     await waitFor(() => expect(mocks.bootstrap).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(screen.queryByText('Refresh test')).toBeNull());
     confirm.mockRestore();
+  });
+});
+
+describe('App history cleanup', () => {
+  const oldModified = new Date(Date.now() - 60 * 24 * 60 * 60 * 1000).toISOString();
+
+  function oldHistoricalSession(overrides: Partial<SessionSummary> = {}): SessionSummary {
+    return {
+      ...liveSession,
+      id: 'history:old-session',
+      kind: 'history',
+      paneId: undefined,
+      path: '/tmp/old-session.jsonl',
+      name: 'Old session',
+      modified: oldModified,
+      ...overrides,
+    };
+  }
+
+  it('opens cleanup from History, deletes selected sessions, and updates the list and count', async () => {
+    const historical = oldHistoricalSession();
+    mocks.bootstrap
+      .mockReset()
+      .mockResolvedValueOnce({
+        ...bootstrapData,
+        liveSessions: [],
+        historicalSessions: [historical],
+      })
+      .mockResolvedValue({ ...bootstrapData, liveSessions: [], historicalSessions: [] });
+    mocks.cleanupSessions.mockResolvedValue({ deleted: [historical.path], skipped: [] });
+    render(<App />);
+
+    fireEvent.click(await screen.findByRole('button', { name: /History/ }));
+    expect(screen.getByRole('button', { name: /History/ }).textContent).toContain('1');
+    fireEvent.click(screen.getByRole('button', { name: 'Clean up old sessions' }));
+
+    const dialog = await screen.findByRole('dialog', { name: 'Clean up old sessions' });
+    expect(
+      (within(dialog).getByRole('checkbox', { name: 'Select Old session' }) as HTMLInputElement)
+        .checked,
+    ).toBe(true);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete 1 session' }));
+
+    await waitFor(() =>
+      expect(mocks.cleanupSessions).toHaveBeenCalledWith([historical.path], false),
+    );
+    await waitFor(() => expect(mocks.bootstrap).toHaveBeenCalledTimes(2));
+    expect(await within(dialog).findByText('Deleted 1 session.')).toBeTruthy();
+    expect(screen.queryByText('Old session')).toBeNull();
+    expect(screen.getByRole('button', { name: /History/ }).textContent).toContain('0');
+  });
+
+  it('clears a selected historical session that cleanup deleted', async () => {
+    const historical = oldHistoricalSession({
+      id: 'history:selected-old',
+      path: '/tmp/selected-old.jsonl',
+      name: 'Selected old session',
+    });
+    mocks.bootstrap
+      .mockReset()
+      .mockResolvedValueOnce({
+        ...bootstrapData,
+        liveSessions: [],
+        historicalSessions: [historical],
+      })
+      .mockResolvedValue({ ...bootstrapData, liveSessions: [], historicalSessions: [] });
+    mocks.cleanupSessions.mockResolvedValue({ deleted: [historical.path], skipped: [] });
+    setDesktop(true);
+    window.history.replaceState({}, '', '/?session=history%3Aselected-old');
+    render(<App />);
+
+    expect(await screen.findByRole('region', { name: 'Session transcript' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /History/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Clean up old sessions' }));
+
+    const dialog = await screen.findByRole('dialog', { name: 'Clean up old sessions' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete 1 session' }));
+
+    await waitFor(() =>
+      expect(mocks.cleanupSessions).toHaveBeenCalledWith([historical.path], false),
+    );
+    await waitFor(() => expect(mocks.bootstrap).toHaveBeenCalledTimes(2));
+    expect(await screen.findByRole('heading', { name: 'Select a session' })).toBeTruthy();
+    expect(new URL(window.location.href).searchParams.has('session')).toBe(false);
+    expect(screen.queryByText('Selected old session')).toBeNull();
+  });
+
+  it('retries skipped unmerged commits with discard after the second confirmation', async () => {
+    const historical = oldHistoricalSession();
+    const historyData = {
+      ...bootstrapData,
+      liveSessions: [],
+      historicalSessions: [historical],
+    };
+    mocks.bootstrap
+      .mockReset()
+      .mockResolvedValueOnce(historyData)
+      .mockResolvedValueOnce(historyData)
+      .mockResolvedValue({ ...bootstrapData, liveSessions: [], historicalSessions: [] });
+    mocks.cleanupSessions
+      .mockResolvedValueOnce({
+        deleted: [],
+        skipped: [
+          {
+            path: historical.path,
+            code: 'unmerged_session_changes',
+            message: 'Workspace branch has unmerged commits.',
+          },
+        ],
+      })
+      .mockResolvedValueOnce({ deleted: [historical.path], skipped: [] });
+    render(<App />);
+
+    fireEvent.click(await screen.findByRole('button', { name: /History/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Clean up old sessions' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Clean up old sessions' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete 1 session' }));
+
+    await waitFor(() =>
+      expect(mocks.cleanupSessions).toHaveBeenCalledWith([historical.path], false),
+    );
+    const discard = await within(dialog).findByRole('button', {
+      name: 'Delete and discard unmerged commits',
+    });
+    expect(within(dialog).getByText('Workspace branch has unmerged commits.')).toBeTruthy();
+    fireEvent.click(discard);
+
+    await waitFor(() =>
+      expect(mocks.cleanupSessions).toHaveBeenLastCalledWith([historical.path], true),
+    );
+    await waitFor(() => expect(mocks.bootstrap).toHaveBeenCalledTimes(3));
+    expect(await within(dialog).findByText('Deleted 1 session.')).toBeTruthy();
+    expect(screen.queryByText('Old session')).toBeNull();
+  });
+
+  it('reports a refresh failure after cleanup separately from the deletion outcome', async () => {
+    const historical = oldHistoricalSession();
+    mocks.bootstrap
+      .mockReset()
+      .mockResolvedValueOnce({
+        ...bootstrapData,
+        liveSessions: [],
+        historicalSessions: [historical],
+      })
+      .mockRejectedValue(new Error('refresh unavailable'));
+    mocks.cleanupSessions.mockResolvedValue({ deleted: [historical.path], skipped: [] });
+    render(<App />);
+
+    fireEvent.click(await screen.findByRole('button', { name: /History/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Clean up old sessions' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Clean up old sessions' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete 1 session' }));
+
+    expect(await within(dialog).findByText('Deleted 1 session.')).toBeTruthy();
+    expect((await screen.findByRole('alert')).textContent).toContain('refresh unavailable');
   });
 });
 

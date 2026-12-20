@@ -4,6 +4,7 @@ import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 
 import {
+  MAX_SESSION_CLEANUP,
   THINKING_LEVELS,
   type BootstrapData,
   type ChangeSessionModelInput,
@@ -12,6 +13,8 @@ import {
   type ProjectInfo,
   type PromptAttachment,
   type RunSessionCommandInput,
+  type SessionCleanupResult,
+  type SessionCleanupSkip,
   type SessionCommandInfo,
   type SessionDetail,
   type SessionSummary,
@@ -480,6 +483,62 @@ export class SessionService {
       if (workspace) await this.workspaces.remove(sessionId, discard);
       await this.store.remove(canonical);
     });
+  }
+
+  /**
+   * Permanently deletes a user-selected batch of historical sessions through the same
+   * guards as a single delete. Every path is validated before the first mutation so an
+   * invalid or escaping entry rejects the whole request without removing anything;
+   * missing files and per-session refusals (live, dirty, unmerged) are reported as skipped
+   * so one blocked session does not stop the rest of the batch.
+   */
+  async cleanupSessions(paths: string[], discard = false): Promise<SessionCleanupResult> {
+    assertCondition(
+      paths.length > 0 && paths.length <= MAX_SESSION_CLEANUP,
+      400,
+      'invalid_request',
+      `Select between 1 and ${MAX_SESSION_CLEANUP} sessions to clean up.`,
+    );
+    type CleanupEntry = { path: string; canonical?: string; skip?: SessionCleanupSkip };
+    const entries: CleanupEntry[] = [];
+    const seen = new Set<string>();
+    for (const path of paths) {
+      let canonical: string;
+      try {
+        canonical = await this.store.validatePath(path);
+      } catch (error) {
+        if (error instanceof ServiceError && error.code === 'session_not_found') {
+          entries.push({
+            path,
+            skip: { path, code: error.code, message: error.message },
+          });
+          continue;
+        }
+        throw error;
+      }
+      // Symlinked equivalents canonicalize to one file and must be deleted only once.
+      if (seen.has(canonical)) continue;
+      seen.add(canonical);
+      entries.push({ path, canonical });
+    }
+    const result: SessionCleanupResult = { deleted: [], skipped: [] };
+    for (const entry of entries) {
+      if (entry.skip) {
+        result.skipped.push(entry.skip);
+        continue;
+      }
+      try {
+        await this.deleteSession(entry.canonical!, discard);
+        result.deleted.push(entry.path);
+      } catch (error) {
+        if (error instanceof ServiceError) {
+          result.skipped.push({ path: entry.path, code: error.code, message: error.message });
+          continue;
+        }
+        throw error;
+      }
+    }
+    return result;
   }
 
   private async validateProject(cwd: string): Promise<string> {

@@ -100,7 +100,16 @@ them asks for a second, explicit confirmation instead of silently blocking the a
 again, along with its Git workspace and branch when one exists. The conversation is only
 unlinked after the workspace delete succeeds, so a refusal over dirty or unmerged work
 leaves everything intact. Unmerged commits require a second discard confirmation. A live
-session must be closed before it can be deleted. No time-based cleanup runs.
+session must be closed before it can be deleted.
+
+The History tab also offers **Clean up**, which opens a selection dialog listing
+historical sessions oldest first and preselecting those last modified more than 30 days
+ago. Each selected session is deleted sequentially through the same single-session
+guards, workspace-before-conversation ordering, and Git safety checks. Sessions that
+cannot be deleted (live, dirty or missing worktree, or unmerged commits) are skipped and
+reported individually so the remaining selections still process; unmerged commits still
+need the explicit second confirmation to discard. Cleanup is entirely user-initiated—no
+time-based or automatic cleanup runs.
 
 ## Security and limits
 

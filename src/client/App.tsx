@@ -8,12 +8,14 @@ import type {
   PiDefaults,
   PiSettingsInfo,
   ProjectInfo,
+  SessionCleanupResult,
   SessionDetail,
   SessionSummary,
   UpdatePiSettingsInput,
 } from '../shared/types';
 import { OPEN_SESSION_EVENT } from '../shared/notifications';
 import { api, isAbortError, isConnectionError, subscribe } from './api';
+import { CleanupSessionsDialog } from './CleanupSessionsDialog';
 import { NewSessionDialog } from './NewSessionDialog';
 import { RefreshScheduler } from './refresh-scheduler';
 import { SessionHome } from './SessionHome';
@@ -132,6 +134,7 @@ export default function App() {
   const [initializing, setInitializing] = useState(true);
   const [busy, setBusy] = useState(false);
   const [newOpen, setNewOpen] = useState(false);
+  const [cleanupOpen, setCleanupOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsDefaults, setSettingsDefaults] = useState<PiDefaults | undefined>(undefined);
   const [settingsInfo, setSettingsInfo] = useState<PiSettingsInfo | undefined>(undefined);
@@ -716,6 +719,28 @@ export default function App() {
     }
   };
 
+  // Bulk cleanup reuses single-session deletion on the server. The dialog owns the selection
+  // and per-session outcome, so API refusals propagate to it; a refresh failure after a
+  // successful cleanup is reported separately instead of being mistaken for a failed delete.
+  const cleanupSessions = async (
+    paths: string[],
+    discard = false,
+  ): Promise<SessionCleanupResult> => {
+    setBusy(true);
+    setError(undefined);
+    try {
+      const result = await api.cleanupSessions(paths, discard);
+      try {
+        await refreshAll();
+      } catch (cause) {
+        reportError(cause);
+      }
+      return result;
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const sessionView = selected ? (
     <SessionView
       key={selected.id}
@@ -768,6 +793,7 @@ export default function App() {
             onResume={resume}
             onArchive={(session) => void archive(session)}
             onDelete={(session) => void remove(session)}
+            onCleanup={() => setCleanupOpen(true)}
           />
           {sessionView ?? (
             <main className="desktop-empty-state">
@@ -791,6 +817,7 @@ export default function App() {
           onResume={resume}
           onArchive={(session) => void archive(session)}
           onDelete={(session) => void remove(session)}
+          onCleanup={() => setCleanupOpen(true)}
         />
       ) : (
         <main className="loading-screen">
@@ -824,6 +851,17 @@ export default function App() {
           onCreate={create}
           onCreateRepository={createRepository}
           loadCommands={api.projectCommands}
+        />
+      )}
+      {cleanupOpen && data && (
+        <CleanupSessionsDialog
+          sessions={data.historicalSessions}
+          projects={data.projects}
+          busy={busy}
+          onCancel={() => {
+            if (!busy) setCleanupOpen(false);
+          }}
+          onCleanup={cleanupSessions}
         />
       )}
       {settingsOpen && (

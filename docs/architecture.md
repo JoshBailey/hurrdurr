@@ -278,6 +278,13 @@ only place mutation policy lives.
   `deleteSession()` = canonical path → serialized → reject if any pane reports the
   path or id → remove the managed workspace when one exists → `store.remove()` the
   conversation, so the session stops appearing anywhere.
+  `cleanupSessions(paths, discard)` accepts 1..`MAX_SESSION_CLEANUP` submitted paths,
+  validates every path with `validatePath()` before any mutation (outside-root or
+  non-`.jsonl` entries throw `invalid_session_path`; missing files become skipped
+  `session_not_found`), dedupes by canonical path, then runs `deleteSession()`
+  sequentially. Expected `ServiceError` refusals (live, dirty, missing worktree,
+  unmerged commits) are reported per path as `{path, code, message}` skips so later
+  sessions still process; `deleted` lists the caller's submitted paths.
 
 ### `session-workspaces.ts` + `git.ts` + `git-diff.ts` — session Git
 
@@ -359,78 +366,80 @@ only place mutation policy lives.
 
 ## HTTP API
 
-| Method | Path                                               | Service call                                                                  |
-| ------ | -------------------------------------------------- | ----------------------------------------------------------------------------- |
-| GET    | `/api/health`                                      | inline `{ok:true}`                                                            |
-| GET    | `/api/bootstrap`                                   | `service.bootstrap()`                                                         |
-| POST   | `/api/projects`                                    | `repositories.create()` (201; validates name, `visibility`)                   |
-| GET    | `/api/projects/commands?path`                      | `service.projectCommands()` (read-only project command catalog)               |
-| GET    | `/api/push/key`                                    | inline `{publicKey}`                                                          |
-| POST   | `/api/push/subscriptions`                          | `push.addSubscription()` (idempotent per endpoint)                            |
-| DELETE | `/api/push/subscriptions`                          | `push.removeSubscription()`                                                   |
-| POST   | `/api/push/test`                                   | `push.send(testNotice())`; 409 with no subscribers                            |
-| GET    | `/api/push/events`                                 | `pushEvents.recent()` (device milestones, newest first)                       |
-| POST   | `/api/push/events`                                 | `pushEvents.record()` (device milestone report)                               |
-| GET    | `/api/files?path&cwd`                              | `files.read()`                                                                |
-| GET    | `/api/images/:imageId`                             | `images.read()`; immutable caching                                            |
-| GET    | `/api/models`                                      | `models.list()` (never fails)                                                 |
-| GET    | `/api/settings`                                    | `{defaults, info}`: editable defaults + read-only redacted view               |
-| PUT    | `/api/settings`                                    | `{defaults}`: `settings.update()` (validated against catalog)                 |
-| GET    | `/api/sessions/live/:paneId?expectedPath`          | `service.liveDetail()`                                                        |
-| GET    | `/api/sessions/live/:paneId/commands?expectedPath` | `service.commands()` (curated policy + Pi-resolved resources)                 |
-| GET    | `/api/sessions/history?path`                       | `service.historyDetail()`                                                     |
-| GET    | `/api/sessions/live/:paneId/diff?expectedPath`     | `service.liveDiff()`                                                          |
-| GET    | `/api/sessions/history/diff?path`                  | `service.historyDiff()`                                                       |
-| POST   | `/api/sessions/history/workspace/archive`          | `service.archiveWorkspace()`                                                  |
-| POST   | `/api/sessions/history/delete`                     | `service.deleteSession()`                                                     |
-| POST   | `/api/sessions`                                    | `service.create()` (201; guarded `initialPrompt`/structured `initialCommand`) |
-| POST   | `/api/sessions/resume`                             | `service.resume()` (201)                                                      |
-| POST   | `/api/sessions/live/:paneId/prompt`                | `service.prompt()` (rejects `/` and `!` prompts)                              |
-| POST   | `/api/sessions/live/:paneId/command`               | `service.runCommand()` (structured, validated policy)                         |
-| POST   | `/api/sessions/live/:paneId/name`                  | `service.rename()`                                                            |
-| POST   | `/api/sessions/live/:paneId/model`                 | `service.changeModel()`                                                       |
-| POST   | `/api/sessions/live/:paneId/stop`                  | `service.stop()`                                                              |
-| POST   | `/api/sessions/live/:paneId/keys`                  | `service.approvalKeys()`                                                      |
-| POST   | `/api/sessions/live/:paneId/close`                 | `service.close()`                                                             |
-| GET    | `/api/events`                                      | SSE: `ready`, `sessions-changed`, `transcript-changed`                        |
+| Method | Path                                               | Service call                                                                      |
+| ------ | -------------------------------------------------- | --------------------------------------------------------------------------------- |
+| GET    | `/api/health`                                      | inline `{ok:true}`                                                                |
+| GET    | `/api/bootstrap`                                   | `service.bootstrap()`                                                             |
+| POST   | `/api/projects`                                    | `repositories.create()` (201; validates name, `visibility`)                       |
+| GET    | `/api/projects/commands?path`                      | `service.projectCommands()` (read-only project command catalog)                   |
+| GET    | `/api/push/key`                                    | inline `{publicKey}`                                                              |
+| POST   | `/api/push/subscriptions`                          | `push.addSubscription()` (idempotent per endpoint)                                |
+| DELETE | `/api/push/subscriptions`                          | `push.removeSubscription()`                                                       |
+| POST   | `/api/push/test`                                   | `push.send(testNotice())`; 409 with no subscribers                                |
+| GET    | `/api/push/events`                                 | `pushEvents.recent()` (device milestones, newest first)                           |
+| POST   | `/api/push/events`                                 | `pushEvents.record()` (device milestone report)                                   |
+| GET    | `/api/files?path&cwd`                              | `files.read()`                                                                    |
+| GET    | `/api/images/:imageId`                             | `images.read()`; immutable caching                                                |
+| GET    | `/api/models`                                      | `models.list()` (never fails)                                                     |
+| GET    | `/api/settings`                                    | `{defaults, info}`: editable defaults + read-only redacted view                   |
+| PUT    | `/api/settings`                                    | `{defaults}`: `settings.update()` (validated against catalog)                     |
+| GET    | `/api/sessions/live/:paneId?expectedPath`          | `service.liveDetail()`                                                            |
+| GET    | `/api/sessions/live/:paneId/commands?expectedPath` | `service.commands()` (curated policy + Pi-resolved resources)                     |
+| GET    | `/api/sessions/history?path`                       | `service.historyDetail()`                                                         |
+| GET    | `/api/sessions/live/:paneId/diff?expectedPath`     | `service.liveDiff()`                                                              |
+| GET    | `/api/sessions/history/diff?path`                  | `service.historyDiff()`                                                           |
+| POST   | `/api/sessions/history/workspace/archive`          | `service.archiveWorkspace()`                                                      |
+| POST   | `/api/sessions/history/delete`                     | `service.deleteSession()`                                                         |
+| POST   | `/api/sessions/history/cleanup`                    | `service.cleanupSessions()` (`paths` 1..200, `confirm: true`, optional `discard`) |
+| POST   | `/api/sessions`                                    | `service.create()` (201; guarded `initialPrompt`/structured `initialCommand`)     |
+| POST   | `/api/sessions/resume`                             | `service.resume()` (201)                                                          |
+| POST   | `/api/sessions/live/:paneId/prompt`                | `service.prompt()` (rejects `/` and `!` prompts)                                  |
+| POST   | `/api/sessions/live/:paneId/command`               | `service.runCommand()` (structured, validated policy)                             |
+| POST   | `/api/sessions/live/:paneId/name`                  | `service.rename()`                                                                |
+| POST   | `/api/sessions/live/:paneId/model`                 | `service.changeModel()`                                                           |
+| POST   | `/api/sessions/live/:paneId/stop`                  | `service.stop()`                                                                  |
+| POST   | `/api/sessions/live/:paneId/keys`                  | `service.approvalKeys()`                                                          |
+| POST   | `/api/sessions/live/:paneId/close`                 | `service.close()`                                                                 |
+| GET    | `/api/events`                                      | SSE: `ready`, `sessions-changed`, `transcript-changed`                            |
 
 Error envelope is always `{error:{code,message}}`. Every mutating live request carries
 `expectedPath` so a recycled pane cannot be acted on by mistake.
 
 ## Client map
 
-| File                     | Role                                                                                                                  |
-| ------------------------ | --------------------------------------------------------------------------------------------------------------------- |
-| `main.tsx`               | Mount `<App/>`; register the service worker in production builds only.                                                |
-| `App.tsx`                | All routing/selection state, bootstrap, SSE subscription, drafts, errors.                                             |
-| `api.ts`                 | Typed fetch wrappers, `ApiError`, connection classification, `subscribe()`.                                           |
-| `NewSessionDialog.tsx`   | Project/model selection, inline repository creation, and shared slash-command autofill for the initial prompt.        |
-| `SessionHome.tsx`        | Live/history list, tabs, search, status badges, background-work chip, resume/archive/delete actions.                  |
-| `SessionView.tsx`        | Session header, stats/context meter, approval panel, transcript/changes tabs, background-work status, scroll jumps.   |
-| `ModelPicker.tsx`        | Shared fuzzy model combobox + effort select for new and running sessions.                                             |
-| `SettingsDialog.tsx`     | Top-level Settings dialog: editable Pi default model/effort + read-only global settings.                              |
-| `PiSettingsDetails.tsx`  | Read-only rendering of projected global Pi settings, including the subagents block.                                   |
-| `model-search.ts`        | Token/subsequence ranking for the model combobox.                                                                     |
-| `ChangeModelDialog.tsx`  | Live-session model/effort change form, submitted through the API.                                                     |
-| `PromptComposer.tsx`     | Draft, attachments, shared slash palette/tooltips, paste, Enter-to-send, stop.                                        |
-| `CommandPalette.tsx`     | Shared slash-command list, loading/empty/error states, policy badges, and typed-command hints.                        |
-| `useCommandPalette.ts`   | Shared palette filtering, completion, keyboard navigation, and Escape dismissal for prompt textareas.                 |
-| `command-draft.ts`       | Slash-command draft parsing, catalog filtering, completion text, and command presentation helpers.                    |
-| `Transcript.tsx`         | Item dispatch and message cards; drops items owned by pinned panels.                                                  |
-| `ToolCall.tsx`           | Tool card classification, collapse rules, diff/JSON/image result bodies.                                              |
-| `Markdown.tsx`           | react-markdown with safe `a`/`img` overrides and file-link resolution.                                                |
-| `TaskPanel.tsx`          | Replays task tools into pinned task progress.                                                                         |
-| `SubagentPanel.tsx`      | Replays subagent launches/notifications into pinned run/child progress, merged with authoritative detached run state. |
-| `SubagentStatusIcon.tsx` | Shared status glyph and label for run, step, and control-tool outcomes.                                               |
-| `SubagentActionCard.tsx` | Card for subagent control tool calls (spawn/steer/validate...).                                                       |
-| `SessionDiffView.tsx`    | Fetches session diff, renders patch, archive/delete session actions.                                                  |
-| `workspace-actions.ts`   | Shared archive/delete confirmation flows, including ignored-file and unmerged retries.                                |
-| `notifications.ts`       | Page-side delivery for a forwarded push, notice payload validation.                                                   |
-| `push.ts`                | VAPID key decoding, subscription create/reuse/remove.                                                                 |
-| `useNotifications.ts`    | Permission, enable/disable, subscription registration, forwarded notices.                                             |
-| `NotificationToggle.tsx` | Bell and transient status for blocked or failed subscriptions.                                                        |
-| `public/sw.js`           | Shell precache, navigation fallback, `push` display, notification click routing.                                      |
-| `styles.css`             | Rosé Pine Dawn/Rosé Pine tokens, responsive layout, 1200px breakpoint.                                                |
+| File                        | Role                                                                                                                          |
+| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `main.tsx`                  | Mount `<App/>`; register the service worker in production builds only.                                                        |
+| `App.tsx`                   | All routing/selection state, bootstrap, SSE subscription, drafts, errors.                                                     |
+| `api.ts`                    | Typed fetch wrappers, `ApiError`, connection classification, `subscribe()`.                                                   |
+| `NewSessionDialog.tsx`      | Project/model selection, inline repository creation, and shared slash-command autofill for the initial prompt.                |
+| `SessionHome.tsx`           | Live/history list, tabs, search, status badges, background-work chip, history cleanup trigger, resume/archive/delete actions. |
+| `CleanupSessionsDialog.tsx` | History bulk cleanup selection (30-day default), outcome/skipped reporting, and unmerged discard retry.                       |
+| `SessionView.tsx`           | Session header, stats/context meter, approval panel, transcript/changes tabs, background-work status, scroll jumps.           |
+| `ModelPicker.tsx`           | Shared fuzzy model combobox + effort select for new and running sessions.                                                     |
+| `SettingsDialog.tsx`        | Top-level Settings dialog: editable Pi default model/effort + read-only global settings.                                      |
+| `PiSettingsDetails.tsx`     | Read-only rendering of projected global Pi settings, including the subagents block.                                           |
+| `model-search.ts`           | Token/subsequence ranking for the model combobox.                                                                             |
+| `ChangeModelDialog.tsx`     | Live-session model/effort change form, submitted through the API.                                                             |
+| `PromptComposer.tsx`        | Draft, attachments, shared slash palette/tooltips, paste, Enter-to-send, stop.                                                |
+| `CommandPalette.tsx`        | Shared slash-command list, loading/empty/error states, policy badges, and typed-command hints.                                |
+| `useCommandPalette.ts`      | Shared palette filtering, completion, keyboard navigation, and Escape dismissal for prompt textareas.                         |
+| `command-draft.ts`          | Slash-command draft parsing, catalog filtering, completion text, and command presentation helpers.                            |
+| `Transcript.tsx`            | Item dispatch and message cards; drops items owned by pinned panels.                                                          |
+| `ToolCall.tsx`              | Tool card classification, collapse rules, diff/JSON/image result bodies.                                                      |
+| `Markdown.tsx`              | react-markdown with safe `a`/`img` overrides and file-link resolution.                                                        |
+| `TaskPanel.tsx`             | Replays task tools into pinned task progress.                                                                                 |
+| `SubagentPanel.tsx`         | Replays subagent launches/notifications into pinned run/child progress, merged with authoritative detached run state.         |
+| `SubagentStatusIcon.tsx`    | Shared status glyph and label for run, step, and control-tool outcomes.                                                       |
+| `SubagentActionCard.tsx`    | Card for subagent control tool calls (spawn/steer/validate...).                                                               |
+| `SessionDiffView.tsx`       | Fetches session diff, renders patch, archive/delete session actions.                                                          |
+| `workspace-actions.ts`      | Shared archive/delete confirmation flows, including ignored-file and unmerged retries.                                        |
+| `notifications.ts`          | Page-side delivery for a forwarded push, notice payload validation.                                                           |
+| `push.ts`                   | VAPID key decoding, subscription create/reuse/remove.                                                                         |
+| `useNotifications.ts`       | Permission, enable/disable, subscription registration, forwarded notices.                                                     |
+| `NotificationToggle.tsx`    | Bell and transient status for blocked or failed subscriptions.                                                                |
+| `public/sw.js`              | Shell precache, navigation fallback, `push` display, notification click routing.                                              |
+| `styles.css`                | Rosé Pine Dawn/Rosé Pine tokens, responsive layout, 1200px breakpoint.                                                        |
 
 ### Client state and update flow
 
@@ -468,6 +477,11 @@ Error envelope is always `{error:{code,message}}`. Every mutating live request c
    `archiveWorkspaceWithConfirm` helper as the diff view, so both paths share the
    ignored-file confirmation. Delete uses `deleteSessionWithConfirm` in both places and
    removes the conversation, so a successful delete drops the row from History entirely.
+   The History tab's **Clean up** button opens `CleanupSessionsDialog`; confirming calls
+   `api.cleanupSessions(paths, discard)` and then `refreshAll()`, so the list/count update
+   and a selected session that was deleted is cleared. The dialog keeps per-session skipped
+   results visible and retries unmerged skips with `discard: true` only after a second
+   explicit confirmation. Cleanup is user-initiated; no timer deletes sessions.
 
 ### Rendering pipeline
 
@@ -769,6 +783,10 @@ dist/client/                          # Vite build output served in production
 - Detached subagent state is a read-only projection of pi-subagents' machine-local temp
   artifacts: no copy is kept, child transcripts are not mirrored, and there are no
   subagent mutation controls.
-- No time-based cleanup; archive/delete are explicit. Session delete unlinks the Pi JSONL
-  and its sibling artifact directory (`<session-basename>/`, which holds subagent runs) and
-  invalidates both history caches, so the conversation cannot reappear.
+- No time-based cleanup; archive, delete, and bulk history cleanup are explicit and
+  user-initiated. The cleanup dialog preselects sessions older than 30 days as a
+  convenience, but nothing is deleted without explicit confirmation, skipped sessions are
+  reported per path, and unmerged commits need a second discard confirmation. Session
+  delete unlinks the Pi JSONL and its sibling artifact directory (`<session-basename>/`,
+  which holds subagent runs) and invalidates both history caches, so the conversation
+  cannot reappear.

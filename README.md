@@ -32,8 +32,12 @@ All screenshots below use synthetic demo sessions.
 The session launcher discovers live Pi terminals and shows each session's status, project,
 and message count. Search the live and historical lists, resume an old conversation in a
 fresh Herdr Core terminal and worktree, archive a clean workspace, or permanently delete a
-session with explicit confirmation. Tap the bell to get Web Push alerts when a session
-stops working.
+session with explicit confirmation. The History tab also has a **Clean up** button that
+opens a selection dialog for user-initiated bulk deletion: historical sessions last
+modified more than 30 days ago are preselected, skipped sessions are reported
+individually, and discarding unmerged commits requires a second explicit confirmation.
+Nothing is deleted automatically on a schedule. Tap the bell to get Web Push alerts when
+a session stops working.
 
 | Live session launcher                                                                                           | History and workspace actions                                                                  |
 | --------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |

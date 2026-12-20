@@ -16,7 +16,7 @@ import {
 import { MAX_FILE_PATH_LENGTH } from '../shared/file-links';
 import { TRANSCRIPT_IMAGE_ID_PATTERN } from '../shared/images';
 import { testNotice } from '../shared/notifications';
-import { THINKING_LEVELS, type ServerEvent } from '../shared/types';
+import { MAX_SESSION_CLEANUP, THINKING_LEVELS, type ServerEvent } from '../shared/types';
 import type { AppConfig } from './config';
 import { ServiceError } from './errors';
 import { SessionFileWatcher } from './file-watcher';
@@ -154,6 +154,11 @@ const archiveWorkspaceSchema = resumeSchema.extend({
 const deleteSessionSchema = resumeSchema.extend({
   confirm: z.literal(true),
   // Unmerged session commits are discarded only after the client escalates its confirmation.
+  discard: z.boolean().optional(),
+});
+const cleanupSessionsSchema = z.object({
+  paths: z.array(z.string().min(1).max(4096)).min(1).max(MAX_SESSION_CLEANUP),
+  confirm: z.literal(true),
   discard: z.boolean().optional(),
 });
 const paneParamsSchema = z.object({ paneId: z.string().min(1).max(100) });
@@ -404,6 +409,10 @@ export async function buildApp(config: AppConfig, dependencies: AppDependencies 
     const { path, discard } = deleteSessionSchema.parse(request.body);
     await service.deleteSession(path, discard ?? false);
     return { ok: true };
+  });
+  app.post('/api/sessions/history/cleanup', async (request) => {
+    const { paths, discard } = cleanupSessionsSchema.parse(request.body);
+    return service.cleanupSessions(paths, discard ?? false);
   });
   app.post('/api/sessions', async (request, reply) => {
     const { paneId, delivery } = await service.create(createSchema.parse(request.body));
