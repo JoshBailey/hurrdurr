@@ -13,6 +13,15 @@ const models = [
 
 afterEach(() => cleanup());
 
+/** Expands the collapsed-by-default Subagents disclosure, as a user would. */
+function openSubagents(): HTMLDetailsElement {
+  const summary = screen.getByText('Subagents');
+  const details = summary.closest('details') as HTMLDetailsElement | null;
+  expect(details).not.toBeNull();
+  if (details && !details.open) fireEvent.click(summary);
+  return details!;
+}
+
 describe('SettingsDialog', () => {
   it('prefills the saved Pi defaults and saves a new model and effort', () => {
     const onSave = vi.fn();
@@ -125,7 +134,12 @@ describe('SettingsDialog', () => {
 
     expect(screen.getByLabelText(/^Default model/)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Save settings' })).toBeTruthy();
-    expect(screen.getByRole('heading', { name: 'Subagents' })).toBeTruthy();
+    // Subagents start collapsed; expand them before asserting their controls.
+    const summary = screen.getByText('Subagents');
+    const subagentsDetails = summary.closest('details') as HTMLDetailsElement | null;
+    expect(subagentsDetails).not.toBeNull();
+    expect(subagentsDetails?.open).toBe(false);
+    expect(openSubagents().open).toBe(true);
     expect((screen.getByLabelText(/^Subagent default model/) as HTMLInputElement).value).toBe(
       'anthropic/claude-sonnet-5',
     );
@@ -180,6 +194,7 @@ describe('SettingsDialog', () => {
       />,
     );
 
+    openSubagents();
     fireEvent.change(screen.getByLabelText(/^Default effort/), { target: { value: 'high' } });
     fireEvent.change(screen.getByLabelText(/^Subagent default provider/), {
       target: { value: 'anthropic' },
@@ -254,6 +269,7 @@ describe('SettingsDialog', () => {
       />,
     );
 
+    openSubagents();
     expect(screen.getByLabelText(/^Subagent default model/)).toBeTruthy();
     expect(screen.getByText('No agent overrides configured.')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Add override' })).toBeTruthy();
@@ -273,7 +289,7 @@ describe('SettingsDialog', () => {
     );
 
     expect(screen.getByLabelText(/^Default model/)).toBeTruthy();
-    expect(screen.queryByRole('heading', { name: 'Subagents' })).toBeNull();
+    expect(screen.queryByText('Subagents')).toBeNull();
     expect(screen.queryByText(/Other Pi settings/)).toBeNull();
     expect(screen.queryByText(/Read-only from Pi/)).toBeNull();
   });

@@ -258,7 +258,8 @@ function ThinkingOptions({ includeFalse }: { includeFalse?: boolean }) {
 /**
  * Edits Pi's global `subagents` block from the redacted projection. Hidden credential or
  * `!command` values stay untouched, unknown keys are preserved by the backend, and the
- * component reports a minimal diff patch to the Settings dialog.
+ * component reports a minimal diff patch to the Settings dialog. The section starts
+ * collapsed so the top-level Settings dialog opens on the session defaults alone.
  */
 export function SubagentSettingsEditor({
   subagents,
@@ -380,8 +381,8 @@ export function SubagentSettingsEditor({
   const visibleSubagentExtras = visibleSettingsEntries(subagents.extra);
 
   return (
-    <section className="settings-subagents" aria-labelledby="settings-subagents-heading">
-      <h3 id="settings-subagents-heading">Subagents</h3>
+    <details className="advanced-options settings-subagents">
+      <summary>Subagents</summary>
       <p className="form-note settings-subagents-note">
         Subagent defaults and per-agent overrides are saved to Pi&apos;s settings file. Values set
         from Pi&apos;s terminal secret or command sources stay hidden and unchanged.
@@ -762,6 +763,6 @@ export function SubagentSettingsEditor({
           </button>
         )}
       </div>
-    </section>
+    </details>
   );
 }

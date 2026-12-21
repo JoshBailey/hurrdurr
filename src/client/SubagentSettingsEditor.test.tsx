@@ -42,12 +42,36 @@ function renderEditor(
       onPatchChange={onPatchChange}
     />,
   );
+  // The editor starts collapsed; expand it the way a user would before interacting.
+  const summary = screen.getByText('Subagents');
+  const details = summary.closest('details') as HTMLDetailsElement | null;
+  if (details && !details.open) fireEvent.click(summary);
   return { onPatchChange };
 }
 
 afterEach(() => cleanup());
 
 describe('SubagentSettingsEditor', () => {
+  it('is collapsed by default until its summary is opened', () => {
+    render(
+      <SubagentSettingsEditor
+        subagents={baseSubagents}
+        models={models}
+        busy={false}
+        onPatchChange={vi.fn()}
+      />,
+    );
+
+    const summary = screen.getByText('Subagents');
+    const details = summary.closest('details') as HTMLDetailsElement | null;
+    expect(details).not.toBeNull();
+    expect(details?.open).toBe(false);
+
+    fireEvent.click(summary);
+    expect(details?.open).toBe(true);
+    expect(screen.getByLabelText(/^Subagent default model/)).toBeTruthy();
+  });
+
   it('prefills defaults and overrides, shows extras read-only, and hides redacted values', () => {
     const { onPatchChange } = renderEditor({
       defaultModel: 'anthropic/claude-sonnet-5',

@@ -3438,6 +3438,7 @@ button.subagent-panel-row[aria-expanded='true'] {
 .advanced-options > summary {
   display: flex;
   align-items: center;
+  min-height: 44px;
   gap: 7px;
   color: var(--muted);
   cursor: pointer;
@@ -3586,10 +3587,6 @@ button.subagent-panel-row[aria-expanded='true'] {
   min-width: 0;
   padding-top: 14px;
   border-top: 1px solid var(--border);
-}
-.settings-subagents h3 {
-  margin: 0;
-  font-size: 16px;
 }
 .settings-subagents h4 {
   margin: 0;

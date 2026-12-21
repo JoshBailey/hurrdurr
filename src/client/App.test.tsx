@@ -308,7 +308,12 @@ describe('App settings', () => {
     render(<App />);
 
     fireEvent.click(await screen.findByRole('button', { name: 'Settings' }));
-    expect(await screen.findByRole('heading', { name: 'Subagents' })).toBeTruthy();
+    const subagentsSummary = await screen.findByText('Subagents');
+    const subagentsDetails = subagentsSummary.closest('details') as HTMLDetailsElement | null;
+    expect(subagentsDetails).not.toBeNull();
+    expect(subagentsDetails?.open).toBe(false);
+    fireEvent.click(subagentsSummary);
+    expect(subagentsDetails?.open).toBe(true);
     expect(screen.getByText('reviewer')).toBeTruthy();
     expect(screen.getByText('disabled')).toBeTruthy();
     expect(screen.getByText('Other Pi settings (1)')).toBeTruthy();
@@ -359,6 +364,7 @@ describe('App settings', () => {
     render(<App />);
 
     fireEvent.click(await screen.findByRole('button', { name: 'Settings' }));
+    fireEvent.click(await screen.findByText('Subagents'));
     fireEvent.change(await screen.findByLabelText(/^Subagent default provider/), {
       target: { value: 'openrouter' },
     });
@@ -394,7 +400,7 @@ describe('App settings', () => {
     await waitFor(() =>
       expect(modelInput.value).toBe('openrouter/~deepseek/deepseek-flash-latest'),
     );
-    expect(screen.queryByRole('heading', { name: 'Subagents' })).toBeNull();
+    expect(screen.queryByText('Subagents')).toBeNull();
     expect(screen.queryByText(/Other Pi settings/)).toBeNull();
     fireEvent.change(modelInput, {
       target: { value: 'openrouter/~anthropic/claude-sonnet-latest' },

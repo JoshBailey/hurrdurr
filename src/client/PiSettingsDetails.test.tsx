@@ -50,7 +50,7 @@ describe('PiSettingsDetails', () => {
     openDisclosure();
     expect(details?.open).toBe(true);
 
-    expect(screen.queryByRole('heading', { name: 'Subagents' })).toBeNull();
+    expect(screen.queryByText('Subagents')).toBeNull();
     expect(screen.queryByText('anthropic/claude-sonnet-5')).toBeNull();
     expect(screen.getByRole('heading', { name: 'Other Pi settings (5)' })).toBeTruthy();
     expect(screen.getByText('"dark"')).toBeTruthy();
