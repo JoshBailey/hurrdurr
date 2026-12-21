@@ -597,7 +597,8 @@ export default function App() {
       .then((result) => {
         if (cancelled) return;
         setSettingsDefaults(result.defaults);
-        // A stale backend may omit `info`; the dialog still opens and hides the read-only view.
+        // A stale backend may omit `info`; the dialog still opens and hides the subagent editor
+        // and read-only settings view.
         setSettingsInfo(result.info ?? undefined);
       })
       .catch((cause: unknown) => {
@@ -665,6 +666,9 @@ export default function App() {
     try {
       const result = await api.updateSettings(input);
       setSettingsDefaults(result.defaults);
+      // A stale backend only returns `{ defaults }`; keep that readable while applying the
+      // full response when the backend supports editable subagent settings.
+      if (result.info) setSettingsInfo(result.info);
       setSettingsOpen(false);
     } catch (cause) {
       reportError(cause);

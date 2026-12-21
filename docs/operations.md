@@ -153,11 +153,16 @@ time-based or automatic cleanup runs.
   paths and can inspect text or supported images with its tools. Attachment directories
   are retained after successful submission so they remain available during the turn;
   failed submissions remove their newly staged files.
-- The Settings dialog shows Pi's global `settings.json` contents read-only. Before the
-  response leaves the backend, credential-looking values (`apiKey`, `secret`, `token`,
-  `password`, `credential`, `authorization`, `cookie`, `privateKey`) and `!`-prefixed
-  command values are redacted to `[redacted]`. Per-project `.pi/settings.json` overrides
-  are not displayed.
+- The Settings dialog edits Pi's global default model/effort and the typed `subagents`
+  block in `settings.json`: subagent defaults (`defaultModel`, `defaultProvider`,
+  `defaultThinking`, `maxThinking`, `disableThinking`) and per-agent `model`,
+  `defaultProvider`, and `thinking` overrides. Extra or unknown subagent fields are
+  preserved but not editable. Project `.pi/settings.json` overrides are still not shown
+  or edited. Before the response leaves the backend, credential-looking values (`apiKey`,
+  `secret`, `token`, `password`, `credential`, `authorization`, `cookie`, `privateKey`)
+  and `!`-prefixed command values are redacted to `[redacted]`. Edits are applied to the
+  raw parsed file rather than the redacted projection, so hidden or redacted values are
+  never overwritten.
 - The service worker caches only application-shell assets. `/api/` responses and
   transcripts are never added to Cache Storage.
 - Screenshots and attachments that Pi stores inline as base64 are extracted to

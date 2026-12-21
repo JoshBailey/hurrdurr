@@ -636,7 +636,8 @@ describe('API integration with isolated Herdr Core', () => {
 
     const initial = await app.inject({ method: 'GET', url: '/api/settings' });
     expect(initial.statusCode).toBe(200);
-    expect(initial.json()).toEqual({
+    const initialBody = initial.json();
+    expect(initialBody).toEqual({
       defaults: { model: 'openrouter/z-ai/glm-latest', thinkingLevel: 'low' },
       info: {
         subagents: {
@@ -679,6 +680,7 @@ describe('API integration with isolated Herdr Core', () => {
         model: 'openrouter/anthropic/claude-sonnet-5',
         thinkingLevel: 'high',
       },
+      info: initialBody.info,
     });
     expect(JSON.parse(await readFile(settingsPath, 'utf8'))).toEqual({
       theme: 'dark',
@@ -696,7 +698,10 @@ describe('API integration with isolated Herdr Core', () => {
       payload: { defaultModel: null, defaultThinkingLevel: null },
     });
     expect(cleared.statusCode).toBe(200);
-    expect(cleared.json()).toEqual({ defaults: { model: null, thinkingLevel: null } });
+    expect(cleared.json()).toEqual({
+      defaults: { model: null, thinkingLevel: null },
+      info: initialBody.info,
+    });
     const clearedFile = JSON.parse(await readFile(settingsPath, 'utf8'));
     expect(clearedFile.theme).toBe('dark');
     expect(clearedFile.packages).toEqual(['npm:pi-subagents']);
@@ -716,6 +721,14 @@ describe('API integration with isolated Herdr Core', () => {
     });
     expect(unavailable.statusCode).toBe(503);
     expect(unavailable.json().error.code).toBe('model_catalog_unavailable');
+
+    const unavailableSubagent = await app.inject({
+      method: 'PUT',
+      url: '/api/settings',
+      payload: { subagents: { defaultModel: 'z-ai/glm-latest' } },
+    });
+    expect(unavailableSubagent.statusCode).toBe(503);
+    expect(unavailableSubagent.json().error.code).toBe('model_catalog_unavailable');
 
     await writeFile(settingsPath, '{not json');
     const malformedRead = await app.inject({ method: 'GET', url: '/api/settings' });
@@ -737,6 +750,297 @@ describe('API integration with isolated Herdr Core', () => {
     expect(unknown.statusCode).toBe(400);
     expect(unknown.json().error.code).toBe('unknown_model');
     expect(JSON.parse(await readFile(settingsPath, 'utf8'))).toEqual({ theme: 'dark' });
+  });
+
+  it('updates subagent settings while preserving read-only blocks and redacted values', async () => {
+    await mkdir(join(root, 'bin'), { recursive: true });
+    await writeFile(
+      join(root, 'bin', 'pi'),
+      [
+        '#!/bin/sh',
+        'echo "provider    model                       context  max-out  thinking  images"',
+        'echo "openrouter  anthropic/claude-sonnet-5  1M       128K     yes       yes"',
+        'echo "openrouter  z-ai/glm-latest            1M       943.7K   yes       no"',
+        'echo "anthropic   claude-sonnet-5            1M       128K     yes       yes"',
+        '',
+      ].join('\n'),
+      { mode: 0o755 },
+    );
+    const settingsPath = join(root, 'settings.json');
+    const searxng = { url: 'http://127.0.0.1:8080', apiKey: 'searxng-raw-secret' };
+    const subagentSecret = 'subagent-raw-secret';
+    const initialSettings = {
+      theme: 'dark',
+      packages: ['npm:pi-subagents'],
+      defaultProvider: 'openrouter',
+      defaultModel: 'z-ai/glm-latest',
+      defaultThinkingLevel: 'low',
+      searxng,
+      subagents: {
+        defaultModel: 'z-ai/glm-latest',
+        defaultProvider: 'openrouter',
+        defaultThinking: 'medium',
+        maxThinking: 'high',
+        disableThinking: false,
+        modelScope: 'all',
+        commandSource: '!op read op://vault/subagent',
+        agentOverrides: {
+          reviewer: {
+            model: 'anthropic/claude-sonnet-5',
+            thinking: 'high',
+            disabled: false,
+            tools: ['read', 'bash'],
+            apiToken: subagentSecret,
+          },
+        },
+      },
+    };
+    await writeFile(settingsPath, JSON.stringify(initialSettings));
+
+    const combined = await app.inject({
+      method: 'PUT',
+      url: '/api/settings',
+      payload: {
+        defaultModel: 'openrouter/anthropic/claude-sonnet-5',
+        defaultThinkingLevel: 'high',
+        subagents: {
+          defaultModel: 'anthropic/claude-sonnet-5',
+          defaultProvider: 'openrouter',
+          defaultThinking: 'high',
+          maxThinking: 'xhigh',
+          disableThinking: true,
+          overrides: [
+            {
+              agent: 'reviewer',
+              model: 'z-ai/glm-latest',
+              defaultProvider: 'openrouter',
+              thinking: false,
+            },
+            {
+              agent: 'architect',
+              model: 'anthropic/claude-sonnet-5',
+              defaultProvider: 'openrouter',
+              thinking: 'low',
+            },
+          ],
+        },
+      },
+    });
+    expect(combined.statusCode).toBe(200);
+    const combinedBody = combined.json();
+    expect(combinedBody.defaults).toEqual({
+      model: 'openrouter/anthropic/claude-sonnet-5',
+      thinkingLevel: 'high',
+    });
+    expect(combinedBody.info).toEqual({
+      subagents: {
+        defaultModel: 'anthropic/claude-sonnet-5',
+        defaultProvider: 'openrouter',
+        defaultThinking: 'high',
+        maxThinking: 'xhigh',
+        disableThinking: true,
+        overrides: [
+          {
+            agent: 'architect',
+            model: 'anthropic/claude-sonnet-5',
+            defaultProvider: 'openrouter',
+            thinking: 'low',
+            extra: [],
+          },
+          {
+            agent: 'reviewer',
+            model: 'z-ai/glm-latest',
+            defaultProvider: 'openrouter',
+            thinking: false,
+            extra: [
+              { key: 'disabled', value: false },
+              { key: 'tools', value: ['read', 'bash'] },
+              { key: 'apiToken', value: '[redacted]' },
+            ],
+          },
+        ],
+        extra: [
+          { key: 'modelScope', value: 'all' },
+          { key: 'commandSource', value: '[redacted]' },
+        ],
+      },
+      entries: [
+        { key: 'theme', value: 'dark' },
+        { key: 'packages', value: ['npm:pi-subagents'] },
+        { key: 'searxng', value: { url: 'http://127.0.0.1:8080', apiKey: '[redacted]' } },
+      ],
+    });
+    expect(combined.body).not.toContain('searxng-raw-secret');
+    expect(combined.body).not.toContain(subagentSecret);
+    expect(combined.body).not.toContain('!op read');
+
+    const saved = JSON.parse(await readFile(settingsPath, 'utf8'));
+    expect(saved.theme).toBe('dark');
+    expect(saved.packages).toEqual(['npm:pi-subagents']);
+    expect(saved.searxng).toEqual(searxng);
+    expect(saved.subagents.modelScope).toBe('all');
+    expect(saved.subagents.commandSource).toBe('!op read op://vault/subagent');
+    expect(saved.subagents.agentOverrides.reviewer).toEqual({
+      model: 'z-ai/glm-latest',
+      thinking: false,
+      defaultProvider: 'openrouter',
+      disabled: false,
+      tools: ['read', 'bash'],
+      apiToken: subagentSecret,
+    });
+
+    const subagentOnly = await app.inject({
+      method: 'PUT',
+      url: '/api/settings',
+      payload: {
+        subagents: {
+          defaultModel: null,
+          maxThinking: null,
+          overrides: [
+            { agent: 'architect', remove: true },
+            { agent: 'reviewer', defaultProvider: null, thinking: 'low' },
+          ],
+        },
+      },
+    });
+    expect(subagentOnly.statusCode).toBe(200);
+    const subagentBody = subagentOnly.json();
+    expect(subagentBody.defaults).toEqual({
+      model: 'openrouter/anthropic/claude-sonnet-5',
+      thinkingLevel: 'high',
+    });
+    expect(subagentBody.info.subagents).toEqual({
+      defaultModel: null,
+      defaultProvider: 'openrouter',
+      defaultThinking: 'high',
+      maxThinking: null,
+      disableThinking: true,
+      overrides: [
+        {
+          agent: 'reviewer',
+          model: 'z-ai/glm-latest',
+          defaultProvider: null,
+          thinking: 'low',
+          extra: [
+            { key: 'disabled', value: false },
+            { key: 'tools', value: ['read', 'bash'] },
+            { key: 'apiToken', value: '[redacted]' },
+          ],
+        },
+      ],
+      extra: [
+        { key: 'modelScope', value: 'all' },
+        { key: 'commandSource', value: '[redacted]' },
+      ],
+    });
+    const savedAfter = JSON.parse(await readFile(settingsPath, 'utf8'));
+    expect(savedAfter.subagents.defaultModel).toBeUndefined();
+    expect(savedAfter.subagents.maxThinking).toBeUndefined();
+    expect(savedAfter.subagents.agentOverrides.architect).toBeUndefined();
+    expect(savedAfter.subagents.agentOverrides.reviewer.defaultProvider).toBeUndefined();
+    expect(savedAfter.subagents.agentOverrides.reviewer.disabled).toBe(false);
+    expect(savedAfter.subagents.agentOverrides.reviewer.tools).toEqual(['read', 'bash']);
+    expect(savedAfter.subagents.agentOverrides.reviewer.apiToken).toBe(subagentSecret);
+    expect(savedAfter.subagents.commandSource).toBe('!op read op://vault/subagent');
+
+    const removedLast = await app.inject({
+      method: 'PUT',
+      url: '/api/settings',
+      payload: { subagents: { overrides: [{ agent: 'reviewer', remove: true }] } },
+    });
+    expect(removedLast.statusCode).toBe(200);
+    expect(removedLast.json().info.subagents.overrides).toEqual([]);
+    const savedFinal = JSON.parse(await readFile(settingsPath, 'utf8'));
+    expect(savedFinal.subagents.agentOverrides).toBeUndefined();
+    expect(savedFinal.subagents.modelScope).toBe('all');
+  });
+
+  it('validates subagent settings updates without modifying Pi settings', async () => {
+    await mkdir(join(root, 'bin'), { recursive: true });
+    await writeFile(
+      join(root, 'bin', 'pi'),
+      [
+        '#!/bin/sh',
+        'echo "provider    model                       context  max-out  thinking  images"',
+        'echo "openrouter  anthropic/claude-sonnet-5  1M       128K     yes       yes"',
+        'echo "openrouter  shared-model              1M       128K     yes       no"',
+        'echo "anthropic   shared-model              1M       128K     yes       no"',
+        '',
+      ].join('\n'),
+      { mode: 0o755 },
+    );
+    const settingsPath = join(root, 'settings.json');
+    await writeFile(
+      settingsPath,
+      JSON.stringify({
+        theme: 'dark',
+        subagents: {
+          defaultModel: 'anthropic/claude-sonnet-5',
+          agentOverrides: {
+            reviewer: { model: 'anthropic/claude-sonnet-5', disabled: false },
+            scribe: 'inherit',
+          },
+        },
+      }),
+    );
+    const rawBefore = await readFile(settingsPath, 'utf8');
+
+    const cases: Array<[Record<string, unknown>, number, string]> = [
+      [{ subagents: { defaultModel: '[redacted]' } }, 400, 'invalid_request'],
+      [{ subagents: { defaultThinking: false } }, 400, 'invalid_request'],
+      [{ subagents: { extra: {} } }, 400, 'invalid_request'],
+      [
+        { subagents: { overrides: [{ agent: '__proto__', thinking: 'low' }] } },
+        400,
+        'invalid_request',
+      ],
+      [
+        {
+          subagents: {
+            overrides: [
+              { agent: 'reviewer', thinking: 'low' },
+              { agent: ' reviewer ', thinking: 'high' },
+            ],
+          },
+        },
+        400,
+        'invalid_request',
+      ],
+      [
+        { subagents: { overrides: [{ agent: 'reviewer', remove: true, thinking: 'low' }] } },
+        400,
+        'invalid_request',
+      ],
+      [{ subagents: { defaultProvider: 'unknown-provider' } }, 400, 'unknown_provider'],
+      [{ subagents: { defaultModel: 'not-in-catalog' } }, 400, 'unknown_model'],
+      [
+        { subagents: { overrides: [{ agent: 'reviewer', model: 'shared-model' }] } },
+        400,
+        'ambiguous_model',
+      ],
+      [
+        { subagents: { overrides: [{ agent: 'scribe', thinking: 'low' }] } },
+        409,
+        'subagent_settings_invalid',
+      ],
+    ];
+    for (const [payload, status, code] of cases) {
+      const response = await app.inject({ method: 'PUT', url: '/api/settings', payload });
+      expect(response.statusCode, JSON.stringify(payload)).toBe(status);
+      expect(response.json().error.code, JSON.stringify(payload)).toBe(code);
+    }
+    expect(await readFile(settingsPath, 'utf8')).toBe(rawBefore);
+
+    await writeFile(settingsPath, JSON.stringify({ theme: 'dark', subagents: ['disabled'] }));
+    const rawSubagentsBefore = await readFile(settingsPath, 'utf8');
+    const invalidSubagents = await app.inject({
+      method: 'PUT',
+      url: '/api/settings',
+      payload: { subagents: { defaultThinking: 'low' } },
+    });
+    expect(invalidSubagents.statusCode).toBe(409);
+    expect(invalidSubagents.json().error.code).toBe('subagent_settings_invalid');
+    expect(await readFile(settingsPath, 'utf8')).toBe(rawSubagentsBefore);
   });
 
   it('shows an explicit rename label and rejects unsafe or invalid names', async () => {

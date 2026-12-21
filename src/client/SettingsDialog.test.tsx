@@ -91,7 +91,7 @@ describe('SettingsDialog', () => {
     expect(onCancel).not.toHaveBeenCalled();
   });
 
-  it('renders read-only Pi info alongside the editable form', () => {
+  it('renders editable subagent settings alongside other read-only Pi settings', () => {
     const info: PiSettingsInfo = {
       subagents: {
         defaultModel: 'anthropic/claude-sonnet-5',
@@ -126,13 +126,141 @@ describe('SettingsDialog', () => {
     expect(screen.getByLabelText(/^Default model/)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Save settings' })).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Subagents' })).toBeTruthy();
-    expect(screen.getByText('reviewer')).toBeTruthy();
-    expect(screen.getAllByText('off')).toHaveLength(2);
-    expect(screen.getByText('Other Pi settings (1)')).toBeTruthy();
+    expect((screen.getByLabelText(/^Subagent default model/) as HTMLInputElement).value).toBe(
+      'anthropic/claude-sonnet-5',
+    );
+    expect((screen.getByLabelText(/^Subagent default provider/) as HTMLInputElement).value).toBe(
+      'openrouter',
+    );
+    expect(
+      (screen.getByLabelText(/^Default provider for reviewer/) as HTMLInputElement).value,
+    ).toBe('openrouter');
+    expect((screen.getByLabelText(/^Thinking for reviewer/) as HTMLSelectElement).value).toBe(
+      'false',
+    );
+    expect(screen.getByText('disabled')).toBeTruthy();
+    expect(screen.getByText('true')).toBeTruthy();
+    expect(screen.getByText('modelScope')).toBeTruthy();
+    expect(screen.getByText('"all"')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Other Pi settings (1)' })).toBeTruthy();
+    expect(screen.getByText('Other Pi settings')).toBeTruthy();
     expect(screen.getByText(/Read-only from Pi/)).toBeTruthy();
   });
 
-  it('hides the read-only section when info is absent', () => {
+  it('submits defaults and a minimal subagent patch from one Save settings action', () => {
+    const onSave = vi.fn();
+    const info: PiSettingsInfo = {
+      subagents: {
+        defaultModel: 'anthropic/claude-sonnet-5',
+        defaultProvider: 'openrouter',
+        defaultThinking: 'high',
+        maxThinking: 'xhigh',
+        disableThinking: false,
+        overrides: [
+          {
+            agent: 'reviewer',
+            model: 'anthropic/claude-sonnet-5',
+            defaultProvider: 'openrouter',
+            thinking: 'medium',
+            extra: [],
+          },
+        ],
+        extra: [],
+      },
+      entries: [],
+    };
+    render(
+      <SettingsDialog
+        models={models}
+        defaults={{ model: null, thinkingLevel: null }}
+        info={info}
+        busy={false}
+        onCancel={vi.fn()}
+        onSave={onSave}
+      />,
+    );
+
+    fireEvent.change(screen.getByLabelText(/^Default effort/), { target: { value: 'high' } });
+    fireEvent.change(screen.getByLabelText(/^Subagent default provider/), {
+      target: { value: 'anthropic' },
+    });
+    fireEvent.change(screen.getByLabelText(/^Thinking for reviewer/), {
+      target: { value: 'low' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(onSave).toHaveBeenCalledWith({
+      defaultModel: null,
+      defaultThinkingLevel: 'high',
+      subagents: {
+        defaultProvider: 'anthropic',
+        overrides: [{ agent: 'reviewer', thinking: 'low' }],
+      },
+    });
+  });
+
+  it('omits the subagents field when no subagent settings changed', () => {
+    const onSave = vi.fn();
+    const info: PiSettingsInfo = {
+      subagents: {
+        defaultModel: 'anthropic/claude-sonnet-5',
+        defaultProvider: 'openrouter',
+        defaultThinking: 'high',
+        maxThinking: 'xhigh',
+        disableThinking: false,
+        overrides: [
+          {
+            agent: 'reviewer',
+            model: 'anthropic/claude-sonnet-5',
+            defaultProvider: 'openrouter',
+            thinking: false,
+            extra: [{ key: 'disabled', value: true }],
+          },
+        ],
+        extra: [{ key: 'modelScope', value: 'all' }],
+      },
+      entries: [],
+    };
+    render(
+      <SettingsDialog
+        models={models}
+        defaults={{ model: null, thinkingLevel: null }}
+        info={info}
+        busy={false}
+        onCancel={vi.fn()}
+        onSave={onSave}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+
+    expect(onSave).toHaveBeenCalledWith({
+      defaultModel: null,
+      defaultThinkingLevel: null,
+    });
+  });
+
+  it('shows empty subagent controls when info has no subagents block', () => {
+    const onSave = vi.fn();
+    render(
+      <SettingsDialog
+        models={models}
+        defaults={{ model: null, thinkingLevel: null }}
+        info={{ entries: [] }}
+        busy={false}
+        onCancel={vi.fn()}
+        onSave={onSave}
+      />,
+    );
+
+    expect(screen.getByLabelText(/^Subagent default model/)).toBeTruthy();
+    expect(screen.getByText('No agent overrides configured.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Add override' })).toBeTruthy();
+    expect(screen.queryByText(/Other Pi settings \(/)).toBeNull();
+  });
+
+  it('hides the subagent editor and other settings when info is absent', () => {
     render(
       <SettingsDialog
         models={models}

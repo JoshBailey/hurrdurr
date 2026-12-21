@@ -126,6 +126,15 @@ export function ModelPicker({
     if (event.key === 'Tab' && open) setOpen(false);
   };
 
+  const onToggleKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
+    if (event.key !== 'Escape' || !open) return;
+    // Close the list without letting a dialog's Escape handler close the dialog too.
+    event.preventDefault();
+    event.stopPropagation();
+    setOpen(false);
+    inputRef.current?.focus();
+  };
+
   return (
     <>
       <div className="model-field" ref={fieldRef}>
@@ -167,6 +176,7 @@ export function ModelPicker({
                 className="model-toggle"
                 aria-label={open ? 'Hide model suggestions' : 'Show model suggestions'}
                 aria-expanded={open}
+                onKeyDown={onToggleKeyDown}
                 onClick={() => {
                   if (open) {
                     setOpen(false);

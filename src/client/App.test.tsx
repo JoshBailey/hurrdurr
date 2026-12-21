@@ -126,9 +126,10 @@ beforeEach(() => {
     defaults: { model: null, thinkingLevel: null },
     info: { entries: [] },
   });
-  mocks.updateSettings
-    .mockReset()
-    .mockResolvedValue({ defaults: { model: null, thinkingLevel: null } });
+  mocks.updateSettings.mockReset().mockResolvedValue({
+    defaults: { model: null, thinkingLevel: null },
+    info: { entries: [] },
+  });
   mocks.liveDetail.mockResolvedValue(sessionDetail);
   mocks.historyDetail.mockResolvedValue(sessionDetail);
   mocks.workingTreeDiff.mockResolvedValue({
@@ -233,6 +234,7 @@ describe('App settings', () => {
         model: 'openrouter/~anthropic/claude-sonnet-latest',
         thinkingLevel: 'high',
       },
+      info: { entries: [] },
     });
     render(<App />);
 
@@ -256,7 +258,7 @@ describe('App settings', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
-  it('shows read-only subagent settings from the server in Settings', async () => {
+  it('edits subagent settings in Settings and saves defaults plus a minimal subagents patch', async () => {
     mocks.settings.mockResolvedValue({
       defaults: { model: null, thinkingLevel: null },
       info: {
@@ -280,14 +282,96 @@ describe('App settings', () => {
         entries: [{ key: 'theme', value: 'dark' }],
       },
     });
+    mocks.updateSettings.mockResolvedValue({
+      defaults: { model: null, thinkingLevel: null },
+      info: {
+        subagents: {
+          defaultModel: 'anthropic/claude-sonnet-5',
+          defaultProvider: 'anthropic',
+          defaultThinking: false,
+          maxThinking: 'xhigh',
+          disableThinking: false,
+          overrides: [
+            {
+              agent: 'reviewer',
+              model: 'anthropic/claude-sonnet-5',
+              defaultProvider: 'openrouter',
+              thinking: 'low',
+              extra: [{ key: 'disabled', value: true }],
+            },
+          ],
+          extra: [{ key: 'modelScope', value: 'all' }],
+        },
+        entries: [{ key: 'theme', value: 'dark' }],
+      },
+    });
     render(<App />);
 
     fireEvent.click(await screen.findByRole('button', { name: 'Settings' }));
     expect(await screen.findByRole('heading', { name: 'Subagents' })).toBeTruthy();
     expect(screen.getByText('reviewer')).toBeTruthy();
-    expect(screen.getAllByText('off')).toHaveLength(2);
+    expect(screen.getByText('disabled')).toBeTruthy();
     expect(screen.getByText('Other Pi settings (1)')).toBeTruthy();
-    expect(screen.getByLabelText(/^Default model/)).toBeTruthy();
+    expect((screen.getByLabelText(/^Thinking for reviewer/) as HTMLSelectElement).value).toBe(
+      'false',
+    );
+
+    fireEvent.change(screen.getByLabelText(/^Subagent default provider/), {
+      target: { value: 'anthropic' },
+    });
+    fireEvent.change(screen.getByLabelText(/^Thinking for reviewer/), {
+      target: { value: 'low' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+
+    await waitFor(() =>
+      expect(mocks.updateSettings).toHaveBeenCalledWith({
+        defaultModel: null,
+        defaultThinkingLevel: null,
+        subagents: {
+          defaultProvider: 'anthropic',
+          overrides: [{ agent: 'reviewer', thinking: 'low' }],
+        },
+      }),
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('tolerates a stale PUT response that omits info', async () => {
+    mocks.settings.mockResolvedValue({
+      defaults: { model: null, thinkingLevel: null },
+      info: {
+        subagents: {
+          defaultModel: null,
+          defaultProvider: null,
+          defaultThinking: null,
+          maxThinking: null,
+          disableThinking: false,
+          overrides: [],
+          extra: [],
+        },
+        entries: [],
+      },
+    });
+    mocks.updateSettings.mockResolvedValue({
+      defaults: { model: null, thinkingLevel: null },
+    });
+    render(<App />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Settings' }));
+    fireEvent.change(await screen.findByLabelText(/^Subagent default provider/), {
+      target: { value: 'openrouter' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+
+    await waitFor(() =>
+      expect(mocks.updateSettings).toHaveBeenCalledWith({
+        defaultModel: null,
+        defaultThinkingLevel: null,
+        subagents: { defaultProvider: 'openrouter' },
+      }),
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
   it('opens and saves when a stale server response omits info', async () => {

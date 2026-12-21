@@ -6,7 +6,6 @@ import type {
   ModelInfo,
   ProjectInfo,
   MutationResult,
-  PiDefaults,
   PiSettingsResponse,
   PromptAttachment,
   RunSessionCommandInput,
@@ -205,7 +204,7 @@ export const api = {
   models: () => request<{ models: ModelInfo[] }>('/api/models'),
   settings: () => request<PiSettingsResponse>('/api/settings'),
   updateSettings: (input: UpdatePiSettingsInput) =>
-    request<{ defaults: PiDefaults }>('/api/settings', {
+    request<PiSettingsResponse>('/api/settings', {
       method: 'PUT',
       body: JSON.stringify(input),
     }),

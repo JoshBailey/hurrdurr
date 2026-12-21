@@ -270,10 +270,44 @@ export interface PiDefaults {
   thinkingLevel: ThinkingLevel | null;
 }
 
-/** Partial update for Settings; null clears a default, undefined leaves it unchanged. */
+/**
+ * One per-agent `subagents.agentOverrides` update. Omitted fields stay unchanged, null
+ * deletes a field, and explicit values replace it. `remove: true` deletes the whole
+ * override and cannot be combined with field changes.
+ */
+export interface UpdatePiSubagentOverrideInput {
+  agent: string;
+  model?: string | false | null;
+  defaultProvider?: string | false | null;
+  thinking?: ThinkingLevel | false | null;
+  remove?: boolean;
+}
+
+/**
+ * Partial update for Pi's global `subagents` block. Omitted fields stay unchanged and
+ * null deletes a key; unknown keys and per-override extras are never written through
+ * this input.
+ */
+export interface UpdatePiSubagentSettingsInput {
+  defaultModel?: string | null;
+  defaultProvider?: string | null;
+  defaultThinking?: ThinkingLevel | null;
+  maxThinking?: ThinkingLevel | null;
+  disableThinking?: boolean;
+  overrides?: UpdatePiSubagentOverrideInput[];
+}
+
+/**
+ * Partial update for Settings; null clears a default, undefined leaves it unchanged.
+ *
+ * `PUT /api/settings` resolves with `PiSettingsResponse` (`{ defaults, info }`). The old
+ * `{ defaults }` shape remains a readable prefix for stale clients, and new clients
+ * tolerate a stale backend whose response omits `info`.
+ */
 export interface UpdatePiSettingsInput {
   defaultModel?: string | null;
   defaultThinkingLevel?: ThinkingLevel | null;
+  subagents?: UpdatePiSubagentSettingsInput;
 }
 
 /** JSON-safe setting value; credential-looking entries are replaced before transport. */

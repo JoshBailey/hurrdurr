@@ -5,11 +5,23 @@ import {
   type ModelInfo,
   type PiDefaults,
   type PiSettingsInfo,
+  type PiSubagentSettings,
   type ThinkingLevel,
   type UpdatePiSettingsInput,
 } from '../shared/types';
 import { ModelPicker, THINKING_LABELS } from './ModelPicker';
 import { PiSettingsDetails } from './PiSettingsDetails';
+import { SubagentSettingsEditor } from './SubagentSettingsEditor';
+
+const EMPTY_SUBAGENTS: PiSubagentSettings = {
+  defaultModel: null,
+  defaultProvider: null,
+  defaultThinking: null,
+  maxThinking: null,
+  disableThinking: false,
+  overrides: [],
+  extra: [],
+};
 
 /**
  * Edits Pi's global default model and reasoning effort. The values live in Pi's own
@@ -35,6 +47,7 @@ export function SettingsDialog({
   const [thinkingLevel, setThinkingLevel] = useState<ThinkingLevel | ''>(
     defaults?.thinkingLevel ?? '',
   );
+  const [subagentPatch, setSubagentPatch] = useState<UpdatePiSettingsInput['subagents']>();
 
   useEffect(() => {
     if (!defaults) return;
@@ -54,10 +67,12 @@ export function SettingsDialog({
     event.preventDefault();
     if (!defaults) return;
     const trimmed = model.trim();
-    onSave({
+    const input: UpdatePiSettingsInput = {
       defaultModel: trimmed || null,
       defaultThinkingLevel: thinkingLevel || null,
-    });
+    };
+    if (subagentPatch) input.subagents = subagentPatch;
+    onSave(input);
   };
 
   return (
@@ -74,7 +89,8 @@ export function SettingsDialog({
         <p className="dialog-description">
           Defaults for new Pi sessions on this machine. Saved to Pi&apos;s settings file, so they
           also apply to sessions started from Pi&apos;s terminal; running sessions keep their
-          current model and effort. Read-only global Pi settings are shown below.
+          current model and effort. Subagent defaults and overrides are editable below; other global
+          Pi settings remain read-only.
         </p>
         {defaults ? (
           <>
@@ -123,6 +139,14 @@ export function SettingsDialog({
                 Model choices come from this machine&apos;s Pi catalog. Leaving either field on “Pi
                 default” clears the explicit setting.
               </p>
+              {info && (
+                <SubagentSettingsEditor
+                  subagents={info.subagents ?? EMPTY_SUBAGENTS}
+                  models={models}
+                  busy={busy}
+                  onPatchChange={setSubagentPatch}
+                />
+              )}
               <div className="dialog-actions">
                 <button
                   className="secondary-button"

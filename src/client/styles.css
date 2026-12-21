@@ -3366,16 +3366,16 @@ button.subagent-panel-row[aria-expanded='true'] {
   display: block;
 }
 .model-input input {
-  padding-right: 42px;
+  padding-right: 48px;
 }
 .model-toggle {
   position: absolute;
   top: 50%;
-  right: 4px;
+  right: 1px;
   display: grid;
   place-items: center;
-  width: 36px;
-  height: 36px;
+  width: 44px;
+  height: 44px;
   padding: 0;
   border: 0;
   border-radius: 9px;
@@ -3407,7 +3407,7 @@ button.subagent-panel-row[aria-expanded='true'] {
 .model-suggestion {
   display: flex;
   align-items: center;
-  min-height: 40px;
+  min-height: 44px;
   padding: 8px 10px;
   overflow: hidden;
   border-radius: 8px;
@@ -3472,7 +3472,7 @@ button.subagent-panel-row[aria-expanded='true'] {
 }
 .settings-clear-button {
   justify-self: start;
-  min-height: 36px;
+  min-height: 44px;
   padding: 0 10px;
   border: 1px solid var(--border);
   border-radius: 10px;
@@ -3578,6 +3578,190 @@ button.subagent-panel-row[aria-expanded='true'] {
   min-width: 0;
   font-size: 13px;
   font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.settings-subagents {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+.settings-subagents h3 {
+  margin: 0;
+  font-size: 16px;
+}
+.settings-subagents h4 {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 650;
+}
+.settings-subagents-note {
+  margin: 0;
+}
+.settings-subagent-defaults {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.settings-subagent-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr));
+  gap: 12px;
+  min-width: 0;
+}
+.settings-subagent-field {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+}
+.settings-subagent-hidden {
+  display: flex;
+  align-items: center;
+  min-height: 46px;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px dashed var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+.dialog .settings-checkbox-field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  font-weight: 400;
+  cursor: pointer;
+}
+.dialog .settings-checkbox-field input {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  min-height: 22px;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--accent);
+}
+.settings-subagent-extras {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.settings-subagent-extras-note {
+  margin: 0;
+}
+.settings-subagent-overrides-section {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.settings-subagent-overrides {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.settings-subagent-override {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.settings-subagent-override-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+.settings-subagent-override-fields {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.settings-subagent-removed {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.settings-subagent-removed .form-note {
+  margin: 0;
+}
+.settings-override-button {
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-raised);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 650;
+}
+.settings-override-button:hover:not(:disabled) {
+  background: var(--surface);
+  color: var(--text);
+}
+.settings-override-remove {
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 45%, var(--border));
+}
+.settings-override-remove:hover:not(:disabled) {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.settings-subagent-confirm {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--danger) 45%, var(--border));
+  border-radius: 12px;
+  background: var(--danger-soft);
+}
+.settings-subagent-confirm .form-note {
+  margin: 0;
+  color: var(--danger);
+}
+.settings-subagent-confirm-actions,
+.settings-subagent-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.settings-subagent-confirm-actions button {
+  min-height: 44px;
+}
+.settings-add-override {
+  justify-self: start;
+}
+.settings-add-override-panel {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px dashed var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.settings-subagent-error {
+  margin: 0;
+  color: var(--danger);
+  font-size: 12px;
   overflow-wrap: anywhere;
 }
 .confirm-dialog {

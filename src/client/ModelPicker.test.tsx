@@ -124,6 +124,26 @@ describe('ModelPicker', () => {
     }
   });
 
+  it('closes the list on Escape from the toggle button without closing a dialog-level listener', () => {
+    const onWindowKey = vi.fn();
+    window.addEventListener('keydown', onWindowKey);
+    try {
+      render(<Harness />);
+      const toggle = screen.getByRole('button', { name: 'Show model suggestions' });
+      fireEvent.click(toggle);
+      expect(screen.getByRole('listbox')).toBeTruthy();
+
+      fireEvent.keyDown(screen.getByRole('button', { name: 'Hide model suggestions' }), {
+        key: 'Escape',
+      });
+
+      expect(screen.queryByRole('listbox')).toBeNull();
+      expect(onWindowKey).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener('keydown', onWindowKey);
+    }
+  });
+
   it('explains an empty result instead of rendering a blank list', () => {
     render(<Harness />);
     fireEvent.change(modelInput(), { target: { value: 'qwen' } });

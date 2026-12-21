@@ -77,37 +77,37 @@ re-reads live state on demand — usually more than once per mutation on purpose
 
 ## Server module map
 
-| File                               | Responsibility                                                                                                 |
-| ---------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `src/server/index.ts`              | Process entry: config, listen, signal handling.                                                                |
-| `src/server/app.ts`                | Composition root, zod schemas, hooks, all routes, SSE, error mapping, static hosting.                          |
-| `src/server/config.ts`             | `AppConfig`, env parsing, file-root allowlist defaults.                                                        |
-| `src/server/herdr.ts`              | Only Herdr Core boundary: CLI adapter, terminal normalization, Pi identity discovery.                          |
-| `src/server/repositories.ts`       | Create projects beneath `PROJECTS_ROOT`: Git init, starter commit, GitHub repo, origin push.                   |
-| `src/server/pi-sessions.ts`        | Pi JSONL discovery, active-branch projection, usage/context math, path authorization.                          |
-| `src/server/subagent-run-state.ts` | Bounded read-only reader for pi-subagents async run state and completed worker output artifacts.               |
-| `src/server/session-service.ts`    | Live-session mapping, mutation guards, orchestration, project command discovery, bootstrap aggregation.        |
-| `src/server/session-workspaces.ts` | Per-session worktrees, branches, metadata, archive/activate/remove.                                            |
-| `src/server/git.ts`                | Only `git` spawn surface; bounded output, timeouts, exit-code policy.                                          |
-| `src/server/git-diff.ts`           | Baseline-relative session patch including untracked files.                                                     |
-| `src/server/prompt-attachments.ts` | Decode/stage prompt attachments, format prompt text with paths.                                                |
-| `src/server/local-files.ts`        | Read-only allowlisted file reads for `/api/files`.                                                             |
-| `src/server/transcript-images.ts`  | Content-addressed store for images embedded in Pi JSONL; serves `/api/images/:id`.                             |
-| `src/server/pi-commands.ts`        | Curated Pi command policy; Pi package-resolved prompt-template/skill discovery.                                |
-| `src/server/pi-models.ts`          | Parse `pi --list-models --offline` table; TTL cache.                                                           |
-| `src/server/pi-settings.ts`        | Read/update Pi default model/effort in `settings.json`; project a read-only, redacted top-level settings view. |
-| `src/server/file-watcher.ts`       | chokidar watcher over `piSessionsDir`; emits `changed` / `watch-error`.                                        |
-| `src/server/status-monitor.ts`     | Backend status polling that pushes notices when a session stops working.                                       |
-| `src/server/push-service.ts`       | VAPID keys, subscription store (`$HURRDURR_STATE_DIR/push`), Web Push delivery.                                |
-| `src/server/push-events.ts`        | In-memory device-reported push milestones for `/api/push/events` diagnostics.                                  |
-| `src/server/errors.ts`             | `ServiceError` and `assertCondition` — the service-layer error vocabulary.                                     |
-| `src/shared/types.ts`              | API and transcript contracts shared by server and client.                                                      |
-| `src/shared/attachments.ts`        | Attachment and prompt-body limits shared by server schema and composer.                                        |
-| `src/shared/file-links.ts`         | Path/link classification shared by `/api/files` and Markdown rendering.                                        |
-| `src/shared/images.ts`             | Transcript image ID pattern and `/api/images/:id` URL builder.                                                 |
-| `src/shared/notifications.ts`      | Settled-status rules, transition tracker, and notice text shared by server and client.                         |
-| `src/shared/workspace-paths.ts`    | Display-only workspace-relative path rewriting for tool titles.                                                |
-| `src/shared/run-commands.ts`       | Display-only stripping of Pi's leading absolute `cd` wrapper from run titles.                                  |
+| File                               | Responsibility                                                                                          |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `src/server/index.ts`              | Process entry: config, listen, signal handling.                                                         |
+| `src/server/app.ts`                | Composition root, zod schemas, hooks, all routes, SSE, error mapping, static hosting.                   |
+| `src/server/config.ts`             | `AppConfig`, env parsing, file-root allowlist defaults.                                                 |
+| `src/server/herdr.ts`              | Only Herdr Core boundary: CLI adapter, terminal normalization, Pi identity discovery.                   |
+| `src/server/repositories.ts`       | Create projects beneath `PROJECTS_ROOT`: Git init, starter commit, GitHub repo, origin push.            |
+| `src/server/pi-sessions.ts`        | Pi JSONL discovery, active-branch projection, usage/context math, path authorization.                   |
+| `src/server/subagent-run-state.ts` | Bounded read-only reader for pi-subagents async run state and completed worker output artifacts.        |
+| `src/server/session-service.ts`    | Live-session mapping, mutation guards, orchestration, project command discovery, bootstrap aggregation. |
+| `src/server/session-workspaces.ts` | Per-session worktrees, branches, metadata, archive/activate/remove.                                     |
+| `src/server/git.ts`                | Only `git` spawn surface; bounded output, timeouts, exit-code policy.                                   |
+| `src/server/git-diff.ts`           | Baseline-relative session patch including untracked files.                                              |
+| `src/server/prompt-attachments.ts` | Decode/stage prompt attachments, format prompt text with paths.                                         |
+| `src/server/local-files.ts`        | Read-only allowlisted file reads for `/api/files`.                                                      |
+| `src/server/transcript-images.ts`  | Content-addressed store for images embedded in Pi JSONL; serves `/api/images/:id`.                      |
+| `src/server/pi-commands.ts`        | Curated Pi command policy; Pi package-resolved prompt-template/skill discovery.                         |
+| `src/server/pi-models.ts`          | Parse `pi --list-models --offline` table; TTL cache.                                                    |
+| `src/server/pi-settings.ts`        | Read/update Pi defaults and `subagents` in `settings.json`; project a redacted settings/subagents view. |
+| `src/server/file-watcher.ts`       | chokidar watcher over `piSessionsDir`; emits `changed` / `watch-error`.                                 |
+| `src/server/status-monitor.ts`     | Backend status polling that pushes notices when a session stops working.                                |
+| `src/server/push-service.ts`       | VAPID keys, subscription store (`$HURRDURR_STATE_DIR/push`), Web Push delivery.                         |
+| `src/server/push-events.ts`        | In-memory device-reported push milestones for `/api/push/events` diagnostics.                           |
+| `src/server/errors.ts`             | `ServiceError` and `assertCondition` — the service-layer error vocabulary.                              |
+| `src/shared/types.ts`              | API and transcript contracts shared by server and client.                                               |
+| `src/shared/attachments.ts`        | Attachment and prompt-body limits shared by server schema and composer.                                 |
+| `src/shared/file-links.ts`         | Path/link classification shared by `/api/files` and Markdown rendering.                                 |
+| `src/shared/images.ts`             | Transcript image ID pattern and `/api/images/:id` URL builder.                                          |
+| `src/shared/notifications.ts`      | Settled-status rules, transition tracker, and notice text shared by server and client.                  |
+| `src/shared/workspace-paths.ts`    | Display-only workspace-relative path rewriting for tool titles.                                         |
+| `src/shared/run-commands.ts`       | Display-only stripping of Pi's leading absolute `cd` wrapper from run titles.                           |
 
 ### `app.ts` — HTTP surface
 
@@ -381,8 +381,8 @@ only place mutation policy lives.
 | GET    | `/api/files?path&cwd`                              | `files.read()`                                                                    |
 | GET    | `/api/images/:imageId`                             | `images.read()`; immutable caching                                                |
 | GET    | `/api/models`                                      | `models.list()` (never fails)                                                     |
-| GET    | `/api/settings`                                    | `{defaults, info}`: editable defaults + read-only redacted view                   |
-| PUT    | `/api/settings`                                    | `{defaults}`: `settings.update()` (validated against catalog)                     |
+| GET    | `/api/settings`                                    | `{defaults, info}`: editable defaults + redacted settings/subagents view          |
+| PUT    | `/api/settings`                                    | `{defaults, info}`: updates defaults and `subagents` (catalog-validated)          |
 | GET    | `/api/sessions/live/:paneId?expectedPath`          | `service.liveDetail()`                                                            |
 | GET    | `/api/sessions/live/:paneId/commands?expectedPath` | `service.commands()` (curated policy + Pi-resolved resources)                     |
 | GET    | `/api/sessions/history?path`                       | `service.historyDetail()`                                                         |
@@ -407,39 +407,41 @@ Error envelope is always `{error:{code,message}}`. Every mutating live request c
 
 ## Client map
 
-| File                        | Role                                                                                                                          |
-| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `main.tsx`                  | Mount `<App/>`; register the service worker in production builds only.                                                        |
-| `App.tsx`                   | All routing/selection state, bootstrap, SSE subscription, drafts, errors.                                                     |
-| `api.ts`                    | Typed fetch wrappers, `ApiError`, connection classification, `subscribe()`.                                                   |
-| `NewSessionDialog.tsx`      | Project/model selection, inline repository creation, and shared slash-command autofill for the initial prompt.                |
-| `SessionHome.tsx`           | Live/history list, tabs, search, status badges, background-work chip, history cleanup trigger, resume/archive/delete actions. |
-| `CleanupSessionsDialog.tsx` | History bulk cleanup selection (30-day default), outcome/skipped reporting, and unmerged discard retry.                       |
-| `SessionView.tsx`           | Session header, stats/context meter, approval panel, transcript/changes tabs, background-work status, scroll jumps.           |
-| `ModelPicker.tsx`           | Shared fuzzy model combobox + effort select for new and running sessions.                                                     |
-| `SettingsDialog.tsx`        | Top-level Settings dialog: editable Pi default model/effort + read-only global settings.                                      |
-| `PiSettingsDetails.tsx`     | Read-only rendering of projected global Pi settings, including the subagents block.                                           |
-| `model-search.ts`           | Token/subsequence ranking for the model combobox.                                                                             |
-| `ChangeModelDialog.tsx`     | Live-session model/effort change form, submitted through the API.                                                             |
-| `PromptComposer.tsx`        | Draft, attachments, shared slash palette/tooltips, paste, Enter-to-send, stop.                                                |
-| `CommandPalette.tsx`        | Shared slash-command list, loading/empty/error states, policy badges, and typed-command hints.                                |
-| `useCommandPalette.ts`      | Shared palette filtering, completion, keyboard navigation, and Escape dismissal for prompt textareas.                         |
-| `command-draft.ts`          | Slash-command draft parsing, catalog filtering, completion text, and command presentation helpers.                            |
-| `Transcript.tsx`            | Item dispatch and message cards; drops items owned by pinned panels.                                                          |
-| `ToolCall.tsx`              | Tool card classification, collapse rules, diff/JSON/image result bodies.                                                      |
-| `Markdown.tsx`              | react-markdown with safe `a`/`img` overrides and file-link resolution.                                                        |
-| `TaskPanel.tsx`             | Replays task tools into pinned task progress.                                                                                 |
-| `SubagentPanel.tsx`         | Replays subagent launches/notifications into pinned run/child progress, merged with authoritative detached run state.         |
-| `SubagentStatusIcon.tsx`    | Shared status glyph and label for run, step, and control-tool outcomes.                                                       |
-| `SubagentActionCard.tsx`    | Card for subagent control tool calls (spawn/steer/validate...).                                                               |
-| `SessionDiffView.tsx`       | Fetches session diff, renders patch, archive/delete session actions.                                                          |
-| `workspace-actions.ts`      | Shared archive/delete confirmation flows, including ignored-file and unmerged retries.                                        |
-| `notifications.ts`          | Page-side delivery for a forwarded push, notice payload validation.                                                           |
-| `push.ts`                   | VAPID key decoding, subscription create/reuse/remove.                                                                         |
-| `useNotifications.ts`       | Permission, enable/disable, subscription registration, forwarded notices.                                                     |
-| `NotificationToggle.tsx`    | Bell and transient status for blocked or failed subscriptions.                                                                |
-| `public/sw.js`              | Shell precache, navigation fallback, `push` display, notification click routing.                                              |
-| `styles.css`                | Rosé Pine Dawn/Rosé Pine tokens, responsive layout, 1200px breakpoint.                                                        |
+| File                         | Role                                                                                                                          |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `main.tsx`                   | Mount `<App/>`; register the service worker in production builds only.                                                        |
+| `App.tsx`                    | All routing/selection state, bootstrap, SSE subscription, drafts, errors.                                                     |
+| `api.ts`                     | Typed fetch wrappers, `ApiError`, connection classification, `subscribe()`.                                                   |
+| `NewSessionDialog.tsx`       | Project/model selection, inline repository creation, and shared slash-command autofill for the initial prompt.                |
+| `SessionHome.tsx`            | Live/history list, tabs, search, status badges, background-work chip, history cleanup trigger, resume/archive/delete actions. |
+| `CleanupSessionsDialog.tsx`  | History bulk cleanup selection (30-day default), outcome/skipped reporting, and unmerged discard retry.                       |
+| `SessionView.tsx`            | Session header, stats/context meter, approval panel, transcript/changes tabs, background-work status, scroll jumps.           |
+| `ModelPicker.tsx`            | Shared fuzzy model combobox + effort select for new and running sessions.                                                     |
+| `SettingsDialog.tsx`         | Top-level Settings dialog: editable Pi default model/effort + subagent settings, with read-only other global settings.        |
+| `SubagentSettingsEditor.tsx` | Editable subagent defaults and per-agent model/provider/thinking overrides; submits a minimal diff patch.                     |
+| `SettingsEntries.tsx`        | Shared read-only settings entry rendering and `[redacted]` filtering for Pi settings and extras.                              |
+| `PiSettingsDetails.tsx`      | Read-only rendering of other projected global Pi settings (the editable subagents block is excluded).                         |
+| `model-search.ts`            | Token/subsequence ranking for the model combobox.                                                                             |
+| `ChangeModelDialog.tsx`      | Live-session model/effort change form, submitted through the API.                                                             |
+| `PromptComposer.tsx`         | Draft, attachments, shared slash palette/tooltips, paste, Enter-to-send, stop.                                                |
+| `CommandPalette.tsx`         | Shared slash-command list, loading/empty/error states, policy badges, and typed-command hints.                                |
+| `useCommandPalette.ts`       | Shared palette filtering, completion, keyboard navigation, and Escape dismissal for prompt textareas.                         |
+| `command-draft.ts`           | Slash-command draft parsing, catalog filtering, completion text, and command presentation helpers.                            |
+| `Transcript.tsx`             | Item dispatch and message cards; drops items owned by pinned panels.                                                          |
+| `ToolCall.tsx`               | Tool card classification, collapse rules, diff/JSON/image result bodies.                                                      |
+| `Markdown.tsx`               | react-markdown with safe `a`/`img` overrides and file-link resolution.                                                        |
+| `TaskPanel.tsx`              | Replays task tools into pinned task progress.                                                                                 |
+| `SubagentPanel.tsx`          | Replays subagent launches/notifications into pinned run/child progress, merged with authoritative detached run state.         |
+| `SubagentStatusIcon.tsx`     | Shared status glyph and label for run, step, and control-tool outcomes.                                                       |
+| `SubagentActionCard.tsx`     | Card for subagent control tool calls (spawn/steer/validate...).                                                               |
+| `SessionDiffView.tsx`        | Fetches session diff, renders patch, archive/delete session actions.                                                          |
+| `workspace-actions.ts`       | Shared archive/delete confirmation flows, including ignored-file and unmerged retries.                                        |
+| `notifications.ts`           | Page-side delivery for a forwarded push, notice payload validation.                                                           |
+| `push.ts`                    | VAPID key decoding, subscription create/reuse/remove.                                                                         |
+| `useNotifications.ts`        | Permission, enable/disable, subscription registration, forwarded notices.                                                     |
+| `NotificationToggle.tsx`     | Bell and transient status for blocked or failed subscriptions.                                                                |
+| `public/sw.js`               | Shell precache, navigation fallback, `push` display, notification click routing.                                              |
+| `styles.css`                 | Rosé Pine Dawn/Rosé Pine tokens, responsive layout, 1200px breakpoint.                                                        |
 
 ### Client state and update flow
 
@@ -550,7 +552,7 @@ Error envelope is always `{error:{code,message}}`. Every mutating live request c
   sessions/<project-slug>/*.jsonl     # Pi sessions; authoritative transcripts (deletable)
   sessions/<project-slug>/<basename>/ # per-session subagent artifacts (deleted with the JSONL)
   models.json                         # model catalog + context windows
-  settings.json                       # Pi global settings; Hurrdurr updates only default model/effort
+  settings.json                       # Pi global settings; Hurrdurr edits default model/effort and subagents
   bin/pi                              # Pi binary used for the catalog
 <TMPDIR>/pi-subagents-uid-<uid>/async-subagent-runs/  # or HURRDURR_SUBAGENT_RUNS_ROOT / PI_SUBAGENTS_TEMP_ROOT
   <runId>/status.json                 # pi-subagents detached run state (read-only evidence)
@@ -671,16 +673,24 @@ dist/client/                          # Vite build output served in production
 - `PiSessionStore.summary()` outside the cache window synthesizes a minimal summary
   instead of parsing the file; do not treat its empty `cwd` as real.
 - Model catalog failures degrade to `{models: []}` — the model field is free text.
-- Settings writes Pi's global `settings.json` atomically and preserves unrelated keys; a
-  non-catalog default model is rejected so Pi cannot silently fall back on startup.
-  New sessions with no model override rely on Pi's own defaults, so they pick up the
-  saved settings without extra CLI arguments. `GET /api/settings` also returns a read-only
-  `info` projection of top-level global keys plus a typed `subagents` section; it is
+- Settings writes Pi's global `settings.json` atomically and preserves unrelated keys,
+  unknown subagent keys, and per-override extras. A non-catalog default model and
+  model/provider values in the `subagents` update are validated against the Pi catalog
+  (override models may also be `inherit`), and thinking levels against Pi's level set, so
+  Pi cannot silently fall back on startup; an unavailable catalog returns 503. New
+  sessions with no model override rely on Pi's own defaults, so they pick up the saved
+  settings without extra CLI arguments. `GET /api/settings` returns `{ defaults, info }`, where `info` is a
+  read-only projection of top-level global keys plus a typed `subagents` section; it is
   global-settings-only (project `.pi/settings.json` overrides are not resolved or shown),
   and every credential-looking key (`apiKey`, `secret`, `token`, `password`, `credential`,
   `authorization`, `cookie`, `privateKey`) and every `!`-prefixed command value is redacted
-  to `[redacted]` recursively before leaving the backend. `PUT /api/settings` still only
-  mutates default model/thinking level.
+  to `[redacted]` recursively before leaving the backend. `PUT /api/settings` accepts
+  `defaultModel`, `defaultThinkingLevel`, and an optional `subagents` patch with tri-state
+  fields (omitted keeps, `null` deletes, explicit value replaces; per-override
+  `remove: true` deletes the override) applied to the raw parsed file so hidden/redacted
+  values are never overwritten. It responds with the full `{ defaults, info }`
+  `PiSettingsResponse`, which stays backward compatible with old clients reading
+  `defaults` and safe for new clients against a stale backend that omits `info`.
 - Client acceptance of a new server response shape is explicit (`isSessionDiff`); stale
   service workers/backends surface as `incompatible_diff_response`.
 - `projectTasks` is memoized on `items`; `projectSubagents` is memoized on `items` and
@@ -735,7 +745,7 @@ dist/client/                          # Vite build output served in production
 | Transcript scroll navigation controls | `client/SessionView.tsx` (`candidateTargets`, `userInputTargets`, `agentOutputTargets`), `client/styles.css` `.scroll-nav`                                 |
 | Slash command policy or discovery     | `server/pi-commands.ts`, `server/session-service.ts` `runCommand`, `client/CommandPalette.tsx`, `client/PromptComposer.tsx`, `client/NewSessionDialog.tsx` |
 | Model or effort picker                | `client/ModelPicker.tsx`, `client/ChangeModelDialog.tsx`, `server/session-service.ts` `changeModel`                                                        |
-| Pi default settings                   | `server/pi-settings.ts`, `client/SettingsDialog.tsx`, `client/PiSettingsDetails.tsx`, `shared/types.ts`                                                    |
+| Pi settings and subagent editing      | `server/pi-settings.ts`, `client/SettingsDialog.tsx`, `client/SubagentSettingsEditor.tsx`, `client/PiSettingsDetails.tsx`, `shared/types.ts`               |
 | Tool card presentation                | `client/ToolCall.tsx` (`presentTool`, `COLLAPSIBLE_KINDS`)                                                                                                 |
 | Markdown/link/image policy            | `shared/file-links.ts`, `client/Markdown.tsx`                                                                                                              |
 | Task panel                            | `client/TaskPanel.tsx`                                                                                                                                     |

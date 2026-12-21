@@ -133,9 +133,81 @@ const changeModelSchema = targetSchema
   .refine((input) => Boolean(input.model || input.thinkingLevel), {
     message: 'Choose a model or a thinking level.',
   });
+const agentNamePattern = z
+  .string()
+  .trim()
+  .min(1)
+  .max(100)
+  .regex(
+    /^[A-Za-z0-9][A-Za-z0-9._-]*$/,
+    'Use letters, digits, dots, underscores, or hyphens, starting with a letter or digit.',
+  );
+const providerPattern = z
+  .string()
+  .trim()
+  .min(1)
+  .max(100)
+  .regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/, 'Provider must be a Pi provider ID.');
+const subagentOverrideSchema = z
+  .object({
+    agent: agentNamePattern,
+    model: z
+      .union([modelPattern, z.literal(false)])
+      .nullable()
+      .optional(),
+    defaultProvider: z
+      .union([providerPattern, z.literal(false)])
+      .nullable()
+      .optional(),
+    thinking: z
+      .union([z.enum(THINKING_LEVELS), z.literal(false)])
+      .nullable()
+      .optional(),
+    remove: z.boolean().optional(),
+  })
+  .strict()
+  .superRefine((input, context) => {
+    if (
+      input.remove === true &&
+      (input.model !== undefined ||
+        input.defaultProvider !== undefined ||
+        input.thinking !== undefined)
+    ) {
+      context.addIssue({
+        code: 'custom',
+        message: 'Removing a subagent override cannot be combined with other changes.',
+      });
+    }
+  });
+const subagentOverridesSchema = z
+  .array(subagentOverrideSchema)
+  .superRefine((overrides, context) => {
+    const seen = new Set<string>();
+    for (const [index, override] of overrides.entries()) {
+      if (seen.has(override.agent)) {
+        context.addIssue({
+          code: 'custom',
+          message: `Duplicate subagent override for "${override.agent}".`,
+          path: [index, 'agent'],
+        });
+      }
+      seen.add(override.agent);
+    }
+  });
+const updateSubagentsSchema = z
+  .object({
+    defaultModel: modelPattern.nullable().optional(),
+    defaultProvider: providerPattern.nullable().optional(),
+    defaultThinking: z.enum(THINKING_LEVELS).nullable().optional(),
+    maxThinking: z.enum(THINKING_LEVELS).nullable().optional(),
+    disableThinking: z.boolean().optional(),
+    overrides: subagentOverridesSchema.optional(),
+  })
+  .strict();
 const updateSettingsSchema = z.object({
   defaultModel: modelPattern.nullable().optional(),
   defaultThinkingLevel: z.enum(THINKING_LEVELS).nullable().optional(),
+  subagents: updateSubagentsSchema.optional(),
 });
 const renameSchema = targetSchema.extend({
   name: z
@@ -375,9 +447,9 @@ export async function buildApp(config: AppConfig, dependencies: AppDependencies 
     }
   });
   app.get('/api/settings', async () => settings.read());
-  app.put('/api/settings', async (request) => ({
-    defaults: await settings.update(updateSettingsSchema.parse(request.body)),
-  }));
+  app.put('/api/settings', async (request) =>
+    settings.update(updateSettingsSchema.parse(request.body)),
+  );
   app.get('/api/sessions/live/:paneId', async (request) => {
     const { paneId } = paneParamsSchema.parse(request.params);
     const { expectedPath } = expectedPathQuerySchema.parse(request.query);
