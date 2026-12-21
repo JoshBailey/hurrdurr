@@ -179,19 +179,27 @@ re-reads live state on demand — usually more than once per mutation on purpose
 - `SubagentRunStore(root, sessionsRoot)` is the only reader of pi-subagents' temp artifacts
   and completed worker output files. `activity(runIds)` projects up to 10
   transcript-referenced run ids into `SubagentActivity`; `activeRunIds()` lists regular
-  `.active-runs/<runId>` markers; `activeCounts()` maps them to resolved parent session
-  paths or bare session ids from `status.json.sessionId`; `fingerprint(runIds)` returns a
+  `.active-runs/<runId>` markers; `activeCounts()` maps leaf live runs to resolved parent
+  session paths or bare session ids from `status.json.sessionId`; `fingerprint(runIds)` returns a
   sorted `runId:mtimeMs:size` signature for `liveRevision()` covering every active run,
-  without the 10-run display cap.
+  without the 10-run display cap. Counting reconciles every marker with its projected
+  `status.json` state: only `queued`, `running`, `paused`, and `attention` runs are live, a
+  marker whose run is terminal or `unknown` is dropped as stale, and a marker whose artifact
+  is unavailable is never counted because liveness is unprovable. pi-subagents writes a
+  marker for a workflow parent run and for each child run it launches (children carry
+  `parentWorkflowRunId`), so a live run named as another live run's parent workflow is
+  folded into that family and only the leaf live runs are counted: one workflow running one
+  child counts 1, N concurrent children count N, and a live child still counts after its
+  parent marker is released.
 - Run ids must match `^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$` and are not `tool-calls`.
   Ids that fail this check are ignored before projection and never appear in a response.
   `status.json` is read only after lexical containment and `realpath` containment inside
   the canonical root; it must be a regular file ≤512 KiB. Missing, malformed, or oversized
   artifacts project to `state: 'unknown'`, `observed: 'unavailable'` instead of throwing.
 - Projection is bounded (10 runs, 50 steps, 100 nested nodes, 200-character strings) and
-  whitelists metadata only: `cwd`, `sessionFile`, `transcriptPath`, `asyncDir`, and
-  `sessionRoot` are never read or returned. Unknown fields are ignored and unknown state
-  values map to `unknown`.
+  whitelists metadata only: `cwd`, `sessionFile` (except the documented live-prompt read
+  below), `transcriptPath`, `asyncDir`, and `sessionRoot` are never returned. Unknown
+  fields are ignored and unknown state values map to `unknown`.
 - Completed steps/runs project pi-subagents' `structuredOutput` (serialized, bounded to
   64 KiB) as their final machine-readable result. Workflow parent `status.json` steps do
   not embed child structured outputs, so `structuredOutputs(runIds)` reads each child's own
@@ -204,6 +212,26 @@ re-reads live state on demand — usually more than once per mutation on purpose
   every matched `${runId}_*_output.md` file must stay inside the canonical sessions root.
   Reads are bounded to 32 files, 64 KiB per file, and 256 KiB per response; oversized files
   return a `truncated` flag.
+- `prompts(runIds, sessionPath)` attaches delegated prompts for live steps as
+  `SubagentActivity.prompts` keyed by the step's child run id, falling back to the owning
+  run id. A live step (`queued`, `running`, `paused`, `attention`) uses its persisted
+  `steps[].description` when it is not pi-subagents' `[prompt redacted]` placeholder (that
+  real description is also projected as `SubagentStepActivity.prompt`), and otherwise
+  extracts the first `role: 'user'` message's text blocks from the child session file named
+  by `steps[].sessionFile`. This is the single documented exception to the path-bearing-field
+  rule: the child session path is read only for that bounded extraction, never returned or
+  logged, and nothing beyond the first user message leaves the server. The file must be
+  absolute, lexically inside the session-owned `<session-basename>/` directory derived from
+  the validated parent session path, canonicalize inside that directory and
+  `config.piSessionsDir`, and be a regular file; only the first 64 KiB are read and the
+  prompt is bounded to 16 KiB. Prompts are live-only data, so the caps favor the newest
+  references: only the newest 64 referenced run ids are loaded (`selectRunIds`' newest-first
+  policy), at most 64 distinct child session files are read (newest run and step first), and
+  one response returns at most 256 KiB of prompt text. Extracted prompts and ENOENT misses
+  are cached by session-file `stat` signature in a bounded LRU (`MAX_CACHE_ENTRIES`).
+  Terminal and `unknown` steps are skipped before any file access. A queued
+  scripted-workflow child that has not written a session file yet has no readable prompt and
+  shows its label and agent until the file appears.
 - `transcriptRunIds(items)` collects `details.asyncId`/`runId` from `subagent` tool
   results and `details.runs[].runId`/`workflowRunId` plus
   `details.workflowChildren.children[].runId` from `subagent-notify` custom messages,
@@ -222,10 +250,11 @@ only place mutation policy lives.
   index maps detached runs to that session path or Pi id.
 - `liveRevision()` appends a per-snapshot async fingerprint of active run `status.json`
   files to `[paneId, status, turn, path]`, so rewriting run state moves the SSE revision.
-  `liveDetail()` and `historyDetail()` attach `subagentActivity` and bounded output
-  artifact contents when transcript items reference async run ids; history uses the same
-  reader, so cleaned-up run-state artifacts report `observed: 'unavailable'` rather than
-  leaving a stale running row, while retained output artifacts still show their contents.
+  `liveDetail()` and `historyDetail()` attach `subagentActivity`, bounded output artifact
+  contents, and live step prompts when transcript items reference async run ids; history
+  uses the same reader, so cleaned-up run-state artifacts report `observed: 'unavailable'`
+  rather than leaving a stale running row, while retained output artifacts still show their
+  contents and prompts degrade to absent.
 - `liveSessions()` builds `SessionSummary[]` from the snapshot plus history: `mapping`
   (`mapped|ambiguous|unmapped`), a `cwd` fallback chain, and name priority
   `hurrdurr.rename`, then history name, Core name, title, workspace label, `basename(cwd)`,
@@ -503,7 +532,17 @@ Error envelope is always `{error:{code,message}}`. Every mutating live request c
 - Items consumed by `TaskPanel` (`isDedicatedTaskTool`) or `SubagentPanel`
   (`isDedicatedSubagentItem`) are filtered out — but only when successful, so failed
   dedicated tools still render as visible cards. Both panels collapse from their heading;
-  running subagent rows expand to show the full delegated prompt.
+  queued or running subagent rows expand to show the full delegated prompt. A subagent
+  launch projects its child rows from every pi-subagents 0.90.0 launch shape: the legacy
+  named `parallel` workflow (`args.args.tasks`), the structured `tasks` fan-out (children
+  keyed `task-1`, `task-2`, …) and `chain` (sequential steps keyed `step-1`, `step-2`, …
+  with nested `parallel` items keyed `step-1-1`, `step-1-2`, …). Each child carries its
+  own prompt with the `{task}` template placeholder expanded from the call's original
+  request, while `{previous}` stays visible until runtime knows the earlier output. A live
+  row expands only to its prompt, preferring the row's own prompt from launch arguments or
+  run-state activity over the shared parent request; a final result (structured output,
+  retained output artifact, or notice report) is rendered only for terminal or `unknown`
+  rows, so a grouped notice mentioning a still-running run cannot give that row a result.
 - Markdown never enables raw HTML. Safety comes from the `a`/`img` component overrides that
   call `resolveFileLink`; unresolved links degrade to a path chip.
 - Every rendered anchor uses `target="_blank"` with `rel="noopener noreferrer"`, including
@@ -592,7 +631,11 @@ dist/client/                          # Vite build output served in production
   running state. Hurrdurr keeps no copy, so unavailable is final once retention or a
   cleared temp directory removes the artifacts.
 - Detached work grants no subagent mutation controls and no child transcript mirroring;
-  the service never reads or streams child JSONL.
+  the service never reads or streams child JSONL except the single documented prompt
+  extraction: for a live step whose run-state `description` is redacted, it reads at most
+  the first 64 KiB of the child session file named by `steps[].sessionFile`, validates the
+  path inside the session-owned directory and `config.piSessionsDir`, and returns only the
+  bounded first user message, never the path or any other child transcript content.
 - Tailnet-only: loopback bind, Tailscale Serve in front, never Funnel or a public proxy.
 - The backend never restarts, updates, or kills the user's Herdr Core daemon or unrelated
   terminals.
@@ -618,7 +661,9 @@ dist/client/                          # Vite build output served in production
   state strings degrade to ignored/`unknown`. Completed workers' `_output.md` artifacts are
   matched by `<runId>_` prefix and rendered as bounded contents in the expanded panel row (or
   replaced by `structuredOutput` when the agent produced a final structured result); their
-  absolute paths are never serialized or shown as links.
+  absolute paths are never serialized or shown as links. The one path-bearing field read
+  for prompts is `steps[].sessionFile`, and only to extract the bounded first user message
+  of a live child; `status.json.sessionFile` at run level is not read.
 - `status.json` is rewritten when pi-subagents' activity classification changes rather
   than on a fixed heartbeat, so a long quiet tool call can leave it stale. Never judge
   liveness or failure by file age; show reported timestamps and keep missing artifacts as
@@ -791,8 +836,9 @@ dist/client/                          # Vite build output served in production
 - Approvals and questions come from the terminal fallback, not typed Pi objects.
 - No steering/follow-up queue while Pi is working; draft and send after it settles.
 - Detached subagent state is a read-only projection of pi-subagents' machine-local temp
-  artifacts: no copy is kept, child transcripts are not mirrored, and there are no
-  subagent mutation controls.
+  artifacts: no copy is kept, child transcripts are not mirrored beyond the bounded first
+  user message used to show a live child's prompt, and there are no subagent mutation
+  controls.
 - No time-based cleanup; archive, delete, and bulk history cleanup are explicit and
   user-initiated. The cleanup dialog preselects sessions older than 30 days as a
   convenience, but nothing is deleted without explicit confirmation, skipped sessions are

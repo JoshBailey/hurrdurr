@@ -218,6 +218,93 @@ describe('SubagentPanel', () => {
     expect(screen.getByText('1 paused')).toBeDefined();
   });
 
+  it('shows a paused row its prompt and never renders a result or receives a grouped report', () => {
+    const launch = asyncLaunch(
+      { agent: 'paused-worker', task: 'Resume the paused delegated task' },
+      'run-paused',
+    );
+    const completed = asyncLaunch(
+      { agent: 'done-worker', task: 'Finish the sibling task' },
+      'run-done',
+    );
+    const earlierReport: MessageItem = {
+      id: 'notice-paused-earlier',
+      type: 'message',
+      role: 'custom',
+      customType: 'subagent-notify',
+      content: [
+        {
+          type: 'text',
+          text: 'Background task completed: **paused-worker**\n\nEarlier notice report.',
+        },
+      ],
+      timestamp: 2,
+      details: { runs: [{ runId: 'run-paused', agent: 'paused-worker', status: 'completed' }] },
+    };
+    const groupedNotice: MessageItem = {
+      id: 'notice-paused-grouped',
+      type: 'message',
+      role: 'custom',
+      customType: 'subagent-notify',
+      content: [
+        {
+          type: 'text',
+          text: 'Background tasks paused: **paused-worker**\n\nGrouped completion report.',
+        },
+      ],
+      timestamp: 3,
+      details: {
+        runs: [
+          { runId: 'run-paused', agent: 'paused-worker', status: 'paused' },
+          { runId: 'run-done', agent: 'done-worker', status: 'completed' },
+        ],
+      },
+    };
+    const activity: SubagentActivity = {
+      runs: [{ runId: 'run-paused', state: 'paused', observed: 'reported', steps: [] }],
+      artifacts: {
+        'run-paused': { text: 'Paused artifact body', truncated: false, bytes: 19 },
+      },
+      structuredOutputs: {
+        'run-paused': JSON.stringify({ verdict: 'ok', summary: 'Paused structured summary' }),
+      },
+    };
+
+    renderExpanded([launch, completed, earlierReport, groupedNotice], activity);
+
+    expect(screen.getByText('1 completed · 1 paused')).toBeDefined();
+    const pausedRow = screen
+      .getByText('paused-worker', { selector: '.task-panel-subject' })
+      .closest('li');
+    expect(pausedRow).toBeTruthy();
+    expect(
+      within(pausedRow!).getByRole('button', { name: /^Show prompt for paused-worker: paused$/ }),
+    ).toBeTruthy();
+    expect(within(pausedRow!).queryByRole('button', { name: /result from/ })).toBeNull();
+    fireEvent.click(
+      within(pausedRow!).getByRole('button', { name: /^Show prompt for paused-worker: paused$/ }),
+    );
+    expect(pausedRow!.querySelector('.subagent-prompt-text')?.textContent).toBe(
+      'Resume the paused delegated task',
+    );
+    expect(pausedRow!.querySelector('.subagent-report')).toBeNull();
+    expect(screen.queryByText(/Earlier notice report/)).toBeNull();
+    expect(screen.queryByText(/Grouped completion report/)).toBeNull();
+    expect(screen.queryByText(/Paused artifact body/)).toBeNull();
+    expect(screen.queryByText(/Paused structured summary/)).toBeNull();
+
+    const completedRow = screen
+      .getByText('done-worker', { selector: '.task-panel-subject' })
+      .closest('li');
+    expect(completedRow).toBeTruthy();
+    fireEvent.click(
+      within(completedRow!).getByRole('button', {
+        name: /^Show result from done-worker: completed$/,
+      }),
+    );
+    expect(screen.getByText('Grouped completion report.')).toBeDefined();
+  });
+
   it('shows the delegated task next to the agent', () => {
     renderExpanded([
       asyncLaunch({ agent: 'Explore', task: 'Inspect the subagent panel internals' }),
@@ -303,6 +390,332 @@ describe('SubagentPanel', () => {
     expect(screen.getAllByRole('listitem')).toHaveLength(3);
     expect(screen.getByText('2 running · 1 completed')).toBeDefined();
     expect(screen.queryByText('task-3', { selector: '.task-panel-subject' })).toBeNull();
+  });
+
+  it('gives each task in a tasks fan-out its own prompt instead of the shared request', () => {
+    const launch = asyncLaunch(
+      {
+        task: 'Audit the release branch',
+        tasks: [
+          {
+            agent: 'scout',
+            label: 'Map server routes',
+            task: 'Map every server route and report gaps.',
+          },
+          {
+            agent: 'reviewer',
+            label: 'Review client state',
+            task: 'Review client state handling for races.',
+          },
+        ],
+      },
+      'workflow-1',
+    );
+
+    renderExpanded([launch]);
+
+    expect(screen.getAllByRole('listitem')).toHaveLength(2);
+    expect(screen.getByText('2 running')).toBeDefined();
+    expect(
+      screen.getByText('Map every server route and report gaps.', {
+        selector: '.subagent-panel-task',
+      }),
+    ).toBeDefined();
+    expect(
+      screen.getByText('Review client state handling for races.', {
+        selector: '.subagent-panel-task',
+      }),
+    ).toBeDefined();
+    expect(screen.queryByText(/Audit the release branch/)).toBeNull();
+
+    const row = screen
+      .getByText('Map server routes', { selector: '.task-panel-subject' })
+      .closest('li');
+    fireEvent.click(
+      within(row!).getByRole('button', { name: /^Show prompt for Map server routes: running$/ }),
+    );
+    expect(row!.querySelector('.subagent-prompt-text')?.textContent).toBe(
+      'Map every server route and report gaps.',
+    );
+  });
+
+  it('renders task rows for a tasks fan-out even without a top-level task', () => {
+    const launch = asyncLaunch(
+      {
+        tasks: [
+          { agent: 'scout', label: 'Map server routes', task: 'Map every server route.' },
+          {
+            agent: 'reviewer',
+            label: 'Review client state',
+            task: 'Review client state handling.',
+          },
+        ],
+      },
+      'workflow-1',
+    );
+
+    renderExpanded([launch]);
+
+    expect(screen.getAllByRole('listitem')).toHaveLength(2);
+    expect(screen.getByText('2 running')).toBeDefined();
+    expect(
+      screen.getByText('Map every server route.', { selector: '.subagent-panel-task' }),
+    ).toBeDefined();
+    expect(
+      screen.getByText('Review client state handling.', { selector: '.subagent-panel-task' }),
+    ).toBeDefined();
+
+    const row = screen
+      .getByText('Map server routes', { selector: '.task-panel-subject' })
+      .closest('li');
+    fireEvent.click(
+      within(row!).getByRole('button', { name: /^Show prompt for Map server routes: running$/ }),
+    );
+    expect(row!.querySelector('.subagent-prompt-text')?.textContent).toBe(
+      'Map every server route.',
+    );
+  });
+
+  it('renders chain step rows without a top-level task', () => {
+    const launch = asyncLaunch(
+      {
+        chain: [
+          { agent: 'scout', task: 'Locate hotspots.' },
+          { agent: 'worker', task: 'Implement fixes from {previous}.' },
+        ],
+      },
+      'workflow-1',
+    );
+
+    renderExpanded([launch]);
+
+    expect(screen.getAllByRole('listitem')).toHaveLength(2);
+    expect(screen.getByText('2 running')).toBeDefined();
+    expect(
+      screen.getByText('Locate hotspots.', { selector: '.subagent-panel-task' }),
+    ).toBeDefined();
+    expect(
+      screen.getByText('Implement fixes from {previous}.', { selector: '.subagent-panel-task' }),
+    ).toBeDefined();
+
+    const scoutRow = screen.getByText('scout', { selector: '.task-panel-subject' }).closest('li');
+    fireEvent.click(
+      within(scoutRow!).getByRole('button', { name: /^Show prompt for scout: running$/ }),
+    );
+    expect(scoutRow!.querySelector('.subagent-prompt-text')?.textContent).toBe('Locate hotspots.');
+
+    const workerRow = screen.getByText('worker', { selector: '.task-panel-subject' }).closest('li');
+    fireEvent.click(
+      within(workerRow!).getByRole('button', { name: /^Show prompt for worker: running$/ }),
+    );
+    expect(workerRow!.querySelector('.subagent-prompt-text')?.textContent).toBe(
+      'Implement fixes from {previous}.',
+    );
+  });
+
+  it('keeps header counts aligned with task rows and expands a queued child with its prompt', () => {
+    const launch = asyncLaunch(
+      {
+        task: 'Audit the release branch',
+        tasks: [
+          { agent: 'scout', label: 'Map server routes', task: 'Map every server route.' },
+          { agent: 'scout', label: 'Map client routes', task: 'Map every client route.' },
+          { agent: 'reviewer', label: 'Review tests', task: 'Review the test suite.' },
+        ],
+      },
+      'workflow-1',
+    );
+    const activity: SubagentActivity = {
+      runs: [
+        {
+          runId: 'workflow-1',
+          state: 'running',
+          observed: 'reported',
+          startedAt: 100,
+          currentStep: 0,
+          steps: [
+            {
+              key: 'task-1',
+              label: 'Map server routes',
+              agent: 'scout',
+              state: 'running',
+              currentTool: 'grep',
+            },
+            {
+              key: 'task-2',
+              label: 'Map client routes',
+              agent: 'scout',
+              state: 'running',
+              currentTool: 'read',
+            },
+            { key: 'task-3', label: 'Review tests', agent: 'reviewer', state: 'queued' },
+          ],
+        },
+      ],
+    };
+
+    renderExpanded([launch], activity);
+
+    expect(screen.getAllByRole('listitem')).toHaveLength(3);
+    expect(screen.getByText('2 running \u00b7 1 queued')).toBeDefined();
+    const row = screen.getByText('Review tests', { selector: '.task-panel-subject' }).closest('li');
+    expect(within(row!).getByRole('img', { name: 'Queued' })).toBeTruthy();
+    fireEvent.click(
+      within(row!).getByRole('button', { name: /^Show prompt for Review tests: queued$/ }),
+    );
+    expect(row!.querySelector('.subagent-prompt-text')?.textContent).toBe('Review the test suite.');
+  });
+
+  it('keys chain steps and nested parallel items so activity, workflow children and notices merge once', () => {
+    const launch = makeTool(
+      {
+        task: 'Ship the fix',
+        chain: [
+          { agent: 'scout', task: 'Locate the hotspots in the release branch.' },
+          {
+            parallel: [
+              { agent: 'tester', task: 'Run the regression suite.' },
+              { agent: 'reviewer', task: 'Check the docs.' },
+            ],
+          },
+          { agent: 'worker', task: 'Implement the fix.' },
+        ],
+      },
+      {
+        status: 'completed',
+        result: [{ type: 'text', text: 'Async workflow [workflow-1]' }],
+        details: {
+          mode: 'workflow',
+          asyncId: 'workflow-1',
+          workflowChildren: {
+            children: [
+              { childId: 'step-1', agent: 'scout', state: 'running' },
+              { childId: 'step-2-1', agent: 'tester', state: 'running' },
+            ],
+          },
+        },
+      },
+    );
+    const childNotice: MessageItem = {
+      id: 'child-complete',
+      type: 'message',
+      role: 'custom',
+      customType: 'subagent-incremental-child-notify',
+      content: [
+        {
+          type: 'text',
+          text: 'Workflow child completed: **step-3**\nWorkflow run: workflow-1\nChild run: child-4\nStatus: workflow still running',
+        },
+      ],
+      timestamp: 2,
+      details: { childKey: 'step-3', outcome: 'completed' },
+    };
+    const activity: SubagentActivity = {
+      runs: [
+        {
+          runId: 'workflow-1',
+          state: 'running',
+          observed: 'reported',
+          startedAt: 100,
+          currentStep: 1,
+          steps: [
+            { key: 'step-1', label: 'Locate hotspots', agent: 'scout', state: 'completed' },
+            {
+              key: 'step-2-1',
+              label: 'Run regression suite',
+              agent: 'tester',
+              state: 'running',
+              currentTool: 'bash',
+            },
+            {
+              key: 'step-2-2',
+              label: 'Check docs',
+              agent: 'reviewer',
+              state: 'running',
+              currentTool: 'read',
+            },
+          ],
+        },
+      ],
+    };
+
+    renderExpanded([launch, childNotice], activity);
+
+    expect(screen.getAllByRole('listitem')).toHaveLength(4);
+    expect(screen.getByText('2 running \u00b7 2 completed')).toBeDefined();
+    const testerRow = screen.getByText('tester', { selector: '.task-panel-subject' }).closest('li');
+    expect(within(testerRow!).getByRole('img', { name: 'Running' })).toBeTruthy();
+    fireEvent.click(
+      within(testerRow!).getByRole('button', { name: /^Show prompt for tester: running$/ }),
+    );
+    expect(testerRow!.querySelector('.subagent-prompt-text')?.textContent).toBe(
+      'Run the regression suite.',
+    );
+    expect(screen.getByText('worker', { selector: '.task-panel-subject' })).toBeDefined();
+  });
+
+  it('expands the {task} placeholder with the original request and leaves {previous} visible', () => {
+    const launch = asyncLaunch(
+      {
+        task: 'Ship the fix',
+        chain: [
+          { agent: 'scout', task: 'Locate {task} hotspots.' },
+          { agent: 'worker', task: 'Implement {task} fixes from {previous}.' },
+        ],
+      },
+      'workflow-1',
+    );
+
+    renderExpanded([launch]);
+
+    expect(screen.getAllByRole('listitem')).toHaveLength(2);
+    const scoutRow = screen.getByText('scout', { selector: '.task-panel-subject' }).closest('li');
+    fireEvent.click(
+      within(scoutRow!).getByRole('button', { name: /^Show prompt for scout: running$/ }),
+    );
+    expect(scoutRow!.querySelector('.subagent-prompt-text')?.textContent).toBe(
+      'Locate Ship the fix hotspots.',
+    );
+
+    const workerRow = screen.getByText('worker', { selector: '.task-panel-subject' }).closest('li');
+    fireEvent.click(
+      within(workerRow!).getByRole('button', { name: /^Show prompt for worker: running$/ }),
+    );
+    expect(workerRow!.querySelector('.subagent-prompt-text')?.textContent).toBe(
+      'Implement Ship the fix fixes from {previous}.',
+    );
+  });
+
+  it('falls back to the parent run prompt when a child has no prompt of its own', () => {
+    const launch = makeTool(
+      { workflow: true, task: 'Inspect the UI end to end' },
+      {
+        status: 'completed',
+        result: [{ type: 'text', text: 'Async workflow [workflow-1]' }],
+        details: { mode: 'workflow', asyncId: 'workflow-1' },
+      },
+    );
+    const activity: SubagentActivity = {
+      runs: [
+        {
+          runId: 'workflow-1',
+          state: 'running',
+          observed: 'reported',
+          startedAt: 100,
+          steps: [{ key: 'scan', label: 'Scan files', agent: 'scout', state: 'running' }],
+        },
+      ],
+    };
+
+    renderExpanded([launch], activity);
+
+    const row = screen.getByText('Scan files', { selector: '.task-panel-subject' }).closest('li');
+    fireEvent.click(
+      within(row!).getByRole('button', { name: /^Show prompt for Scan files: running$/ }),
+    );
+    expect(row!.querySelector('.subagent-prompt-text')?.textContent).toBe(
+      'Inspect the UI end to end',
+    );
   });
 
   it('reveals the reported result and hides notice metadata', () => {
@@ -455,7 +868,7 @@ describe('SubagentPanel', () => {
     expect(row?.className).not.toContain('running');
   });
 
-  it('merges a step reported by both a notice and activity into one row with its report', () => {
+  it('merges a step reported by both a notice and activity into one row and shows its prompt while live', () => {
     const launch = asyncLaunch(
       {
         workflow: 'parallel',
@@ -513,10 +926,151 @@ describe('SubagentPanel', () => {
     expect(within(row!).getByRole('img', { name: 'Running' })).toBeTruthy();
     expect(within(row!).queryByRole('img', { name: 'Completed' })).toBeNull();
     expect(
-      within(row!).getByRole('button', { name: /^Show result from Map auth flow: running$/ }),
+      within(row!).getByRole('button', { name: /^Show prompt for Map auth flow: running$/ }),
     ).toBeTruthy();
-    fireEvent.click(within(row!).getByRole('button', { name: /^Show result from/ }));
-    expect(screen.getByText('The workflow finished cleanly.')).toBeTruthy();
+    expect(within(row!).queryByRole('button', { name: /result from/ })).toBeNull();
+    fireEvent.click(within(row!).getByRole('button', { name: /^Show prompt for/ }));
+    expect(row!.querySelector('.subagent-prompt-text')?.textContent).toBe('Scan auth');
+    expect(screen.queryByText('The workflow finished cleanly.')).toBeNull();
+  });
+
+  it('shows a live child prompt from the activity projection and its collapsed task snippet', () => {
+    const launch = makeTool(
+      { workflow: true },
+      {
+        status: 'completed',
+        result: [{ type: 'text', text: 'Async workflow [workflow-1]' }],
+        details: { mode: 'workflow', asyncId: 'workflow-1' },
+      },
+    );
+    const activity: SubagentActivity = {
+      runs: [
+        {
+          runId: 'workflow-1',
+          state: 'running',
+          observed: 'reported',
+          startedAt: 100,
+          steps: [
+            {
+              key: 'scan',
+              runId: 'child-1',
+              label: 'Scan files',
+              agent: 'scout',
+              state: 'running',
+            },
+          ],
+        },
+      ],
+      prompts: { 'child-1': 'Scan the repository for risky paths.' },
+    };
+
+    renderExpanded([launch], activity);
+
+    expect(
+      screen.getByText('Scan the repository for risky paths.', {
+        selector: '.subagent-panel-task',
+      }),
+    ).toBeDefined();
+    const row = screen.getByText('Scan files', { selector: '.task-panel-subject' }).closest('li');
+    fireEvent.click(
+      within(row!).getByRole('button', { name: /^Show prompt for Scan files: running$/ }),
+    );
+    expect(row!.querySelector('.subagent-prompt-text')?.textContent).toBe(
+      'Scan the repository for risky paths.',
+    );
+  });
+
+  it('never renders a result for a live row from a grouped notice, artifact, or structured output', () => {
+    const launch = asyncLaunch(
+      { agent: 'live-worker', task: 'Keep working on the live task' },
+      'run-live',
+    );
+    const completed = asyncLaunch({ agent: 'worker', task: 'Finished task' }, 'run-done');
+    const notice: MessageItem = {
+      id: 'notice-group',
+      type: 'message',
+      role: 'custom',
+      customType: 'subagent-notify',
+      content: [
+        {
+          type: 'text',
+          text: 'Background task completed: **workflow**\n\nThe group finished.',
+        },
+      ],
+      timestamp: 3,
+      details: {
+        runs: [
+          { runId: 'run-live', agent: 'live-worker', status: 'running' },
+          { runId: 'run-done', agent: 'worker', status: 'completed' },
+        ],
+      },
+    };
+    const activity: SubagentActivity = {
+      runs: [
+        {
+          runId: 'run-live',
+          state: 'running',
+          observed: 'reported',
+          steps: [],
+        },
+      ],
+      artifacts: {
+        'run-live': { text: 'Stale live artifact body', truncated: false, bytes: 24 },
+      },
+      structuredOutputs: {
+        'run-live': JSON.stringify({ verdict: 'ok', summary: 'Stale structured summary' }),
+      },
+    };
+
+    renderExpanded([launch, completed, notice], activity);
+
+    expect(screen.getByText('1 running · 1 completed')).toBeDefined();
+    const liveRow = screen
+      .getByText('live-worker', { selector: '.task-panel-subject' })
+      .closest('li');
+    expect(liveRow).toBeTruthy();
+    expect(
+      within(liveRow!).getByRole('button', { name: /^Show prompt for live-worker: running$/ }),
+    ).toBeTruthy();
+    expect(within(liveRow!).queryByRole('button', { name: /result from/ })).toBeNull();
+    fireEvent.click(
+      within(liveRow!).getByRole('button', { name: /^Show prompt for live-worker: running$/ }),
+    );
+    expect(liveRow!.querySelector('.subagent-prompt-text')?.textContent).toBe(
+      'Keep working on the live task',
+    );
+    expect(screen.queryByText(/Stale live artifact body/)).toBeNull();
+    expect(screen.queryByText(/Stale structured summary/)).toBeNull();
+    expect(liveRow!.querySelector('.subagent-report')).toBeNull();
+
+    const completedRow = screen
+      .getByText('worker', { selector: '.task-panel-subject' })
+      .closest('li');
+    expect(completedRow).toBeTruthy();
+    fireEvent.click(
+      within(completedRow!).getByRole('button', { name: /^Show result from worker: completed$/ }),
+    );
+    expect(screen.getByText('The group finished.')).toBeDefined();
+    expect(completedRow!.querySelector('.subagent-prompt')).toBeNull();
+  });
+
+  it('keeps retained artifacts visible for a state-unavailable row', () => {
+    const launch = asyncLaunch({ agent: 'worker', task: 'Implement the feature' }, 'run-gone');
+    const activity: SubagentActivity = {
+      runs: [{ runId: 'run-gone', state: 'unknown', observed: 'unavailable', steps: [] }],
+      artifacts: {
+        'run-gone': {
+          text: '# Retained report\n\nArtifact contents survive cleanup.',
+          truncated: false,
+          bytes: 50,
+        },
+      },
+    };
+
+    renderExpanded([launch], activity);
+
+    fireEvent.click(screen.getByRole('button', { name: /^Show result from worker: unknown$/ }));
+    expect(screen.getByText(/Artifact contents survive cleanup/)).toBeDefined();
   });
 
   it('merges keyless synthetic activity steps onto parallel rows without duplicating them', () => {

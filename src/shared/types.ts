@@ -157,6 +157,8 @@ export interface SubagentStepActivity {
   turnCount?: number;
   tokens?: number;
   note?: string;
+  /** Bounded delegated prompt for a live step when the run-state artifact records one. */
+  prompt?: string;
   /** Serialized final structured output captured from pi-subagents, when present. */
   structuredOutput?: string;
   children?: SubagentStepActivity[];
@@ -189,6 +191,11 @@ export interface SubagentActivity {
   artifacts?: Record<string, SubagentOutputArtifact>;
   /** Final structured output text keyed by run id (workflow children included). */
   structuredOutputs?: Record<string, string>;
+  /**
+   * Bounded delegated prompts for live steps, keyed by the step's child run id (falling back
+   * to the owning run id). Paths never leave the server.
+   */
+  prompts?: Record<string, string>;
 }
 
 /** Detached work owned by a session, independent of its interactive Pi turn status. */

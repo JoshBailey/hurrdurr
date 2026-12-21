@@ -362,14 +362,16 @@ export class SessionService {
         }
       }
     }
-    const [artifacts, structuredOutputs] = await Promise.all([
+    const [artifacts, structuredOutputs, prompts] = await Promise.all([
       this.subagentRuns.artifacts(artifactIds, sessionPath),
       this.subagentRuns.structuredOutputs(artifactIds),
+      this.subagentRuns.prompts(artifactIds, sessionPath),
     ]);
     const subagentActivity: SubagentActivity = {
       ...activity,
       ...(Object.keys(artifacts).length ? { artifacts } : {}),
       ...(Object.keys(structuredOutputs).length ? { structuredOutputs } : {}),
+      ...(Object.keys(prompts).length ? { prompts } : {}),
     };
     return { ...detail, subagentActivity };
   }

@@ -1,5 +1,5 @@
 import { open, readdir, readFile, realpath, stat } from 'node:fs/promises';
-import { dirname, isAbsolute, relative, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, relative, resolve } from 'node:path';
 
 import type {
   SubagentActivity,
@@ -25,6 +25,17 @@ const MAX_ARTIFACT_TOTAL_BYTES = 256 * 1024;
 const MAX_ARTIFACT_FILES = 32;
 const MAX_STRUCTURED_FILES = 64;
 const MAX_STRUCTURED_CHARS = 64 * 1024;
+/** pi-subagents persists this placeholder instead of the delegated task text. */
+const PROMPT_REDACTED = '[prompt redacted]';
+/**
+ * Live step prompt bounds: 16 KiB of text extracted from the first 64 KiB of a child session,
+ * at most 64 distinct child sessions read, and 256 KiB of prompt text per response.
+ */
+const MAX_PROMPT_CHARS = 16 * 1024;
+const MAX_PROMPT_FILE_BYTES = 64 * 1024;
+const MAX_PROMPT_FILES = MAX_STRUCTURED_FILES;
+const MAX_PROMPT_TOTAL_CHARS = 256 * 1024;
+const MAX_PROMPT_PATH_CHARS = 4096;
 
 /**
  * pi-subagents writes `status.state` (and step `status`) values that predate this
@@ -55,7 +66,32 @@ interface CachedRun {
   signature: string;
   run: SubagentRunActivity;
   sessionId?: string;
+  parentRunId?: string;
+  promptSources?: LivePromptStep[];
 }
+
+/** Live step fields needed to resolve a delegated prompt; paths never leave the reader. */
+interface LivePromptStep {
+  runId?: string;
+  description?: string;
+  sessionFile?: string;
+}
+
+interface CachedPrompt {
+  signature: string;
+  prompt?: string;
+}
+
+/**
+ * Projected states that mean a detached run is still live. Markers left behind by a killed
+ * runner prove nothing on their own, so counting reconciles them against this set.
+ */
+const LIVE_DETACHED_STATES = new Set<SubagentActivityState>([
+  'queued',
+  'running',
+  'paused',
+  'attention',
+]);
 
 type JsonRecord = Record<string, unknown>;
 
@@ -106,6 +142,20 @@ function structuredOutputText(value: unknown): string | undefined {
   }
   if (!output) return undefined;
   return output.length > MAX_STRUCTURED_CHARS ? output.slice(0, MAX_STRUCTURED_CHARS) : output;
+}
+
+function boundedPrompt(value: string): string | undefined {
+  const trimmed = value.trim();
+  if (!trimmed) return undefined;
+  return trimmed.length > MAX_PROMPT_CHARS ? trimmed.slice(0, MAX_PROMPT_CHARS) : trimmed;
+}
+
+/** Bounds delegated prompt text; `[prompt redacted]` is a placeholder, not a prompt. */
+function promptText(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed === PROMPT_REDACTED) return undefined;
+  return boundedPrompt(trimmed);
 }
 
 /** Accepts either a bare token count or pi-subagents' structured `{ total }` usage. */
@@ -178,6 +228,9 @@ function projectStep(
   const label =
     clip(source.label) ?? clip(source.sessionName) ?? clip(source.agent) ?? `Step ${index + 1}`;
   const note = noteFrom(source, watchdog.record);
+  const state = stateWithAttention(mapState(source.status), source, watchdog);
+  // Terminal and unknown steps never project a prompt, even if a real description remains.
+  const prompt = LIVE_DETACHED_STATES.has(state) ? promptText(source.description) : undefined;
   const structuredOutput = structuredOutputText(source.structuredOutput);
   budget.remaining -= 1;
 
@@ -195,7 +248,7 @@ function projectStep(
     ...(clip(source.runId) ? { runId: clip(source.runId) } : {}),
     label,
     ...(clip(source.agent) ? { agent: clip(source.agent) } : {}),
-    state: stateWithAttention(mapState(source.status), source, watchdog),
+    state,
     ...(clip(source.currentTool) ? { currentTool: clip(source.currentTool) } : {}),
     ...(startedAt !== undefined ? { startedAt } : {}),
     ...(endedAt !== undefined ? { endedAt } : {}),
@@ -207,6 +260,7 @@ function projectStep(
       : {}),
     ...(tokenTotal(source.tokens) !== undefined ? { tokens: tokenTotal(source.tokens) } : {}),
     ...(note ? { note } : {}),
+    ...(prompt ? { prompt } : {}),
     ...(structuredOutput ? { structuredOutput } : {}),
     ...(children.length > 0 ? { children } : {}),
   };
@@ -310,6 +364,37 @@ function projectRun(runId: string, status: JsonRecord): SubagentRunActivity {
   };
 }
 
+/**
+ * Live per-step prompt sources in the same order and state vocabulary as `projectRun`.
+ * Terminal and unknown steps are dropped before any child session file is considered, so
+ * finished or archived history never triggers extra I/O.
+ */
+function projectPromptSources(status: JsonRecord): LivePromptStep[] {
+  const rawSteps = Array.isArray(status.steps) ? status.steps : [];
+  const sources: LivePromptStep[] = [];
+  for (const [index, value] of rawSteps.entries()) {
+    if (index >= MAX_STEPS) break;
+    const source = asRecord(value);
+    if (!source) continue;
+    const watchdog = watchdogOf(source);
+    if (!LIVE_DETACHED_STATES.has(stateWithAttention(mapState(source.status), source, watchdog))) {
+      continue;
+    }
+    const runId = rawString(source.runId);
+    const description = promptText(source.description);
+    const sessionFile = rawString(source.sessionFile);
+    const boundedSessionFile =
+      sessionFile && sessionFile.length <= MAX_PROMPT_PATH_CHARS ? sessionFile : undefined;
+    if (!description && !boundedSessionFile) continue;
+    sources.push({
+      ...(runId && isSafeRunId(runId) ? { runId } : {}),
+      ...(description ? { description } : {}),
+      ...(boundedSessionFile ? { sessionFile: boundedSessionFile } : {}),
+    });
+  }
+  return sources;
+}
+
 function isSafeRunId(runId: string): boolean {
   return RUN_ID_PATTERN.test(runId) && runId !== TOOL_CALLS_DIR;
 }
@@ -327,10 +412,14 @@ function uniqueRunIds(runIds: readonly string[]): string[] {
   return unique;
 }
 
-function selectRunIds(runIds: readonly string[]): string[] {
+/** Transcript ids are chronological; keep the newest runs when a session exceeds the bound. */
+function newestRunIds(runIds: readonly string[], limit: number): string[] {
   const unique = uniqueRunIds(runIds);
-  // Transcript ids are chronological; keep the newest runs when a session exceeds the bound.
-  return unique.length > MAX_RUNS ? unique.slice(unique.length - MAX_RUNS) : unique;
+  return unique.length > limit ? unique.slice(unique.length - limit) : unique;
+}
+
+function selectRunIds(runIds: readonly string[]): string[] {
+  return newestRunIds(runIds, MAX_RUNS);
 }
 
 /** Parent session keys are canonical paths when the artifact records a path, else a bare id. */
@@ -351,6 +440,7 @@ function parentSessionKey(value: unknown): string | undefined {
  */
 export class SubagentRunStore {
   private readonly cache = new Map<string, CachedRun>();
+  private readonly promptCache = new Map<string, CachedPrompt>();
 
   constructor(
     readonly root?: string,
@@ -403,7 +493,12 @@ export class SubagentRunStore {
   private async loadRun(
     runId: string,
     roots: { rootPath: string; realRoot: string } | undefined,
-  ): Promise<{ run: SubagentRunActivity; sessionId?: string }> {
+  ): Promise<{
+    run: SubagentRunActivity;
+    sessionId?: string;
+    parentRunId?: string;
+    promptSources?: LivePromptStep[];
+  }> {
     if (!roots || !RUN_ID_PATTERN.test(runId) || runId === TOOL_CALLS_DIR) {
       return { run: unavailableRun(runId) };
     }
@@ -420,8 +515,22 @@ export class SubagentRunStore {
       if (!status) return { run: unavailableRun(runId) };
       const run = projectRun(runId, status);
       const sessionId = rawString(status.sessionId);
-      const entry = this.cacheEntry(runId, { signature, run, ...(sessionId ? { sessionId } : {}) });
-      return { run, ...(entry.sessionId ? { sessionId: entry.sessionId } : {}) };
+      const parentRunId = rawString(status.parentWorkflowRunId);
+      const safeParentRunId = parentRunId && isSafeRunId(parentRunId) ? parentRunId : undefined;
+      const promptSources = projectPromptSources(status);
+      const entry = this.cacheEntry(runId, {
+        signature,
+        run,
+        ...(sessionId ? { sessionId } : {}),
+        ...(safeParentRunId ? { parentRunId: safeParentRunId } : {}),
+        ...(promptSources.length > 0 ? { promptSources } : {}),
+      });
+      return {
+        run,
+        ...(entry.sessionId ? { sessionId: entry.sessionId } : {}),
+        ...(entry.parentRunId ? { parentRunId: entry.parentRunId } : {}),
+        ...(entry.promptSources ? { promptSources: entry.promptSources } : {}),
+      };
     } catch {
       return { run: unavailableRun(runId) };
     }
@@ -449,14 +558,35 @@ export class SubagentRunStore {
     }
   }
 
-  /** Active detached runs counted by owning parent session path or bare session id. */
+  /**
+   * Active detached runs counted by owning parent session path or bare session id.
+   *
+   * pi-subagents writes an active marker for a workflow parent run and for every child run
+   * it launches (children carry `parentWorkflowRunId`). Only live leaves are counted: a
+   * marker must reconcile with a live projected state, and a live run that another live run
+   * names as its parent workflow is folded into that parent's family instead of counted
+   * beside it. A marker whose artifact is unavailable is never counted because liveness is
+   * unprovable.
+   */
   async activeCounts(): Promise<Map<string, number>> {
     const roots = await this.roots();
     const counts = new Map<string, number>();
     if (!roots) return counts;
     const ids = await this.activeRunIds();
-    const loaded = await Promise.all(ids.map((id) => this.loadRun(id, roots)));
-    for (const { sessionId } of loaded) {
+    const loaded = await Promise.all(
+      ids.map(async (id) => ({ id, ...(await this.loadRun(id, roots)) })),
+    );
+    const live = loaded.filter(
+      ({ run }) => run.observed === 'reported' && LIVE_DETACHED_STATES.has(run.state),
+    );
+    const liveParentIds = new Set<string>();
+    for (const { id, parentRunId } of live) {
+      if (parentRunId && parentRunId !== id) liveParentIds.add(parentRunId);
+    }
+    for (const { id, sessionId } of live) {
+      // A parent workflow row and its child rows describe one piece of user-visible work;
+      // only the leaf rows are counted, so N concurrent children report N.
+      if (liveParentIds.has(id)) continue;
       const key = parentSessionKey(sessionId);
       if (!key) continue;
       counts.set(key, (counts.get(key) ?? 0) + 1);
@@ -465,13 +595,12 @@ export class SubagentRunStore {
   }
 
   /**
-   * Resolve the session's sibling `subagent-artifacts` directory without trusting transcript
-   * paths: the session file must canonicalize inside the configured sessions root, and the
-   * artifacts directory must itself stay inside that root.
+   * Canonical parent session file proven inside the configured sessions root. Every
+   * session-scoped artifact read starts from this validation.
    */
-  private async artifactRoot(
+  private async canonicalSession(
     sessionPath: string,
-  ): Promise<{ dir: string; realDir: string } | undefined> {
+  ): Promise<{ realSessions: string; realSession: string } | undefined> {
     if (!this.sessionsRoot) return undefined;
     try {
       const realSessions = await realpath(resolve(this.sessionsRoot));
@@ -480,8 +609,25 @@ export class SubagentRunStore {
       if (!sessionRel || sessionRel.startsWith('..') || isAbsolute(sessionRel)) return undefined;
       const sessionInfo = await stat(realSession);
       if (!sessionInfo.isFile()) return undefined;
-      const dir = await realpath(resolve(dirname(realSession), 'subagent-artifacts'));
-      const dirRel = relative(realSessions, dir);
+      return { realSessions, realSession };
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
+   * Resolve a session-owned directory beside the canonical session file and prove it stays
+   * inside the configured sessions root.
+   */
+  private async sessionDirectory(
+    sessionPath: string,
+    directoryName: string,
+  ): Promise<{ dir: string; realDir: string } | undefined> {
+    const session = await this.canonicalSession(sessionPath);
+    if (!session) return undefined;
+    try {
+      const dir = await realpath(resolve(dirname(session.realSession), directoryName));
+      const dirRel = relative(session.realSessions, dir);
       if (!dirRel || dirRel.startsWith('..') || isAbsolute(dirRel)) return undefined;
       const dirInfo = await stat(dir);
       if (!dirInfo.isDirectory()) return undefined;
@@ -489,6 +635,29 @@ export class SubagentRunStore {
     } catch {
       return undefined;
     }
+  }
+
+  /**
+   * Resolve the session's sibling `subagent-artifacts` directory without trusting transcript
+   * paths: the session file must canonicalize inside the configured sessions root, and the
+   * artifacts directory must itself stay inside that root.
+   */
+  private artifactRoot(sessionPath: string): Promise<{ dir: string; realDir: string } | undefined> {
+    return this.sessionDirectory(sessionPath, 'subagent-artifacts');
+  }
+
+  /**
+   * Resolve the session-owned `<session-basename>/` directory derived from the validated
+   * parent session path, the same directory `PiSessionStore.remove()` deletes.
+   */
+  private async sessionOwnedDirectory(
+    sessionPath: string,
+  ): Promise<{ dir: string; realDir: string } | undefined> {
+    const session = await this.canonicalSession(sessionPath);
+    if (!session || !session.realSession.endsWith('.jsonl')) return undefined;
+    const directoryName = basename(session.realSession, '.jsonl');
+    if (!directoryName) return undefined;
+    return this.sessionDirectory(session.realSession, directoryName);
   }
 
   /**
@@ -574,6 +743,172 @@ export class SubagentRunStore {
       }),
     );
     return outputs;
+  }
+
+  private promptCacheEntry(key: string, entry: CachedPrompt): CachedPrompt {
+    // Refresh insertion order so frequently polled child sessions survive eviction.
+    this.promptCache.delete(key);
+    this.promptCache.set(key, entry);
+    while (this.promptCache.size > MAX_CACHE_ENTRIES) {
+      const oldest = this.promptCache.keys().next().value;
+      if (oldest === undefined) break;
+      this.promptCache.delete(oldest);
+    }
+    return entry;
+  }
+
+  /**
+   * Extract a live child's delegated prompt from the first `role: 'user'` message in its own
+   * session JSONL. This is the single documented exception to the path-bearing-field rule:
+   * the path is read only for this bounded extraction, never returned or logged, and nothing
+   * else from the child transcript leaves the server. Containment is proven by `realpath`,
+   * not a lexical prefix, so a session file recorded through a symlinked sessions-root
+   * alias still resolves inside the canonical owned directory.
+   */
+  private async childSessionPrompt(
+    sessionFile: string,
+    owned: { dir: string; realDir: string },
+  ): Promise<string | undefined> {
+    if (!isAbsolute(sessionFile)) return undefined;
+    const candidate = resolve(sessionFile);
+    let canonical: string;
+    let info: { mtimeMs: number; size: number };
+    try {
+      canonical = await realpath(candidate);
+      const enclosed = relative(owned.realDir, canonical);
+      if (!enclosed || enclosed.startsWith('..') || isAbsolute(enclosed)) return undefined;
+      const stats = await stat(canonical);
+      if (!stats.isFile()) return undefined;
+      info = stats;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+        const cached = this.promptCache.get(candidate);
+        if (cached?.signature === 'missing') {
+          this.promptCacheEntry(candidate, cached);
+          return undefined;
+        }
+        this.promptCacheEntry(candidate, { signature: 'missing' });
+      }
+      return undefined;
+    }
+    const signature = `${canonical}:${info.mtimeMs}:${info.size}`;
+    const cached = this.promptCache.get(candidate);
+    if (cached?.signature === signature) return this.promptCacheEntry(candidate, cached).prompt;
+    const prompt = await this.readFirstUserPrompt(canonical, info.size);
+    return this.promptCacheEntry(candidate, {
+      signature,
+      ...(prompt ? { prompt } : {}),
+    }).prompt;
+  }
+
+  /** Read only the first 64 KiB of a child session JSONL and extract its first user prompt. */
+  private async readFirstUserPrompt(path: string, size: number): Promise<string | undefined> {
+    const length = Math.min(size, MAX_PROMPT_FILE_BYTES);
+    if (length <= 0) return undefined;
+    let content: string;
+    try {
+      const handle = await open(path, 'r');
+      try {
+        const buffer = Buffer.alloc(length);
+        const { bytesRead } = await handle.read(buffer, 0, length, 0);
+        content = buffer.subarray(0, bytesRead).toString('utf8');
+      } finally {
+        await handle.close();
+      }
+    } catch {
+      return undefined;
+    }
+    for (const line of content.split('\n')) {
+      if (!line.trim()) continue;
+      let entry: unknown;
+      try {
+        entry = JSON.parse(line);
+      } catch {
+        continue;
+      }
+      const record = asRecord(entry);
+      if (!record || record.type !== 'message') continue;
+      const message = asRecord(record.message);
+      if (!message || message.role !== 'user') continue;
+      const blocks = Array.isArray(message.content) ? message.content : [];
+      const texts: string[] = [];
+      for (const block of blocks) {
+        const part = asRecord(block);
+        if (part?.type === 'text' && typeof part.text === 'string') texts.push(part.text);
+      }
+      return boundedPrompt(texts.join('\n'));
+    }
+    return undefined;
+  }
+
+  /**
+   * Bounded delegated prompts for live steps, keyed by the step's child run id (falling back
+   * to the owning run id). A real `steps[].description` wins without any file read; the
+   * `[prompt redacted]` placeholder falls through to the live child's own session file.
+   * Terminal and unknown steps are skipped before any file access, and paths never leave
+   * the server.
+   *
+   * Prompts are live-only data, so every bound favors the newest references: only the newest
+   * MAX_PROMPT_FILES run ids are loaded, at most MAX_PROMPT_FILES distinct child session
+   * files are read (newest run and step first), and the returned prompts total at most
+   * MAX_PROMPT_TOTAL_CHARS. Older references are dropped instead of displacing live work.
+   */
+  async prompts(runIds: readonly string[], sessionPath?: string): Promise<Record<string, string>> {
+    if (!sessionPath) return {};
+    const ids = newestRunIds(runIds, MAX_PROMPT_FILES);
+    if (ids.length === 0) return {};
+    const roots = await this.roots();
+    if (!roots) return {};
+    const loaded = await Promise.all(
+      ids.map(async (runId) => ({ runId, ...(await this.loadRun(runId, roots)) })),
+    );
+    const entries: { key: string; description?: string; sessionFile?: string }[] = [];
+    // Transcript ids and steps are chronological; walk them newest-first.
+    for (const { runId, promptSources } of [...loaded].reverse()) {
+      for (const source of [...(promptSources ?? [])].reverse()) {
+        const key = source.runId ?? runId;
+        if (source.description) {
+          entries.push({ key, description: source.description });
+          continue;
+        }
+        if (source.sessionFile) entries.push({ key, sessionFile: source.sessionFile });
+      }
+    }
+    const files: string[] = [];
+    const seenFiles = new Set<string>();
+    for (const entry of entries) {
+      if (!entry.sessionFile || seenFiles.has(entry.sessionFile)) continue;
+      if (files.length >= MAX_PROMPT_FILES) break;
+      seenFiles.add(entry.sessionFile);
+      files.push(entry.sessionFile);
+    }
+    const extracted = new Map<string, string>();
+    if (files.length > 0) {
+      const owned = await this.sessionOwnedDirectory(sessionPath);
+      if (owned) {
+        const promptsByFile = await Promise.all(
+          files.map(async (file) => this.childSessionPrompt(file, owned)),
+        );
+        files.forEach((file, index) => {
+          const prompt = promptsByFile[index];
+          if (prompt) extracted.set(file, prompt);
+        });
+      }
+    }
+    const prompts: Record<string, string> = {};
+    let remainingChars = MAX_PROMPT_TOTAL_CHARS;
+    for (const entry of entries) {
+      if (remainingChars <= 0) break;
+      if (prompts[entry.key]) continue;
+      const prompt =
+        entry.description ?? (entry.sessionFile ? extracted.get(entry.sessionFile) : undefined);
+      if (!prompt) continue;
+      const bounded = prompt.slice(0, remainingChars);
+      if (!bounded) continue;
+      prompts[entry.key] = bounded;
+      remainingChars -= bounded.length;
+    }
+    return prompts;
   }
 
   /** Run-state projection for the ids referenced by one session's transcript. */

@@ -167,7 +167,11 @@ export function isDedicatedSubagentItem(item: TranscriptItem): boolean {
   const args = item.arguments;
   return (
     typeof args.action !== 'string' &&
-    (args.workflow !== undefined || typeof args.agent === 'string' || typeof args.task === 'string')
+    (args.workflow !== undefined ||
+      typeof args.agent === 'string' ||
+      typeof args.task === 'string' ||
+      Array.isArray(args.tasks) ||
+      Array.isArray(args.chain))
   );
 }
 
@@ -186,30 +190,126 @@ function runId(tool: ToolItem): string | undefined {
   return text(details?.asyncId) ?? text(details?.runId);
 }
 
-function parallelChildren(tool: ToolItem, status: SubagentStatus): SessionSubagent[] {
-  if (tool.arguments.workflow !== 'parallel') return [];
-  const args = record(tool.arguments.args);
-  const tasks = Array.isArray(args?.tasks) ? args.tasks : [];
-  return tasks.flatMap((value, index) => {
+/**
+ * Expands pi-subagents' `{task}` template placeholder in a child task with the call's original
+ * request. `{previous}` and `{outputs.<name>}` stay visible because they are only known at
+ * runtime, and one pass leaves any placeholder text the request itself contains literal.
+ */
+function expandTaskTemplate(task: string, originalTask: string | undefined): string {
+  if (originalTask === undefined) return task;
+  return task.replace(/\{task\}/g, () => originalTask);
+}
+
+function launchChild(
+  key: string,
+  label: string | undefined,
+  agent: string | undefined,
+  task: string | undefined,
+  fallbackLabel: string,
+  status: SubagentStatus,
+  originalTask: string | undefined,
+): SessionSubagent {
+  const rawTask = text(task);
+  const prompt = rawTask === undefined ? undefined : expandTaskTemplate(rawTask, originalTask);
+  const resolvedLabel = text(label) ?? text(agent) ?? fallbackLabel;
+  return {
+    key,
+    workflowKey: key,
+    label: resolvedLabel,
+    agent: text(agent) ?? 'Subagent',
+    status,
+    ...(taskSnippet(prompt) ? { task: taskSnippet(prompt) } : {}),
+    ...(prompt ? { prompt } : {}),
+  };
+}
+
+function taskChildren(
+  values: readonly unknown[],
+  status: SubagentStatus,
+  originalTask: string | undefined,
+): SessionSubagent[] {
+  return values.flatMap((value, index) => {
     const task = record(value);
     if (!task) return [];
-    const label = text(task.label) ?? text(task.agent) ?? `Subagent ${index + 1}`;
-    // Pi-subagents names keyless parallel tasks `task-1`, `task-2`, … in its notices; matching
-    // that numbering keeps per-child completions attached to the row they belong to.
+    // Pi-subagents names keyless tasks `task-1`, `task-2`, … in its notices; matching that
+    // numbering keeps activity steps, workflow children and completions on the same row.
     const key = text(task.key) ?? `task-${index + 1}`;
-    const prompt = text(task.task);
     return [
-      {
+      launchChild(
         key,
-        workflowKey: key,
-        label,
-        agent: text(task.agent) ?? 'Subagent',
+        text(task.label),
+        text(task.agent),
+        text(task.task),
+        `Subagent ${index + 1}`,
         status,
-        ...(taskSnippet(prompt) ? { task: taskSnippet(prompt) } : {}),
-        ...(prompt ? { prompt } : {}),
-      },
+        originalTask,
+      ),
     ];
   });
+}
+
+function chainChildren(
+  values: readonly unknown[],
+  status: SubagentStatus,
+  originalTask: string | undefined,
+): SessionSubagent[] {
+  return values.flatMap((value, index) => {
+    const step = record(value);
+    if (!step) return [];
+    const stepNumber = index + 1;
+    const parallel = Array.isArray(step.parallel) ? step.parallel : undefined;
+    if (parallel) {
+      return parallel.flatMap((itemValue, itemIndex) => {
+        const item = record(itemValue);
+        if (!item) return [];
+        const key = `step-${stepNumber}-${itemIndex + 1}`;
+        return [
+          launchChild(
+            key,
+            text(item.label),
+            text(item.agent),
+            text(item.task),
+            `Subagent ${key}`,
+            status,
+            originalTask,
+          ),
+        ];
+      });
+    }
+    const key = `step-${stepNumber}`;
+    // pi-subagents defaults a task-less chain step to the previous step's output.
+    const task = text(step.task) ?? (stepNumber > 1 ? '{previous}' : undefined);
+    return [
+      launchChild(
+        key,
+        text(step.label),
+        text(step.agent),
+        task,
+        `Subagent ${stepNumber}`,
+        status,
+        originalTask,
+      ),
+    ];
+  });
+}
+
+/**
+ * Projects the child rows a subagent launch call already describes, so each child carries its own
+ * delegated prompt. Covers the legacy named `parallel` workflow (`args.args.tasks`), the modern
+ * structured `tasks` fan-out and `chain` (sequential steps plus nested `parallel` items). Child
+ * keys follow pi-subagents' own `task-<n>`, `step-<n>` and `step-<n>-<m>` conventions so later
+ * activity steps and notices merge onto the same row.
+ */
+function launchChildren(tool: ToolItem, status: SubagentStatus): SessionSubagent[] {
+  const args = record(tool.arguments);
+  const originalTask = text(args?.task);
+  const legacyArgs = record(args?.args);
+  if (args?.workflow === 'parallel' && Array.isArray(legacyArgs?.tasks)) {
+    return taskChildren(legacyArgs.tasks, status, originalTask);
+  }
+  if (Array.isArray(args?.tasks)) return taskChildren(args.tasks, status, originalTask);
+  if (Array.isArray(args?.chain)) return chainChildren(args.chain, status, originalTask);
+  return [];
 }
 
 interface WorkflowChild {
@@ -341,6 +441,7 @@ function mergeActivitySteps(run: SubagentRun, steps: readonly SubagentStepActivi
       if (step.durationMs !== undefined) existing.durationMs = step.durationMs;
       if (step.currentTool !== undefined) existing.currentTool = step.currentTool;
       if (step.note !== undefined) existing.note = step.note;
+      if (step.prompt && !existing.prompt) existing.prompt = step.prompt;
       if (step.agent && existing.agent === 'Subagent') existing.agent = step.agent;
       return;
     }
@@ -357,6 +458,7 @@ function mergeActivitySteps(run: SubagentRun, steps: readonly SubagentStepActivi
       ...(step.durationMs !== undefined ? { durationMs: step.durationMs } : {}),
       ...(step.currentTool !== undefined ? { currentTool: step.currentTool } : {}),
       ...(step.note !== undefined ? { note: step.note } : {}),
+      ...(step.prompt ? { prompt: step.prompt } : {}),
       ...(step.structuredOutput ? { structuredOutput: step.structuredOutput } : {}),
       stepIndex,
       stepTotal,
@@ -585,7 +687,7 @@ function projectSubagents(items: TranscriptItem[], activity?: SubagentActivity):
         startedAt: item.timestamp,
         ...(taskSnippet(prompt) ? { task: taskSnippet(prompt) } : {}),
         ...(prompt ? { prompt } : {}),
-        children: parallelChildren(item, status),
+        children: launchChildren(item, status),
       };
       if (status === 'completed' && !startedAsyncRun(item)) {
         const details = record(item.details);
@@ -650,8 +752,12 @@ function projectSubagents(items: TranscriptItem[], activity?: SubagentActivity):
         settleChildren(run, status);
         matched.push(run);
       }
-      // Grouped notices describe several runs in one body; it stays readable on the first row.
-      const target = matched[0];
+      // Grouped notices describe several runs in one body; it stays readable on the first
+      // completed terminal row and never hands a live row (paused included) a result it has
+      // not produced.
+      const target = matched.find(
+        (run) => run.status !== 'paused' && TERMINAL_STATUSES.has(run.status),
+      );
       if (target) target.report = report;
       continue;
     }
@@ -709,8 +815,13 @@ function projectSubagents(items: TranscriptItem[], activity?: SubagentActivity):
         const lastActivityAt =
           child.lastActivityAt ?? (child.active || live ? run.lastActivityAt : undefined);
         const lastUpdate = child.lastUpdate ?? (child.active || live ? run.lastUpdate : undefined);
-        const task = child.task ?? run.task;
-        const prompt = child.prompt ?? run.prompt;
+        // A child never borrows the shared original request as its own task; run-state prompts
+        // fill a missing child prompt before falling back to the parent run's prompt.
+        const prompt =
+          child.prompt ??
+          (child.runId ? activity?.prompts?.[child.runId] : undefined) ??
+          run.prompt;
+        const task = child.task ?? (prompt ? taskSnippet(prompt) : run.task);
         const runState = child.runState ?? run.runState;
         const artifact = child.runId ? activity?.artifacts?.[child.runId] : undefined;
         const structuredOutput =
@@ -978,14 +1089,22 @@ function hasReadableReport(report: SubagentReport | undefined): report is Subage
   );
 }
 
-/** In-progress rows reveal their full delegated prompt; finished rows reveal their result. */
+/** In-progress rows (including resumable paused runs) reveal their full delegated prompt. */
 function hasExpandablePrompt(subagent: SessionSubagent): boolean {
-  return !TERMINAL_STATUSES.has(subagent.status) && Boolean(subagent.prompt);
+  return (
+    (subagent.status === 'paused' || !TERMINAL_STATUSES.has(subagent.status)) &&
+    Boolean(subagent.prompt)
+  );
+}
+
+/** Only a terminal or unavailable-state row may reveal a final result. */
+function showsResult(status: SubagentStatus): boolean {
+  return status !== 'paused' && (TERMINAL_STATUSES.has(status) || status === 'unknown');
 }
 
 function isExpandableSubagent(subagent: SessionSubagent): boolean {
   return (
-    hasReadableReport(subagent.report) ||
+    (showsResult(subagent.status) && hasReadableReport(subagent.report)) ||
     Boolean(finalResultFor(subagent)) ||
     hasExpandablePrompt(subagent)
   );
@@ -1050,7 +1169,7 @@ function formatStructuredOutput(raw: string): string {
  * never preferred over these.
  */
 function finalResultFor(subagent: SessionSubagent): FinalResult | undefined {
-  if (!(TERMINAL_STATUSES.has(subagent.status) || subagent.status === 'unknown')) return undefined;
+  if (!showsResult(subagent.status)) return undefined;
   const structured = subagent.structuredOutput?.trim();
   if (structured) return { text: formatStructuredOutput(structured) };
   const artifactText = subagent.artifact?.text.trim();
@@ -1086,8 +1205,9 @@ function SubagentRow({
       ? subagent.task
       : undefined;
   const report = subagent.report;
+  const showResult = showsResult(subagent.status);
   const result = finalResultFor(subagent);
-  const hasReport = hasReadableReport(report) || Boolean(result);
+  const hasReport = showResult && (hasReadableReport(report) || Boolean(result));
   const prompt = hasExpandablePrompt(subagent) ? subagent.prompt : undefined;
   const expandable = hasReport || Boolean(prompt);
   const disclosureLabel = hasReport ? 'result from' : 'prompt for';

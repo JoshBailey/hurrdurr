@@ -1,8 +1,8 @@
 import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type {
   MessageItem,
@@ -47,6 +47,37 @@ function stepAt(run: SubagentRunActivity, index: number): SubagentStepActivity {
 
 function nodeCount(steps: readonly SubagentStepActivity[]): number {
   return steps.reduce((total, step) => total + 1 + (step.children?.length ?? 0), 0);
+}
+
+function childSessionPath(sessionPath: string, childRunId: string): string {
+  const owned = sessionPath.slice(0, -'.jsonl'.length);
+  return join(owned, childRunId, 'run-0', 'session.jsonl');
+}
+
+function userMessageEntry(content: unknown): Record<string, unknown> {
+  return { type: 'message', id: 'child-1', parentId: null, message: { role: 'user', content } };
+}
+
+async function writeChildSession(
+  sessionPath: string,
+  childRunId: string,
+  userContent: unknown,
+): Promise<string> {
+  const file = childSessionPath(sessionPath, childRunId);
+  await mkdir(dirname(file), { recursive: true });
+  const entries = [
+    { type: 'session', version: 3, id: 'child-fixture' },
+    {
+      type: 'message',
+      id: 'child-0',
+      parentId: null,
+      message: { role: 'system', content: 'preamble' },
+    },
+    userMessageEntry(userContent),
+    userMessageEntry([{ type: 'text', text: 'later message' }]),
+  ];
+  await writeFile(file, `${entries.map((entry) => JSON.stringify(entry)).join('\n')}\n`);
+  return file;
 }
 
 afterEach(async () => {
@@ -459,6 +490,114 @@ describe('SubagentRunStore active counts and fingerprint', () => {
     expect(counts.get(sessionPath)).toBe(2);
     expect(counts.get('bare-session-id')).toBe(1);
     expect(counts.size).toBe(2);
+  });
+
+  it('counts a live workflow parent and one live child as one', async () => {
+    const root = await makeTempDir();
+    const sessionId = '/sessions/parent.jsonl';
+    await writeStatus(root, 'workflow', { state: 'running', sessionId });
+    await writeStatus(root, 'child-1', {
+      state: 'running',
+      sessionId,
+      parentWorkflowRunId: 'workflow',
+    });
+    await markActive(root, 'workflow');
+    await markActive(root, 'child-1');
+
+    const counts = await new SubagentRunStore(root).activeCounts();
+    expect(counts.get(sessionId)).toBe(1);
+    expect(counts.size).toBe(1);
+  });
+
+  it('counts three concurrently live workflow children as three', async () => {
+    const root = await makeTempDir();
+    const sessionId = '/sessions/parent.jsonl';
+    await writeStatus(root, 'workflow', { state: 'running', sessionId });
+    await markActive(root, 'workflow');
+    for (const childId of ['child-1', 'child-2', 'child-3']) {
+      await writeStatus(root, childId, {
+        state: 'running',
+        sessionId,
+        parentWorkflowRunId: 'workflow',
+      });
+      await markActive(root, childId);
+    }
+
+    const counts = await new SubagentRunStore(root).activeCounts();
+    expect(counts.get(sessionId)).toBe(3);
+  });
+
+  it('counts only leaf live runs for nested workflows', async () => {
+    const root = await makeTempDir();
+    const sessionId = '/sessions/parent.jsonl';
+    await writeStatus(root, 'outer', { state: 'running', sessionId });
+    await writeStatus(root, 'nested', {
+      state: 'running',
+      sessionId,
+      parentWorkflowRunId: 'outer',
+    });
+    await writeStatus(root, 'grandchild', {
+      state: 'running',
+      sessionId,
+      parentWorkflowRunId: 'nested',
+    });
+    for (const runId of ['outer', 'nested', 'grandchild']) await markActive(root, runId);
+
+    const counts = await new SubagentRunStore(root).activeCounts();
+    expect(counts.get(sessionId)).toBe(1);
+  });
+
+  it('ignores stale markers whose run state is terminal', async () => {
+    const root = await makeTempDir();
+    const sessionId = '/sessions/parent.jsonl';
+    for (const [runId, state] of [
+      ['complete', 'complete'],
+      ['failed', 'failed'],
+      ['stopped', 'stopped'],
+      ['partial', 'partial'],
+      ['rejected', 'rejected'],
+      ['live', 'running'],
+    ] as const) {
+      await writeStatus(root, runId, { state, sessionId });
+      await markActive(root, runId);
+    }
+
+    const counts = await new SubagentRunStore(root).activeCounts();
+    expect(counts.get(sessionId)).toBe(1);
+  });
+
+  it('ignores markers whose status artifact is unavailable or maps to unknown', async () => {
+    const root = await makeTempDir();
+    const sessionId = '/sessions/parent.jsonl';
+    await writeStatus(root, 'malformed', { state: 'running', sessionId });
+    await writeFile(join(root, 'malformed', 'status.json'), '{"state": "run');
+    await writeStatus(root, 'unknown-state', { state: 'mystery', sessionId });
+    await writeStatus(root, 'oversized', {
+      state: 'running',
+      sessionId,
+      padding: 'x'.repeat(512 * 1024),
+    });
+    for (const runId of ['malformed', 'missing', 'unknown-state', 'oversized']) {
+      await markActive(root, runId);
+    }
+
+    const counts = await new SubagentRunStore(root).activeCounts();
+    expect(counts).toEqual(new Map());
+  });
+
+  it('counts a live child whose parent marker has already been released', async () => {
+    const root = await makeTempDir();
+    const sessionId = '/sessions/parent.jsonl';
+    await writeStatus(root, 'workflow', { state: 'running', sessionId });
+    await writeStatus(root, 'orphan-child', {
+      state: 'paused',
+      sessionId,
+      parentWorkflowRunId: 'workflow',
+    });
+    await markActive(root, 'orphan-child');
+
+    const counts = await new SubagentRunStore(root).activeCounts();
+    expect(counts.get(sessionId)).toBe(1);
   });
 
   it('keeps full parent session paths longer than the display string bound', async () => {
@@ -891,5 +1030,483 @@ describe('SubagentRunStore structured output', () => {
     expect(await store.structuredOutputs([stepAt(parent, 0).runId ?? ''])).toEqual({
       [childId]: JSON.stringify({ verdict: 'ok', summary: 'Done.' }),
     });
+  });
+});
+
+describe('SubagentRunStore live step prompts', () => {
+  async function makeSessionFixture(): Promise<{
+    runRoot: string;
+    sessionsRoot: string;
+    sessionPath: string;
+  }> {
+    const runRoot = await makeTempDir();
+    const sessionsRoot = await makeTempDir('hurrdurr-sessions-');
+    const sessionDir = join(sessionsRoot, '--demo--');
+    await mkdir(sessionDir, { recursive: true });
+    const sessionPath = join(sessionDir, 'fixture.jsonl');
+    await writeFile(sessionPath, '{}\n');
+    return { runRoot, sessionsRoot, sessionPath };
+  }
+
+  it('projects a live workflow child prompt from the first user message only', async () => {
+    const { runRoot, sessionsRoot, sessionPath } = await makeSessionFixture();
+    const parentRunId = 'prompt-workflow-parent';
+    const childRunId = 'prompt-child-1';
+    const childSession = await writeChildSession(sessionPath, childRunId, [
+      { type: 'text', text: 'Implement the widget' },
+      { type: 'text', text: 'Then run the tests.' },
+    ]);
+    await writeStatus(runRoot, parentRunId, {
+      runId: parentRunId,
+      state: 'running',
+      steps: [
+        {
+          workflowKey: 'item-1.implement',
+          runId: childRunId,
+          agent: 'worker',
+          label: 'Implement',
+          status: 'running',
+          description: '[prompt redacted]',
+          sessionFile: childSession,
+        },
+      ],
+    });
+
+    const store = new SubagentRunStore(runRoot, sessionsRoot);
+    const prompts = await store.prompts([parentRunId], sessionPath);
+
+    expect(prompts).toEqual({ [childRunId]: 'Implement the widget\nThen run the tests.' });
+    const serialized = JSON.stringify(prompts);
+    expect(serialized).not.toContain(childSession);
+    expect(serialized).not.toContain(sessionsRoot);
+    expect(serialized).not.toContain('later message');
+    // The activity projection alone never carries the child-session prompt.
+    expect(stepAt(firstRun(await store.activity([parentRunId])), 0).prompt).toBeUndefined();
+  });
+
+  it('reads a live child prompt through a symlinked sessions-root alias', async () => {
+    const { runRoot, sessionsRoot, sessionPath } = await makeSessionFixture();
+    const aliasRoot = await makeTempDir('hurrdurr-sessions-alias-');
+    const alias = join(aliasRoot, 'sessions');
+    await symlink(sessionsRoot, alias);
+    const runId = 'prompt-alias-run';
+    const childRunId = 'prompt-alias-child';
+    const realChildSession = await writeChildSession(sessionPath, childRunId, [
+      { type: 'text', text: 'Alias prompt' },
+    ]);
+    const aliasChildSession = join(alias, relative(sessionsRoot, realChildSession));
+    await writeStatus(runRoot, runId, {
+      runId,
+      state: 'running',
+      steps: [
+        {
+          workflowKey: 'step-1',
+          runId: childRunId,
+          agent: 'worker',
+          label: 'Alias',
+          status: 'running',
+          description: '[prompt redacted]',
+          sessionFile: aliasChildSession,
+        },
+      ],
+    });
+
+    const store = new SubagentRunStore(runRoot, sessionsRoot);
+    expect(await store.prompts([runId], sessionPath)).toEqual({ [childRunId]: 'Alias prompt' });
+    const aliasSessionPath = join(alias, '--demo--', 'fixture.jsonl');
+    expect(await store.prompts([runId], aliasSessionPath)).toEqual({
+      [childRunId]: 'Alias prompt',
+    });
+  });
+
+  it('falls back to the owning run id for a live single run without a step run id', async () => {
+    const { runRoot, sessionsRoot, sessionPath } = await makeSessionFixture();
+    const runId = 'prompt-single-run';
+    const childSession = await writeChildSession(sessionPath, runId, [
+      { type: 'text', text: 'Run the single worker task' },
+    ]);
+    await writeStatus(runRoot, runId, {
+      runId,
+      mode: 'single',
+      state: 'running',
+      steps: [
+        {
+          agent: 'worker',
+          label: 'Implement',
+          status: 'running',
+          description: '[prompt redacted]',
+          sessionFile: childSession,
+        },
+      ],
+    });
+
+    const store = new SubagentRunStore(runRoot, sessionsRoot);
+    expect(await store.prompts([runId], sessionPath)).toEqual({
+      [runId]: 'Run the single worker task',
+    });
+  });
+
+  it('uses a real step description as the prompt without reading the child session file', async () => {
+    const { runRoot, sessionsRoot, sessionPath } = await makeSessionFixture();
+    const runId = 'prompt-description-run';
+    const childRunId = 'prompt-description-child';
+    const childSession = await writeChildSession(sessionPath, childRunId, [
+      { type: 'text', text: 'Prompt from the child session file' },
+    ]);
+    await writeStatus(runRoot, runId, {
+      runId,
+      state: 'running',
+      steps: [
+        {
+          workflowKey: 'step-1',
+          runId: childRunId,
+          agent: 'worker',
+          label: 'Implement',
+          status: 'running',
+          description: 'Implement the description prompt',
+          sessionFile: childSession,
+        },
+      ],
+    });
+
+    const store = new SubagentRunStore(runRoot, sessionsRoot);
+    const run = firstRun(await store.activity([runId]));
+    expect(stepAt(run, 0).prompt).toBe('Implement the description prompt');
+    expect(await store.prompts([runId], sessionPath)).toEqual({
+      [childRunId]: 'Implement the description prompt',
+    });
+  });
+
+  it('skips terminal, unknown, and fileless live steps without reading child session files', async () => {
+    const { runRoot, sessionsRoot, sessionPath } = await makeSessionFixture();
+    const runId = 'prompt-terminal-run';
+    const statuses = ['completed', 'failed', 'stopped', 'partial', 'mystery'];
+    const steps: Record<string, unknown>[] = await Promise.all(
+      statuses.map(async (status, index) => {
+        const childRunId = `prompt-terminal-child-${index}`;
+        const childSession = await writeChildSession(sessionPath, childRunId, [
+          { type: 'text', text: `Prompt for ${status}` },
+        ]);
+        return {
+          workflowKey: `step-${index + 1}`,
+          runId: childRunId,
+          agent: 'worker',
+          label: status,
+          status,
+          description: `Prompt for ${status}`,
+          sessionFile: childSession,
+        };
+      }),
+    );
+    steps.push({
+      workflowKey: 'step-queued',
+      runId: 'prompt-queued-child',
+      agent: 'worker',
+      label: 'Queued',
+      status: 'pending',
+      description: '[prompt redacted]',
+    });
+    await writeStatus(runRoot, runId, { runId, state: 'running', steps });
+
+    const store = new SubagentRunStore(runRoot, sessionsRoot);
+    expect(await store.prompts([runId], sessionPath)).toEqual({});
+    const activity = await store.activity([runId]);
+    expect(firstRun(activity).steps.every((step) => step.prompt === undefined)).toBe(true);
+    // A session outside the configured sessions root yields no prompts.
+    expect(await store.prompts([runId], join(sessionsRoot, 'other.jsonl'))).toEqual({});
+    expect(await new SubagentRunStore(runRoot).prompts([runId], sessionPath)).toEqual({});
+  });
+
+  it('ignores relative, escaping, symlinked, out-of-root, directory, and oversized session files', async () => {
+    const { runRoot, sessionsRoot, sessionPath } = await makeSessionFixture();
+    const runId = 'prompt-containment-run';
+    const validChild = 'prompt-valid-child';
+    const validSession = await writeChildSession(sessionPath, validChild, [
+      { type: 'text', text: 'Valid child prompt' },
+    ]);
+
+    const outsideRoot = await makeTempDir('hurrdurr-outside-');
+    const outsideSession = join(outsideRoot, 'session.jsonl');
+    await writeFile(
+      outsideSession,
+      `${JSON.stringify({ type: 'session', version: 3, id: 'outside' })}\n${JSON.stringify(
+        userMessageEntry([{ type: 'text', text: 'Outside secret prompt' }]),
+      )}\n`,
+    );
+
+    const escapedInsideRoot = join(dirname(sessionPath), 'escaped.jsonl');
+    await writeFile(
+      escapedInsideRoot,
+      `${JSON.stringify(userMessageEntry([{ type: 'text', text: 'Escaped sibling prompt' }]))}\n`,
+    );
+
+    const symlinkSession = childSessionPath(sessionPath, 'prompt-symlink-child');
+    await mkdir(dirname(symlinkSession), { recursive: true });
+    await symlink(outsideSession, symlinkSession);
+
+    const directorySession = childSessionPath(sessionPath, 'prompt-directory-child');
+    await mkdir(directorySession, { recursive: true });
+
+    const largeSession = childSessionPath(sessionPath, 'prompt-large-child');
+    await mkdir(dirname(largeSession), { recursive: true });
+    await writeFile(
+      largeSession,
+      `${JSON.stringify({ type: 'session', version: 3, id: 'large' })}\n${'x'.repeat(70 * 1024)}\n${JSON.stringify(
+        userMessageEntry([{ type: 'text', text: 'Late prompt' }]),
+      )}\n`,
+    );
+
+    const files = [
+      validSession,
+      'fixture/prompt-valid-child/run-0/session.jsonl',
+      join(dirname(sessionPath), 'fixture', '..', 'escaped.jsonl'),
+      symlinkSession,
+      outsideSession,
+      directorySession,
+      largeSession,
+    ];
+    await writeStatus(runRoot, runId, {
+      runId,
+      state: 'running',
+      steps: files.map((sessionFile, index) => ({
+        workflowKey: `step-${index + 1}`,
+        runId: `prompt-child-${index}`,
+        agent: 'worker',
+        label: `Child ${index}`,
+        status: 'running',
+        description: '[prompt redacted]',
+        sessionFile,
+      })),
+    });
+
+    const store = new SubagentRunStore(runRoot, sessionsRoot);
+    const prompts = await store.prompts([runId], sessionPath);
+    expect(prompts).toEqual({ 'prompt-child-0': 'Valid child prompt' });
+    const serialized = JSON.stringify(prompts);
+    expect(serialized).not.toContain(outsideRoot);
+    expect(serialized).not.toContain(sessionsRoot);
+    expect(serialized).not.toContain('secret');
+  });
+
+  it('yields no prompt when the first user message has no text blocks or none is within the read bound', async () => {
+    const { runRoot, sessionsRoot, sessionPath } = await makeSessionFixture();
+    const runId = 'prompt-missing-run';
+
+    const noUserSession = childSessionPath(sessionPath, 'prompt-no-user');
+    await mkdir(dirname(noUserSession), { recursive: true });
+    await writeFile(
+      noUserSession,
+      `${JSON.stringify({ type: 'session', version: 3, id: 'no-user' })}\n${JSON.stringify({
+        type: 'message',
+        id: 'assistant-1',
+        parentId: null,
+        message: { role: 'assistant', content: [{ type: 'text', text: 'Only an assistant' }] },
+      })}\n`,
+    );
+
+    const noTextSession = childSessionPath(sessionPath, 'prompt-no-text');
+    await mkdir(dirname(noTextSession), { recursive: true });
+    await writeFile(
+      noTextSession,
+      `${JSON.stringify({ type: 'session', version: 3, id: 'no-text' })}\n${JSON.stringify(
+        userMessageEntry([{ type: 'image', data: 'image-data' }]),
+      )}\n${JSON.stringify(userMessageEntry([{ type: 'text', text: 'Second user message' }]))}\n`,
+    );
+
+    const lateUserSession = childSessionPath(sessionPath, 'prompt-late-user');
+    await mkdir(dirname(lateUserSession), { recursive: true });
+    await writeFile(
+      lateUserSession,
+      `${JSON.stringify({ type: 'session', version: 3, id: 'late-user' })}\n${'y'.repeat(70 * 1024)}\n${JSON.stringify(
+        userMessageEntry([{ type: 'text', text: 'Too late' }]),
+      )}\n`,
+    );
+
+    await writeStatus(runRoot, runId, {
+      runId,
+      state: 'running',
+      steps: [noUserSession, noTextSession, lateUserSession].map((sessionFile, index) => ({
+        workflowKey: `step-${index + 1}`,
+        runId: `prompt-empty-child-${index}`,
+        agent: 'worker',
+        label: `Child ${index}`,
+        status: 'running',
+        description: '[prompt redacted]',
+        sessionFile,
+      })),
+    });
+
+    const store = new SubagentRunStore(runRoot, sessionsRoot);
+    expect(await store.prompts([runId], sessionPath)).toEqual({});
+  });
+
+  it('bounds a long child prompt to 16 KiB', async () => {
+    const { runRoot, sessionsRoot, sessionPath } = await makeSessionFixture();
+    const runId = 'prompt-long-run';
+    const childRunId = 'prompt-long-child';
+    const childSession = await writeChildSession(sessionPath, childRunId, [
+      { type: 'text', text: 'z'.repeat(20 * 1024) },
+    ]);
+    await writeStatus(runRoot, runId, {
+      runId,
+      state: 'running',
+      steps: [
+        {
+          workflowKey: 'step-1',
+          runId: childRunId,
+          agent: 'worker',
+          label: 'Long',
+          status: 'running',
+          description: '[prompt redacted]',
+          sessionFile: childSession,
+        },
+      ],
+    });
+
+    const store = new SubagentRunStore(runRoot, sessionsRoot);
+    const prompts = await store.prompts([runId], sessionPath);
+    expect(prompts[childRunId]).toHaveLength(16 * 1024);
+  });
+
+  it('reuses cached prompts for unchanged child session files and rechecks missing ones', async () => {
+    const { runRoot, sessionsRoot, sessionPath } = await makeSessionFixture();
+    const runId = 'prompt-cache-run';
+    const childRunId = 'prompt-cache-child';
+    const childSession = childSessionPath(sessionPath, childRunId);
+    await writeStatus(runRoot, runId, {
+      runId,
+      state: 'running',
+      steps: [
+        {
+          workflowKey: 'step-1',
+          runId: childRunId,
+          agent: 'worker',
+          label: 'Cached',
+          status: 'running',
+          description: '[prompt redacted]',
+          sessionFile: childSession,
+        },
+      ],
+    });
+
+    const store = new SubagentRunStore(runRoot, sessionsRoot);
+    expect(await store.prompts([runId], sessionPath)).toEqual({});
+
+    await writeChildSession(sessionPath, childRunId, [{ type: 'text', text: 'First prompt' }]);
+    expect(await store.prompts([runId], sessionPath)).toEqual({ [childRunId]: 'First prompt' });
+    expect(await store.prompts([runId], sessionPath)).toEqual({ [childRunId]: 'First prompt' });
+
+    await writeChildSession(sessionPath, childRunId, [{ type: 'text', text: 'Updated prompt' }]);
+    expect(await store.prompts([runId], sessionPath)).toEqual({ [childRunId]: 'Updated prompt' });
+  });
+
+  it('keeps prompts for the newest referenced runs when the transcript exceeds the run-id bound', async () => {
+    const { runRoot, sessionsRoot, sessionPath } = await makeSessionFixture();
+    const runIds = Array.from(
+      { length: 70 },
+      (_, index) => `prompt-bulk-${String(index).padStart(2, '0')}`,
+    );
+    await writeStatus(runRoot, 'prompt-bulk-00', {
+      runId: 'prompt-bulk-00',
+      state: 'running',
+      steps: [
+        {
+          workflowKey: 'step-1',
+          runId: 'prompt-bulk-oldest-child',
+          agent: 'worker',
+          label: 'Oldest',
+          status: 'running',
+          description: 'Oldest prompt',
+        },
+      ],
+    });
+    await writeStatus(runRoot, 'prompt-bulk-69', {
+      runId: 'prompt-bulk-69',
+      state: 'running',
+      steps: [
+        {
+          workflowKey: 'step-1',
+          runId: 'prompt-bulk-newest-child',
+          agent: 'worker',
+          label: 'Newest',
+          status: 'running',
+          description: 'Newest prompt',
+        },
+      ],
+    });
+
+    const store = new SubagentRunStore(runRoot, sessionsRoot);
+    expect(await store.prompts(runIds, sessionPath)).toEqual({
+      'prompt-bulk-newest-child': 'Newest prompt',
+    });
+  });
+
+  it('reads at most 64 distinct child session files, newest run and step first', async () => {
+    const { runRoot, sessionsRoot, sessionPath } = await makeSessionFixture();
+    const runIds = ['prompt-files-run-0', 'prompt-files-run-1', 'prompt-files-run-2'];
+    for (const runId of runIds) {
+      const steps: Record<string, unknown>[] = [];
+      for (let index = 1; index <= 30; index += 1) {
+        const childRunId = `${runId}-child-${String(index).padStart(2, '0')}`;
+        const childSession = await writeChildSession(sessionPath, childRunId, [
+          { type: 'text', text: `Prompt ${childRunId}` },
+        ]);
+        steps.push({
+          workflowKey: `step-${index}`,
+          runId: childRunId,
+          agent: 'worker',
+          label: `Step ${index}`,
+          status: 'running',
+          description: '[prompt redacted]',
+          sessionFile: childSession,
+        });
+      }
+      await writeStatus(runRoot, runId, { runId, state: 'running', steps });
+    }
+
+    const prototype = SubagentRunStore.prototype as unknown as {
+      childSessionPrompt: (sessionFile: string, owned: unknown) => Promise<string | undefined>;
+    };
+    const readPrompt = vi.spyOn(prototype, 'childSessionPrompt');
+    try {
+      const store = new SubagentRunStore(runRoot, sessionsRoot);
+      const prompts = await store.prompts(runIds, sessionPath);
+      expect(readPrompt).toHaveBeenCalledTimes(64);
+      expect(Object.keys(prompts)).toHaveLength(64);
+      // The newest run and newest steps win the file budget; the oldest run is dropped.
+      expect(prompts['prompt-files-run-2-child-01']).toBe('Prompt prompt-files-run-2-child-01');
+      expect(prompts['prompt-files-run-1-child-01']).toBe('Prompt prompt-files-run-1-child-01');
+      expect(prompts['prompt-files-run-0-child-30']).toBe('Prompt prompt-files-run-0-child-30');
+      expect(prompts['prompt-files-run-0-child-27']).toBe('Prompt prompt-files-run-0-child-27');
+      expect(prompts['prompt-files-run-0-child-01']).toBeUndefined();
+    } finally {
+      readPrompt.mockRestore();
+    }
+  });
+
+  it('bounds the total returned prompt characters to 256 KiB', async () => {
+    const { runRoot, sessionsRoot, sessionPath } = await makeSessionFixture();
+    const runId = 'prompt-char-budget-run';
+    const steps: Record<string, unknown>[] = [];
+    for (let index = 0; index < 20; index += 1) {
+      const marker = String.fromCharCode(65 + index);
+      steps.push({
+        workflowKey: `step-${index + 1}`,
+        runId: `prompt-char-budget-child-${index}`,
+        agent: 'worker',
+        label: `Step ${index + 1}`,
+        status: 'running',
+        description: `${marker}${'x'.repeat(16 * 1024 - 1)}`,
+      });
+    }
+    await writeStatus(runRoot, runId, { runId, state: 'running', steps });
+
+    const store = new SubagentRunStore(runRoot, sessionsRoot);
+    const prompts = await store.prompts([runId], sessionPath);
+    const values = Object.values(prompts);
+    expect(values).toHaveLength(16);
+    expect(values.reduce((total, value) => total + value.length, 0)).toBe(256 * 1024);
+    expect(prompts['prompt-char-budget-child-19']).toBeDefined();
+    expect(prompts['prompt-char-budget-child-0']).toBeUndefined();
   });
 });

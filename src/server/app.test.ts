@@ -1933,6 +1933,29 @@ describe('subagent async activity API', () => {
     expect(ownActive.json().liveSessions[0].asyncRuns).toEqual({ active: 1 });
   });
 
+  it('counts only leaf live runs for a workflow parent and child, omitting asyncRuns when nothing is live', async () => {
+    const parentRun = '44444444-4444-4444-8444-444444444444';
+    const childRun = '55555555-5555-4555-8555-555555555555';
+    await writeSubagentRun(parentRun, { state: 'running', sessionId: sessionPath });
+    await writeSubagentRun(childRun, {
+      state: 'running',
+      sessionId: sessionPath,
+      parentWorkflowRunId: parentRun,
+    });
+    await markSubagentRunActive(parentRun);
+    await markSubagentRunActive(childRun);
+
+    const withWorkflow = await app.inject({ method: 'GET', url: '/api/bootstrap' });
+    expect(withWorkflow.statusCode).toBe(200);
+    expect(withWorkflow.json().liveSessions[0].asyncRuns).toEqual({ active: 1 });
+
+    await writeSubagentRun(parentRun, { state: 'complete', sessionId: sessionPath });
+    await writeSubagentRun(childRun, { state: 'failed', sessionId: sessionPath });
+    const afterTerminal = await app.inject({ method: 'GET', url: '/api/bootstrap' });
+    expect(afterTerminal.statusCode).toBe(200);
+    expect(afterTerminal.json().liveSessions[0]).not.toHaveProperty('asyncRuns');
+  });
+
   it('reports authoritative run state for a live transcript launch without a completion notice', async () => {
     const runId = '33333333-3333-4333-8333-333333333333';
     await writeSubagentTranscript(runId);
@@ -2092,6 +2115,144 @@ describe('subagent async activity API', () => {
       expect(response.body).not.toContain('/home/person');
       expect(response.body).not.toContain(runRoot);
     }
+  });
+
+  it('attaches live scripted workflow child prompts without exposing session paths', async () => {
+    const workflowRun = '77777777-7777-4777-8777-777777777777';
+    const childRun = '88888888-8888-4888-8888-888888888888';
+    const completedChild = '99999999-9999-4999-8999-999999999999';
+    await writeSubagentTranscript(workflowRun);
+    const childSession = join(dirname(sessionPath), 'fixture', childRun, 'run-0', 'session.jsonl');
+    await mkdir(dirname(childSession), { recursive: true });
+    await writeFile(
+      childSession,
+      `${[
+        { type: 'session', version: 3, id: 'child-fixture' },
+        {
+          type: 'message',
+          id: 'child-1',
+          parentId: null,
+          message: {
+            role: 'user',
+            content: [{ type: 'text', text: 'Implement the live prompt projection' }],
+          },
+        },
+      ]
+        .map((entry) => JSON.stringify(entry))
+        .join('\n')}\n`,
+    );
+    const artifactsDir = join(dirname(sessionPath), 'subagent-artifacts');
+    await mkdir(artifactsDir, { recursive: true });
+    await writeFile(join(artifactsDir, `${childRun}_worker_output.md`), '# Child report');
+    await writeSubagentRun(workflowRun, {
+      runId: workflowRun,
+      sessionId: sessionPath,
+      mode: 'workflow',
+      state: 'running',
+      currentStep: 1,
+      steps: [
+        {
+          workflowKey: 'item-1.review',
+          runId: completedChild,
+          agent: 'reviewer',
+          label: 'Review',
+          status: 'completed',
+        },
+        {
+          workflowKey: 'item-2.implement',
+          runId: childRun,
+          agent: 'worker',
+          label: 'Implement',
+          status: 'running',
+          description: '[prompt redacted]',
+          sessionFile: childSession,
+        },
+      ],
+    });
+    await writeSubagentRun(completedChild, {
+      runId: completedChild,
+      sessionId: sessionPath,
+      mode: 'single',
+      state: 'completed',
+      steps: [
+        {
+          agent: 'reviewer',
+          status: 'complete',
+          structuredOutput: JSON.stringify({ verdict: 'ok', summary: 'Done.' }),
+        },
+      ],
+    });
+    await writeSubagentRun(childRun, {
+      runId: childRun,
+      sessionId: sessionPath,
+      parentWorkflowRunId: workflowRun,
+      mode: 'single',
+      state: 'running',
+      steps: [
+        {
+          agent: 'worker',
+          status: 'running',
+          description: '[prompt redacted]',
+          sessionFile: childSession,
+        },
+      ],
+    });
+
+    const detail = await app.inject({
+      method: 'GET',
+      url: `/api/sessions/live/w1%3Ap1?expectedPath=${encodeURIComponent(sessionPath)}`,
+    });
+    expect(detail.statusCode).toBe(200);
+    const body = detail.json();
+    expect(body.subagentActivity.prompts).toEqual({
+      [childRun]: 'Implement the live prompt projection',
+    });
+    expect(body.subagentActivity.artifacts[childRun]).toEqual({
+      text: '# Child report',
+      truncated: false,
+      bytes: 14,
+    });
+    expect(JSON.parse(body.subagentActivity.structuredOutputs[completedChild])).toEqual({
+      verdict: 'ok',
+      summary: 'Done.',
+    });
+    expect(detail.body).not.toContain(childSession);
+    expect(detail.body).not.toContain('run-0/session.jsonl');
+  });
+
+  it('degrades history reads to no prompts after the run-state root is cleaned up', async () => {
+    const runId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    await writeSubagentTranscript(runId);
+    await writeSubagentRun(runId, {
+      runId,
+      sessionId: sessionPath,
+      mode: 'workflow',
+      state: 'running',
+      steps: [
+        {
+          workflowKey: 'item-1.implement',
+          runId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+          agent: 'worker',
+          label: 'Implement',
+          status: 'running',
+          description: '[prompt redacted]',
+        },
+      ],
+    });
+    await rm(join(root, 'pi-subagents'), { recursive: true, force: true });
+
+    const detail = await app.inject({
+      method: 'GET',
+      url: `/api/sessions/history?path=${encodeURIComponent(sessionPath)}`,
+    });
+    expect(detail.statusCode).toBe(200);
+    expect(detail.json().subagentActivity.runs[0]).toMatchObject({
+      runId,
+      state: 'unknown',
+      observed: 'unavailable',
+      steps: [],
+    });
+    expect(detail.json().subagentActivity).not.toHaveProperty('prompts');
   });
 });
 

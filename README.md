@@ -58,16 +58,25 @@ recovering from an error you can send the next prompt; while it works you can dr
 ## Tasks, subagents, and attachments
 
 Task and subagent progress stays pinned above the composer instead of scrolling away.
-Running subagents expand to show the full delegated prompt, and parallel or scripted
-workflow children report their own outcomes, and expanding a completed async worker shows
+Queued or running subagents expand to show the full delegated prompt, including each
+child of a `parallel`, `tasks`, or `chain` launch with its own task instead of the shared
+original request, and scripted workflow children show their own prompt once their child
+session exists — for a live step Hurrdurr reads at most the first user message from a bounded
+prefix of that child's session file (the only child-session path it ever reads, never
+exposed) — and parallel or scripted workflow children report their own outcomes,
+and expanding a completed async worker shows
 its final result — the structured output when the agent produced one, otherwise the full
-retained output artifact — instead of an intermediate progress line or a filesystem path. Detached
+retained output artifact — instead of an intermediate progress line or a filesystem path.
+A queued or running row never shows a result, even when a completion notice mentions both
+finished and still-running work; final output is reserved for completed rows and rows whose
+state is unavailable. Detached
 (background) subagent runs also report live state from Pi's own run-state artifacts: the
 panel names the active step and tool, shows step progress and recent activity, raises a
 **Needs attention** chip when a run is flagged, and shows **State unavailable** once the
 machine-local run-state artifacts are gone instead of leaving a spinner running forever. A live session card shows a chip such as
 `2 subagents working`, and a status strip above the composer notes background work after
-Pi's interactive turn settles. Hurrdurr does not mirror child transcripts or provide controls
+Pi's interactive turn settles. Hurrdurr does not mirror child transcripts (it reads only the
+first user message of a live child to show its prompt) or provide controls
 to steer or stop subagents. Compose a prompt while Pi works, attach up to five files or
 paste images from the clipboard, and review thumbnails, names, and sizes before sending.
 

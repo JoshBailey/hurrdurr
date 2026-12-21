@@ -90,7 +90,15 @@ scraping terminal output or waiting for a completion notice. Its contract is:
   `<tempRoot>/async-subagent-runs/.active-runs/<runId>` is an empty marker file created
   while a run is `queued` or `running` and removed on terminal reconciliation. Only regular
   marker files with path-safe names are read; the adjacent `tool-calls/` alias entries are
-  ignored.
+  ignored. A marker alone does not prove liveness: Hurrdurr reconciles each marker with its
+  `status.json` state and counts only leaf live runs (`queued`, `running`, `paused`,
+  `attention`). Terminal or `unknown` markers left by a killed runner are dropped, and a
+  marker whose artifact is missing, malformed, or oversized is not counted at all.
+  Pi-subagents also writes a marker for a workflow parent run alongside every child run it
+  launches (`status.json.parentWorkflowRunId`); a live run named as another live run's
+  parent is folded into that family, so only leaf live runs are counted. One workflow
+  running one child therefore counts as 1, N concurrent children count as N, and a live
+  child whose parent marker has already been released still counts.
 - The `.active-runs` index maps active runs to their owning parent session through
   `status.json.sessionId`, which is the parent's session file path when persisted and a
   bare session id otherwise. Hurrdurr matches both forms against the live session's
@@ -103,10 +111,11 @@ scraping terminal output or waiting for a completion notice. Its contract is:
   `childId`/`workflowKey`/`key`/`runId` as an identity, `label`/`sessionName`/`agent`,
   `agent`, `status`, `activityState`, `currentTool`, `startedAt`/`endedAt`/`durationMs`,
   `turnCount`, `tokens`/`totalTokens`, `error`/`progressText`, `watchdog`,
-  `structuredOutput`, and one level of `children[]` with `id`/`runId`/`childId`,
-  `label`/`sessionName`/`agent`, `agent`, `state`, `activityState`, `currentTool`, timing,
-  `turnCount`, `tokens`/`totalTokens`, `error`/`progressText`, `watchdog`, and
-  `structuredOutput`. `workflow.trace`, `results`, `outputFile`, model, cost, and extension
+  `structuredOutput`, `description` (as a live prompt when it is not `[prompt redacted]`),
+  `sessionFile` (only for the documented live-prompt extraction below), and one level of
+  `children[]` with `id`/`runId`/`childId`, `label`/`sessionName`/`agent`, `agent`, `state`,
+  `activityState`, `currentTool`, timing, `turnCount`, `tokens`/`totalTokens`,
+  `error`/`progressText`, `watchdog`, and `structuredOutput`. `workflow.trace`, `results`, `outputFile`, model, cost, and extension
   fields are not projected. `structuredOutput` is bounded to 64 KiB and is preferred over
   the text output artifact as a completed worker's final result, because agents that end
   with a `structured_output` call often leave only an intermediate progress sentence in
@@ -120,9 +129,18 @@ scraping terminal output or waiting for a completion notice. Its contract is:
   `activityState: 'needs_attention'` or a watchdog `phase` of `stale`/`failed` upgrades
   the run, step, or child to `attention`, with the watchdog reason, then `error`, then
   `progressText` as the bounded note.
-- Path-bearing fields (`cwd`, `sessionFile`, `transcriptPath`, `asyncDir`, `sessionRoot`)
-  are never read or returned, and `details.asyncDir` in the transcript is deliberately
-  ignored. The root is derived from configuration: `HURRDURR_SUBAGENT_RUNS_ROOT`, else
+- Path-bearing fields (`cwd`, `transcriptPath`, `asyncDir`, `sessionRoot`, and run-level
+  `sessionFile`) are never read or returned, and `details.asyncDir` in the transcript is
+  deliberately ignored. The single documented exception is `steps[].sessionFile`: for a
+  live step whose `description` is the redacted placeholder, Hurrdurr reads only the first
+  64 KiB of that child session file to extract its first `role: 'user'` message's text
+  blocks, bounded to 16 KiB; the path is never returned or logged and nothing else from the
+  child transcript leaves the server. The path must be absolute, canonicalize inside the
+  session-owned `<session-basename>/` directory derived from the validated parent session
+  path and `config.piSessionsDir`, and be a regular file; a symlinked sessions-root alias
+  is tolerated because containment is proven on the canonical `realpath`. A queued scripted-workflow child has no session file yet, so it shows its label and
+  agent until the child starts and its prompt becomes readable. The root is derived from
+  configuration: `HURRDURR_SUBAGENT_RUNS_ROOT`, else
   `<PI_SUBAGENTS_TEMP_ROOT>/async-subagent-runs` (honouring Pi's own override so service
   and Pi agree), else `<tmpdir>/pi-subagents-uid-<uid>/async-subagent-runs` on platforms
   with `getuid`. Run ids must match `/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/` and are not
@@ -149,11 +167,23 @@ scraping terminal output or waiting for a completion notice. Its contract is:
   (32 files, 64 KiB per file, 256 KiB per response) in the session detail so the expanded
   panel row can show the full report instead of an unusable path link. Artifact file
   paths are never serialized.
+- Live step prompts are returned in the session detail as `SubagentActivity.prompts`
+  keyed by the step's child run id (falling back to the owning run id), mirroring the
+  `structuredOutputs` map. A live step (`queued`, `running`, `paused`, `attention`) uses a
+  non-redacted `steps[].description` (also projected as `SubagentStepActivity.prompt`)
+  without opening any file; the `[prompt redacted]` placeholder falls through to the
+  bounded child-session extraction above. Because prompts are live-only data, the bounds
+  favor the newest references: the newest 64 referenced run ids are loaded, at most 64
+  distinct child session files are read (newest run and step first), and one response
+  returns at most 256 KiB of prompt text. Terminal and `unknown` steps are skipped before
+  any file access, unsupported paths are ignored without throwing, and extracted prompts
+  plus ENOENT misses are cached by session-file `stat` signature in a bounded LRU
+  (`MAX_CACHE_ENTRIES`).
 - Live refresh reuses the existing SSE poll: `liveRevision()` includes a sorted
   `runId:mtimeMs:size` fingerprint for active runs, so a rewritten `status.json` makes the
   next poll emit `sessions-changed`. In-process `subagent:*` events are not consumed, no
-  child transcript is mirrored, no new endpoint is added, and subagent mutation controls
-  remain absent.
+  child transcript is mirrored beyond the bounded first user message for live prompts, no
+  new endpoint is added, and subagent mutation controls remain absent.
 
 ## Session workspaces and diff attribution
 

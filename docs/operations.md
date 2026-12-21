@@ -63,7 +63,10 @@ the root is set explicitly. Detached run state is read-only evidence from pi-sub
 temporary artifacts: Hurrdurr keeps no copy and shows state unavailable once they are
 cleaned up or the temporary directory is cleared. Only ids, labels, counts, timestamps,
 and short notes leave the server; run-state paths and child session files are never read
-or exposed.
+or exposed, with one exception: for a live step whose description is redacted, Hurrdurr
+reads at most the first user message from a bounded prefix of that child's own session
+file inside the session-owned directory, never exposes the path, and mirrors nothing else
+from child transcripts.
 
 ## New repositories
 
