@@ -151,6 +151,126 @@ async function writeSubagentTranscript(runId: string): Promise<void> {
   await writeFile(sessionPath, `${entries.map((entry) => JSON.stringify(entry)).join('\n')}\n`);
 }
 
+/** Parent transcript whose only counted usage is one assistant turn, plus an async launch. */
+async function writeCostTranscript(runId: string, waitCollected: boolean): Promise<void> {
+  const parentUsage = {
+    input: 1_000,
+    output: 100,
+    cacheRead: 0,
+    cacheWrite: 0,
+    reasoning: 0,
+    totalTokens: 1_100,
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0.1 },
+  };
+  const childUsage = {
+    input: 2_000,
+    output: 300,
+    cacheRead: 0,
+    cacheWrite: 0,
+    totalTokens: 2_300,
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0.05 },
+  };
+  const entries: unknown[] = [
+    {
+      type: 'session',
+      version: 3,
+      id: 'fixture',
+      timestamp: '2026-01-01T00:00:00.000Z',
+      cwd: projectPath,
+    },
+    {
+      type: 'message',
+      id: 'a',
+      parentId: null,
+      timestamp: '2026-01-01T00:00:01.000Z',
+      message: { role: 'user', content: 'Launch a worker', timestamp: 1 },
+    },
+    {
+      type: 'message',
+      id: 'b',
+      parentId: 'a',
+      timestamp: '2026-01-01T00:00:02.000Z',
+      message: {
+        role: 'assistant',
+        content: [
+          { type: 'toolCall', id: 'call-1', name: 'subagent', arguments: { agent: 'worker' } },
+        ],
+        usage: parentUsage,
+        timestamp: 2,
+      },
+    },
+    {
+      type: 'message',
+      id: 'c',
+      parentId: 'b',
+      timestamp: '2026-01-01T00:00:03.000Z',
+      message: {
+        role: 'toolResult',
+        toolCallId: 'call-1',
+        toolName: 'subagent',
+        content: [{ type: 'text', text: 'Started detached run.' }],
+        details: { asyncId: runId, runId },
+        isError: false,
+        timestamp: 3,
+      },
+    },
+  ];
+  if (waitCollected) {
+    entries.push(
+      {
+        type: 'message',
+        id: 'd',
+        parentId: 'c',
+        timestamp: '2026-01-01T00:00:04.000Z',
+        message: {
+          role: 'assistant',
+          content: [{ type: 'toolCall', id: 'call-2', name: 'bg_wait', arguments: {} }],
+          timestamp: 4,
+        },
+      },
+      {
+        type: 'message',
+        id: 'e',
+        parentId: 'd',
+        timestamp: '2026-01-01T00:00:05.000Z',
+        message: {
+          role: 'toolResult',
+          toolCallId: 'call-2',
+          toolName: 'bg_wait',
+          content: [{ type: 'text', text: '1 complete' }],
+          usage: childUsage,
+          details: {
+            mode: 'management',
+            results: [],
+            completions: [
+              {
+                runId,
+                results: [
+                  {
+                    runId,
+                    agent: 'worker',
+                    usage: {
+                      input: 2_000,
+                      output: 300,
+                      cacheRead: 0,
+                      cacheWrite: 0,
+                      cost: 0.05,
+                      turns: 3,
+                    },
+                  },
+                ],
+              },
+            ],
+          },
+          isError: false,
+          timestamp: 5,
+        },
+      },
+    );
+  }
+  await writeFile(sessionPath, `${entries.map((entry) => JSON.stringify(entry)).join('\n')}\n`);
+}
+
 describe('API integration with isolated Herdr Core', () => {
   it('discovers projects and live sessions without duplicating them in history', async () => {
     const bootstrap = await app.inject({ method: 'GET', url: '/api/bootstrap' });
@@ -2021,6 +2141,94 @@ describe('subagent async activity API', () => {
         note: 'Checking files',
       }),
     ]);
+  });
+
+  it('folds a completed async run totalCost into session stats when never collected', async () => {
+    const runId = '77777777-7777-4777-8777-777777777777';
+    await writeCostTranscript(runId, false);
+    await writeSubagentRun(runId, {
+      runId,
+      sessionId: sessionPath,
+      mode: 'single',
+      state: 'complete',
+      totalCost: { inputTokens: 2_000, outputTokens: 300, costUsd: 0.05 },
+      steps: [
+        {
+          childId: 'step-1',
+          agent: 'worker',
+          status: 'complete',
+          tokens: { input: 2_000, output: 300, total: 2_300 },
+          totalCost: { inputTokens: 2_000, outputTokens: 300, costUsd: 0.05 },
+        },
+      ],
+    });
+
+    const detail = await app.inject({
+      method: 'GET',
+      url: `/api/sessions/live/w1%3Ap1?expectedPath=${encodeURIComponent(sessionPath)}`,
+    });
+    expect(detail.statusCode).toBe(200);
+    const usage = detail.json().stats.usage;
+    expect(usage).toMatchObject({ input: 3_000, output: 400, totalTokens: 3_400 });
+    expect(usage.cost).toBeCloseTo(0.15, 10);
+  });
+
+  it('does not double-count an async run already collected through bg_wait', async () => {
+    const runId = '88888888-8888-4888-8888-888888888888';
+    await writeCostTranscript(runId, true);
+    await writeSubagentRun(runId, {
+      runId,
+      sessionId: sessionPath,
+      mode: 'single',
+      state: 'complete',
+      totalCost: { inputTokens: 2_000, outputTokens: 300, costUsd: 0.05 },
+      steps: [
+        {
+          childId: 'step-1',
+          agent: 'worker',
+          status: 'complete',
+          totalCost: { inputTokens: 2_000, outputTokens: 300, costUsd: 0.05 },
+        },
+      ],
+    });
+
+    const detail = await app.inject({
+      method: 'GET',
+      url: `/api/sessions/live/w1%3Ap1?expectedPath=${encodeURIComponent(sessionPath)}`,
+    });
+    expect(detail.statusCode).toBe(200);
+    const usage = detail.json().stats.usage;
+    expect(usage).toMatchObject({ input: 3_000, output: 400, totalTokens: 3_400 });
+    expect(usage.cost).toBeCloseTo(0.15, 10);
+  });
+
+  it('folds settled step costs of a still-running async run into session stats', async () => {
+    const runId = '99999999-9999-4999-8999-999999999999';
+    await writeCostTranscript(runId, false);
+    await writeSubagentRun(runId, {
+      runId,
+      sessionId: sessionPath,
+      mode: 'parallel',
+      state: 'running',
+      steps: [
+        {
+          childId: 'step-1',
+          agent: 'worker',
+          status: 'complete',
+          totalCost: { inputTokens: 500, outputTokens: 50, costUsd: 0.01 },
+        },
+        { childId: 'step-2', agent: 'reviewer', status: 'running' },
+      ],
+    });
+
+    const detail = await app.inject({
+      method: 'GET',
+      url: `/api/sessions/live/w1%3Ap1?expectedPath=${encodeURIComponent(sessionPath)}`,
+    });
+    expect(detail.statusCode).toBe(200);
+    const usage = detail.json().stats.usage;
+    expect(usage).toMatchObject({ input: 1_500, output: 150, totalTokens: 1_650 });
+    expect(usage.cost).toBeCloseTo(0.11, 10);
   });
 
   it('reports unavailable unknown state for a history launch with no readable status.json', async () => {

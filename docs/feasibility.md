@@ -52,7 +52,12 @@ Session JSONL provides user/assistant/tool messages, assistant tool calls,
 model changes, token usage, and cost. Pi does not persist partial assistant
 messages, so updates arrive at message/tool boundaries rather than token by
 token. The backend reads the active branch and recomputes usage from assistant,
-tool, standalone usage, compaction, and branch-summary records. Cumulative processed
+tool, standalone usage, compaction, and branch-summary records. Async subagent
+runs whose usage pi-subagents never reported on a parent tool result (a bare launch,
+a `subagent-notify` completion, or a still-running run) additionally contribute
+their status-recorded `totalCost` — the run-level summary, else the settled steps'
+— deduped against foreground/`bg_wait` tool-result usage already counted and
+against workflow parents counted through their children instead. Cumulative processed
 tokens are derived from usage components like Pi's session stats and include cached
 context on every model call; they are not a count of unique conversation tokens.
 Context-window consumption uses Pi's projected-context helpers and latest valid assistant usage,
@@ -115,8 +120,9 @@ scraping terminal output or waiting for a completion notice. Its contract is:
   `sessionFile` (only for the documented live-prompt extraction below), and one level of
   `children[]` with `id`/`runId`/`childId`, `label`/`sessionName`/`agent`, `agent`, `state`,
   `activityState`, `currentTool`, timing, `turnCount`, `tokens`/`totalTokens`,
-  `error`/`progressText`, `watchdog`, and `structuredOutput`. `workflow.trace`, `results`, `outputFile`, model, cost, and extension
-  fields are not projected. `structuredOutput` is bounded to 64 KiB and is preferred over
+  `error`/`progressText`, `watchdog`, and `structuredOutput`. `totalCost` contributes
+  only `costUsd` (run, step, and child level). `workflow.trace`, `results`, `outputFile`,
+  model, and extension fields are not projected. `structuredOutput` is bounded to 64 KiB and is preferred over
   the text output artifact as a completed worker's final result, because agents that end
   with a `structured_output` call often leave only an intermediate progress sentence in
   `_output.md`. Workflow parent steps omit child `structuredOutput`, so Hurrdurr also reads

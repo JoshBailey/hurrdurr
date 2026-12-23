@@ -12,7 +12,14 @@ import type {
   ToolItem,
   TranscriptItem,
 } from '../shared/types';
-import { SubagentRunStore, transcriptArtifactRunIds, transcriptRunIds } from './subagent-run-state';
+import {
+  SubagentRunStore,
+  transcriptArtifactRunIds,
+  transcriptCountedRunIds,
+  transcriptRunIds,
+  uncountedAsyncCost,
+  type SubagentRunCost,
+} from './subagent-run-state';
 
 const temporaryDirectories: string[] = [];
 
@@ -831,6 +838,28 @@ describe('transcriptRunIds', () => {
     expect(transcriptRunIds([])).toEqual([]);
   });
 
+  it('collects run ids already reported by foreground results and wait completions', () => {
+    const items: TranscriptItem[] = [
+      toolItem('subagent', {
+        mode: 'single',
+        results: [
+          { runId: 'fg-1', usage: { input: 10, output: 5, cost: 0.01 } },
+          { runId: 'fg-2' },
+        ],
+      }),
+      toolItem('bg_wait', {
+        mode: 'management',
+        completions: [{ runId: 'async-1', results: [{ runId: 'async-child-1' }] }],
+      }),
+      // A bare async launch acknowledgement reports no child usage yet.
+      toolItem('subagent', { mode: 'single', asyncId: 'launch-only-1', results: [] }),
+      // Completion notices are custom messages, not tool results: not counted here.
+      customItem('subagent-notify', { runs: [{ runId: 'notify-only-1' }] }),
+    ];
+
+    expect(transcriptCountedRunIds(items)).toEqual(['fg-1', 'fg-2', 'async-1', 'async-child-1']);
+  });
+
   it('omits malformed and tool-calls ids before projection', async () => {
     const items: TranscriptItem[] = [
       toolItem('subagent', { runId: '/home/person/secret-project/run' }),
@@ -849,6 +878,146 @@ describe('transcriptRunIds', () => {
     const root = await makeTempDir();
     const activity = await new SubagentRunStore(root).activity([...ids, '/home/person/secret']);
     expect(JSON.stringify(activity)).not.toContain('/');
+  });
+});
+
+describe('SubagentRunStore run costs', () => {
+  it('projects totalCost onto the run and its steps', async () => {
+    const root = await makeTempDir();
+    const runId = 'cost-run-1';
+    await writeStatus(root, runId, {
+      runId,
+      mode: 'single',
+      state: 'complete',
+      totalCost: { inputTokens: 300, outputTokens: 60, costUsd: 0.03 },
+      steps: [
+        {
+          childId: 'step-1',
+          agent: 'worker',
+          status: 'complete',
+          tokens: { input: 300, output: 60, total: 360 },
+          totalCost: { inputTokens: 300, outputTokens: 60, costUsd: 0.03 },
+        },
+      ],
+    });
+
+    const run = firstRun(await new SubagentRunStore(root).activity([runId]));
+    expect(run.costUsd).toBe(0.03);
+    expect(stepAt(run, 0).costUsd).toBe(0.03);
+  });
+
+  it('sums settled step costs when the run has no top-level totalCost yet', async () => {
+    const root = await makeTempDir();
+    const runId = 'cost-run-running';
+    await writeStatus(root, runId, {
+      runId,
+      mode: 'parallel',
+      state: 'running',
+      steps: [
+        {
+          childId: 'step-1',
+          agent: 'worker',
+          status: 'complete',
+          totalCost: { inputTokens: 100, outputTokens: 20, costUsd: 0.01 },
+        },
+        { childId: 'step-2', agent: 'reviewer', status: 'running' },
+        {
+          childId: 'step-3',
+          agent: 'worker',
+          status: 'complete',
+          totalCost: { inputTokens: 200, outputTokens: 40, costUsd: 0.02 },
+        },
+      ],
+    });
+    const store = new SubagentRunStore(root);
+
+    expect(firstRun(await store.activity([runId])).costUsd).toBeCloseTo(0.03);
+    await expect(store.runCosts([runId])).resolves.toEqual([
+      { runId, inputTokens: 300, outputTokens: 60, costUsd: 0.03 },
+    ]);
+  });
+
+  it('returns cost summaries only for reported runs with recorded usage', async () => {
+    const root = await makeTempDir();
+    await writeStatus(root, 'cost-child', {
+      runId: 'cost-child',
+      mode: 'single',
+      state: 'complete',
+      parentWorkflowRunId: 'cost-workflow',
+      totalCost: { inputTokens: 10, outputTokens: 5, costUsd: 0.001 },
+      steps: [],
+    });
+    await writeStatus(root, 'cost-free', {
+      runId: 'cost-free',
+      mode: 'single',
+      state: 'complete',
+      steps: [{ childId: 's', agent: 'worker', status: 'complete' }],
+    });
+    const store = new SubagentRunStore(root);
+
+    await expect(store.runCosts(['cost-child', 'cost-free', 'cost-missing'])).resolves.toEqual([
+      {
+        runId: 'cost-child',
+        inputTokens: 10,
+        outputTokens: 5,
+        costUsd: 0.001,
+        parentWorkflowRunId: 'cost-workflow',
+      },
+    ]);
+  });
+
+  it('skips already-counted runs so tool-result usage is never doubled', () => {
+    const summaries: SubagentRunCost[] = [
+      { runId: 'counted', inputTokens: 100, outputTokens: 20, costUsd: 0.01 },
+      { runId: 'fresh', inputTokens: 200, outputTokens: 40, costUsd: 0.02 },
+    ];
+
+    expect(uncountedAsyncCost(summaries, new Set(['counted']))).toEqual({
+      inputTokens: 200,
+      outputTokens: 40,
+      costUsd: 0.02,
+    });
+  });
+
+  it('counts workflow children instead of their parent, and a lone parent when children are absent', () => {
+    const parent: SubagentRunCost = {
+      runId: 'workflow-1',
+      inputTokens: 300,
+      outputTokens: 60,
+      costUsd: 0.03,
+    };
+    const children: SubagentRunCost[] = [
+      {
+        runId: 'child-1',
+        inputTokens: 100,
+        outputTokens: 20,
+        costUsd: 0.01,
+        parentWorkflowRunId: 'workflow-1',
+      },
+      {
+        runId: 'child-2',
+        inputTokens: 200,
+        outputTokens: 40,
+        costUsd: 0.02,
+        parentWorkflowRunId: 'workflow-1',
+      },
+    ];
+
+    expect(uncountedAsyncCost([parent, ...children], new Set())).toEqual({
+      inputTokens: 300,
+      outputTokens: 60,
+      costUsd: 0.03,
+    });
+    expect(uncountedAsyncCost([parent], new Set())).toEqual({
+      inputTokens: 300,
+      outputTokens: 60,
+      costUsd: 0.03,
+    });
+    expect(uncountedAsyncCost([parent, ...children], new Set(['child-1', 'child-2']))).toEqual({
+      inputTokens: 0,
+      outputTokens: 0,
+      costUsd: 0,
+    });
   });
 });
 

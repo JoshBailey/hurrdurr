@@ -28,7 +28,13 @@ import { PiCommandCatalog } from './pi-commands';
 import { PiSessionStore } from './pi-sessions';
 import { formatPromptWithAttachments, PromptAttachmentStore } from './prompt-attachments';
 import { SessionWorkspaceStore, workspaceInfo } from './session-workspaces';
-import { SubagentRunStore, transcriptArtifactRunIds, transcriptRunIds } from './subagent-run-state';
+import {
+  SubagentRunStore,
+  transcriptArtifactRunIds,
+  transcriptCountedRunIds,
+  transcriptRunIds,
+  uncountedAsyncCost,
+} from './subagent-run-state';
 
 const ALLOWED_KEYS = new Set([
   '1',
@@ -343,6 +349,14 @@ export class SessionService {
    * Attach detached run state for run ids the transcript references. History uses the same
    * reader, so a launch whose artifacts are gone reports `observed: 'unavailable'` instead
    * of leaving the UI on a running state that nothing will ever clear.
+   *
+   * Also folds async run cost into the session stats: parent-branch usage counts a run
+   * only when pi-subagents reported its usage on a parent tool result (foreground results
+   * and `bg_wait` completions), so runs that merely launched, completed via
+   * `subagent-notify`, or are still running contribute their status-recorded `totalCost`
+   * here instead. Cache-token components are not part of a CostSummary, so only input,
+   * output, and cost advance; `totalTokens` follows the same component sum as
+   * `projectTranscript`.
    */
   private async attachSubagentActivity(
     detail: SessionDetail,
@@ -351,7 +365,6 @@ export class SessionService {
     const runIds = transcriptRunIds(detail.items);
     if (runIds.length === 0) return detail;
     const activity = await this.subagentRuns.activity(runIds);
-    if (activity.runs.length === 0) return detail;
     const artifactIds = transcriptArtifactRunIds(detail.items);
     for (const run of activity.runs) {
       artifactIds.push(run.runId);
@@ -361,6 +374,24 @@ export class SessionService {
           if (child.runId) artifactIds.push(child.runId);
         }
       }
+    }
+    const runCosts = await this.subagentRuns.runCosts(artifactIds);
+    const extra = uncountedAsyncCost(runCosts, new Set(transcriptCountedRunIds(detail.items)));
+    const stats =
+      extra.inputTokens > 0 || extra.outputTokens > 0 || extra.costUsd > 0
+        ? {
+            ...detail.stats,
+            usage: {
+              ...detail.stats.usage,
+              input: detail.stats.usage.input + extra.inputTokens,
+              output: detail.stats.usage.output + extra.outputTokens,
+              totalTokens: detail.stats.usage.totalTokens + extra.inputTokens + extra.outputTokens,
+              cost: detail.stats.usage.cost + extra.costUsd,
+            },
+          }
+        : detail.stats;
+    if (activity.runs.length === 0) {
+      return stats === detail.stats ? detail : { ...detail, stats };
     }
     const [artifacts, structuredOutputs, prompts] = await Promise.all([
       this.subagentRuns.artifacts(artifactIds, sessionPath),
@@ -373,7 +404,7 @@ export class SessionService {
       ...(Object.keys(structuredOutputs).length ? { structuredOutputs } : {}),
       ...(Object.keys(prompts).length ? { prompts } : {}),
     };
-    return { ...detail, subagentActivity };
+    return { ...detail, stats, subagentActivity };
   }
 
   async liveDiff(paneId: string, expectedPath?: string) {

@@ -156,6 +156,7 @@ export interface SubagentStepActivity {
   durationMs?: number;
   turnCount?: number;
   tokens?: number;
+  costUsd?: number;
   note?: string;
   /** Bounded delegated prompt for a live step when the run-state artifact records one. */
   prompt?: string;
@@ -175,6 +176,7 @@ export interface SubagentRunActivity {
   durationMs?: number;
   turnCount?: number;
   tokens?: number;
+  costUsd?: number;
   currentStep?: number;
   currentTool?: string;
   lastActivityAt?: number;

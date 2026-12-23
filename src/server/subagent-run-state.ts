@@ -68,6 +68,20 @@ interface CachedRun {
   sessionId?: string;
   parentRunId?: string;
   promptSources?: LivePromptStep[];
+  costSummary?: SubagentCostTotals;
+}
+
+/** Input/output token and dollar totals pi-subagents records for a run or step. */
+export interface SubagentCostTotals {
+  inputTokens: number;
+  outputTokens: number;
+  costUsd: number;
+}
+
+/** Server-internal per-run cost aggregate used to fold uncounted async usage into session stats. */
+export interface SubagentRunCost extends SubagentCostTotals {
+  runId: string;
+  parentWorkflowRunId?: string;
 }
 
 /** Live step fields needed to resolve a delegated prompt; paths never leave the reader. */
@@ -158,6 +172,51 @@ function promptText(value: unknown): string | undefined {
   return boundedPrompt(trimmed);
 }
 
+/**
+ * Reads one pi-subagents `totalCost` CostSummary (`{inputTokens, outputTokens, costUsd}`).
+ * Only finite, non-negative values count, and an all-zero summary is no summary at all:
+ * pi-subagents only writes `totalCost` once a result reports real usage.
+ */
+function costSummaryOf(value: unknown): SubagentCostTotals | undefined {
+  const record = asRecord(value);
+  if (!record) return undefined;
+  const nonNegative = (field: string): number => {
+    const amount = finiteNumber(record[field]);
+    return amount !== undefined && amount >= 0 ? amount : 0;
+  };
+  const summary = {
+    inputTokens: nonNegative('inputTokens'),
+    outputTokens: nonNegative('outputTokens'),
+    costUsd: nonNegative('costUsd'),
+  };
+  return summary.inputTokens > 0 || summary.outputTokens > 0 || summary.costUsd > 0
+    ? summary
+    : undefined;
+}
+
+/**
+ * A run's own cost aggregate: the status-level `totalCost` when present (pi-subagents
+ * writes it at completion as the sum of step results), otherwise the sum of the
+ * per-step `totalCost` summaries for steps that have settled. Steps still running
+ * carry no cost until they settle, so an in-flight run reports only finished steps.
+ */
+function runCostSummary(status: JsonRecord): SubagentCostTotals | undefined {
+  const top = costSummaryOf(status.totalCost);
+  if (top) return top;
+  let total: SubagentCostTotals | undefined;
+  const steps = Array.isArray(status.steps) ? status.steps : [];
+  for (const value of steps) {
+    const step = asRecord(value);
+    const summary = step ? costSummaryOf(step.totalCost) : undefined;
+    if (!summary) continue;
+    total ??= { inputTokens: 0, outputTokens: 0, costUsd: 0 };
+    total.inputTokens += summary.inputTokens;
+    total.outputTokens += summary.outputTokens;
+    total.costUsd += summary.costUsd;
+  }
+  return total;
+}
+
 /** Accepts either a bare token count or pi-subagents' structured `{ total }` usage. */
 function tokenTotal(value: unknown): number | undefined {
   const direct = finiteNumber(value);
@@ -232,6 +291,7 @@ function projectStep(
   // Terminal and unknown steps never project a prompt, even if a real description remains.
   const prompt = LIVE_DETACHED_STATES.has(state) ? promptText(source.description) : undefined;
   const structuredOutput = structuredOutputText(source.structuredOutput);
+  const stepCost = costSummaryOf(source.totalCost);
   budget.remaining -= 1;
 
   const children: SubagentStepActivity[] = [];
@@ -259,6 +319,7 @@ function projectStep(
       ? { turnCount: finiteNumber(source.turnCount) }
       : {}),
     ...(tokenTotal(source.tokens) !== undefined ? { tokens: tokenTotal(source.tokens) } : {}),
+    ...(stepCost ? { costUsd: stepCost.costUsd } : {}),
     ...(note ? { note } : {}),
     ...(prompt ? { prompt } : {}),
     ...(structuredOutput ? { structuredOutput } : {}),
@@ -279,6 +340,7 @@ function projectChild(
   const label = clip(source.label) ?? clip(source.sessionName) ?? clip(source.agent) ?? key;
   const note = noteFrom(source, watchdog.record);
   const structuredOutput = structuredOutputText(source.structuredOutput);
+  const childCost = costSummaryOf(source.totalCost);
   budget.remaining -= 1;
   return {
     key,
@@ -298,6 +360,7 @@ function projectChild(
     ...(tokenTotal(source.totalTokens ?? source.tokens) !== undefined
       ? { tokens: tokenTotal(source.totalTokens ?? source.tokens) }
       : {}),
+    ...(childCost ? { costUsd: childCost.costUsd } : {}),
     ...(note ? { note } : {}),
     ...(structuredOutput ? { structuredOutput } : {}),
   };
@@ -337,6 +400,7 @@ function projectRun(runId: string, status: JsonRecord): SubagentRunActivity {
   const runDuration = durationMs(status, startedAt, endedAt);
   const turnCount = finiteNumber(status.turnCount);
   const tokens = tokenTotal(status.totalTokens) ?? tokenTotal(status.tokens);
+  const runCost = runCostSummary(status);
   const lastUpdate = finiteNumber(status.lastUpdate);
   const lastActivityAt = finiteNumber(status.lastActivityAt);
   const structuredOutput = structuredOutputText(
@@ -354,6 +418,7 @@ function projectRun(runId: string, status: JsonRecord): SubagentRunActivity {
     ...(runDuration !== undefined ? { durationMs: runDuration } : {}),
     ...(turnCount !== undefined ? { turnCount } : {}),
     ...(tokens !== undefined ? { tokens } : {}),
+    ...(runCost ? { costUsd: runCost.costUsd } : {}),
     ...(currentStep !== undefined ? { currentStep } : {}),
     ...(currentTool ? { currentTool } : {}),
     ...(lastActivityAt !== undefined ? { lastActivityAt } : {}),
@@ -498,6 +563,7 @@ export class SubagentRunStore {
     sessionId?: string;
     parentRunId?: string;
     promptSources?: LivePromptStep[];
+    costSummary?: SubagentCostTotals;
   }> {
     if (!roots || !RUN_ID_PATTERN.test(runId) || runId === TOOL_CALLS_DIR) {
       return { run: unavailableRun(runId) };
@@ -518,18 +584,21 @@ export class SubagentRunStore {
       const parentRunId = rawString(status.parentWorkflowRunId);
       const safeParentRunId = parentRunId && isSafeRunId(parentRunId) ? parentRunId : undefined;
       const promptSources = projectPromptSources(status);
+      const costSummary = runCostSummary(status);
       const entry = this.cacheEntry(runId, {
         signature,
         run,
         ...(sessionId ? { sessionId } : {}),
         ...(safeParentRunId ? { parentRunId: safeParentRunId } : {}),
         ...(promptSources.length > 0 ? { promptSources } : {}),
+        ...(costSummary ? { costSummary } : {}),
       });
       return {
         run,
         ...(entry.sessionId ? { sessionId: entry.sessionId } : {}),
         ...(entry.parentRunId ? { parentRunId: entry.parentRunId } : {}),
         ...(entry.promptSources ? { promptSources: entry.promptSources } : {}),
+        ...(entry.costSummary ? { costSummary: entry.costSummary } : {}),
       };
     } catch {
       return { run: unavailableRun(runId) };
@@ -923,6 +992,34 @@ export class SubagentRunStore {
   }
 
   /**
+   * Per-run cost aggregates for every referenced run with a readable status artifact.
+   * Unlike the display-capped `activity()` projection, cost totals must not silently
+   * drop older runs, so every unique safe id is loaded through the same stat-signature
+   * cache (the `fingerprint()` precedent); only runs pi-subagents recorded usage for
+   * contribute a summary.
+   */
+  async runCosts(runIds: readonly string[]): Promise<SubagentRunCost[]> {
+    const ids = uniqueRunIds(runIds);
+    if (ids.length === 0) return [];
+    const roots = await this.roots();
+    if (!roots) return [];
+    const loaded = await Promise.all(
+      ids.map(async (runId) => ({ runId, ...(await this.loadRun(runId, roots)) })),
+    );
+    return loaded.flatMap(({ runId, run, costSummary, parentRunId }) =>
+      run.observed === 'reported' && costSummary
+        ? [
+            {
+              runId,
+              ...costSummary,
+              ...(parentRunId ? { parentWorkflowRunId: parentRunId } : {}),
+            },
+          ]
+        : [],
+    );
+  }
+
+  /**
    * Stable per-session signature for SSE change detection. Sorted so transcript ordering
    * never causes a spurious revision change; `mtimeMs:size` changes whenever Pi updates a
    * run's `status.json`.
@@ -1030,6 +1127,76 @@ export function transcriptArtifactRunIds(items: readonly TranscriptItem[]): stri
       continue;
     }
     visit(item.details, 0);
+  }
+  return [...ids];
+}
+
+/**
+ * Sums the run costs that parent-session stats do not already include.
+ *
+ * Parent stats already count a run's usage when pi-subagents reported it on a tool
+ * result in the parent transcript: foreground `subagent` results carry aggregated
+ * child usage, and `bg_wait` completions carry the collected async results. Those
+ * run ids arrive in `alreadyCountedRunIds` and are skipped. A workflow parent's
+ * status-level `totalCost` is the sum of its child runs' totals (pi-subagents writes
+ * it that way), so a parent named by any summarized child is skipped in favour of
+ * the children; a parent with no summarized children still contributes its own
+ * total rather than vanishing. Nested runs are separate run ids whose parent cost
+ * aggregates only the parent session's own assistant usage, so they add on top.
+ */
+export function uncountedAsyncCost(
+  summaries: readonly SubagentRunCost[],
+  alreadyCountedRunIds: ReadonlySet<string>,
+): SubagentCostTotals {
+  const totals: SubagentCostTotals = { inputTokens: 0, outputTokens: 0, costUsd: 0 };
+  const workflowParentIds = new Set<string>();
+  for (const summary of summaries) {
+    if (summary.parentWorkflowRunId) workflowParentIds.add(summary.parentWorkflowRunId);
+  }
+  for (const summary of summaries) {
+    if (alreadyCountedRunIds.has(summary.runId)) continue;
+    if (workflowParentIds.has(summary.runId)) continue;
+    totals.inputTokens += summary.inputTokens;
+    totals.outputTokens += summary.outputTokens;
+    totals.costUsd += summary.costUsd;
+  }
+  return totals;
+}
+
+/**
+ * Run ids whose usage the parent transcript already reported on a tool result, and
+ * which `projectTranscript` therefore already summed into session stats: every run
+ * named inside a foreground `subagent` result, and every run named inside any tool
+ * result's `completions` (the `bg_wait` collection path). Async runs that only
+ * launched, completed via `subagent-notify`, or are still running are absent here,
+ * so their status-recorded cost is the uncounted remainder.
+ */
+export function transcriptCountedRunIds(items: readonly TranscriptItem[]): string[] {
+  const ids = new Set<string>();
+  const visit = (value: unknown, depth: number): void => {
+    if (depth > 6) return;
+    if (Array.isArray(value)) {
+      for (const entry of value) visit(entry, depth + 1);
+      return;
+    }
+    const record = asRecord(value);
+    if (!record) return;
+    for (const [key, entry] of Object.entries(record)) {
+      if (key === 'runId' || key === 'asyncId' || key === 'workflowRunId') {
+        const id = clip(entry);
+        if (id && isSafeRunId(id)) ids.add(id);
+        continue;
+      }
+      if (entry && typeof entry === 'object') visit(entry, depth + 1);
+    }
+  };
+
+  for (const item of items) {
+    if (item.type !== 'tool') continue;
+    const details = asRecord(item.details);
+    if (!details) continue;
+    if (Array.isArray(details.completions)) visit(details.completions, 0);
+    if (item.name.toLowerCase() === 'subagent') visit(details.results, 0);
   }
   return [...ids];
 }

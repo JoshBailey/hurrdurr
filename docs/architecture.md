@@ -166,7 +166,10 @@ re-reads live state on demand — usually more than once per mutation on purpose
   are dropped (subagent notifications are kept).
 - Stats: `addUsage` sums components (falling back to legacy `totalTokens`), cost from
   `cost.total`; `projectContextUsage` estimates tokens and a percentage after the most
-  recent compaction.
+  recent compaction. `attachSubagentActivity` then adds the uncounted async remainder:
+  each referenced run's status `totalCost` (top-level, else settled steps), skipping runs
+  already reported on a parent tool result (foreground results, `bg_wait` completions)
+  and workflow parents counted through their children.
 - Path authorization: `validatePath` requires `.jsonl`, containment under the session
   root before and after `realpath`, and a regular file. `isSessionFile` is the boolean form.
 - `remove()` validates the path, unlinks the authoritative JSONL, recursively deletes the
@@ -348,7 +351,8 @@ only place mutation policy lives.
 2. **Open a session** — client `api.liveDetail` (with `?expectedPath=`) or
    `api.historyDetail` → `resolveTarget`/`validatePath` → `PiSessionStore.read` →
    `projectTranscript` + stats/context; when items reference async run ids,
-   `attachSubagentActivity` appends read-only `subagentActivity` → `SessionDetail`.
+   `attachSubagentActivity` appends read-only `subagentActivity` and folds uncounted
+   async `totalCost` into stats → `SessionDetail`.
 3. **Live mutation** (prompt, rename, stop, keys, close) — route → `SessionService`
    method → `resolveTarget` (fresh snapshot) → state assertion → `HerdrClient` call →
    client `refreshAll()`.
