@@ -93,6 +93,71 @@ function renderView(
 
 const workspaceButtonName = `Copy workspace path: ${WORKTREE_PATH}`;
 
+const MULTI_FILE_PATCH = [
+  'diff --git a/src/a.ts b/src/a.ts',
+  'index 1111111..2222222 100644',
+  '--- a/src/a.ts',
+  '+++ b/src/a.ts',
+  '@@ -1,2 +1,2 @@',
+  ' keep',
+  '-old',
+  '+new',
+  'diff --git a/old.ts b/renamed.ts',
+  'similarity index 80%',
+  'rename from old.ts',
+  'rename to renamed.ts',
+  '--- a/old.ts',
+  '+++ b/renamed.ts',
+  '@@ -1,2 +1,3 @@',
+  ' keep',
+  '-before',
+  '+after',
+  '+extra',
+  'diff --git a/gone.ts b/gone.ts',
+  'deleted file mode 100644',
+  'index 1111111..0000000',
+  '--- a/gone.ts',
+  '+++ /dev/null',
+  '@@ -1 +0,0 @@',
+  '-gone',
+  'diff --git a/created.ts b/created.ts',
+  'new file mode 100644',
+  'index 0000000..1111111',
+  '--- /dev/null',
+  '+++ b/created.ts',
+  '@@ -0,0 +1,2 @@',
+  '+first',
+  '+second',
+  'diff --git a/logo.png b/logo.png',
+  'index 1111111..2222222 100644',
+  'Binary files a/logo.png and b/logo.png differ',
+].join('\n');
+
+function multiFileDiff(): SessionDiff {
+  return { ...diff(), patch: MULTI_FILE_PATCH };
+}
+
+function fileRow(label: string): HTMLDetailsElement {
+  const path = screen.getByText(label, { selector: '.diff-file-path' });
+  const details = path.closest('details');
+  expect(details).not.toBeNull();
+  return details as HTMLDetailsElement;
+}
+
+function rowSummary(label: string): HTMLElement {
+  const summary = fileRow(label).querySelector('summary');
+  expect(summary).not.toBeNull();
+  return summary as HTMLElement;
+}
+
+function countsOf(label: string): { additions?: string; deletions?: string } {
+  const row = fileRow(label);
+  return {
+    additions: row.querySelector('.diff-additions')?.textContent ?? undefined,
+    deletions: row.querySelector('.diff-deletions')?.textContent ?? undefined,
+  };
+}
+
 describe('SessionDiffView toolbar', () => {
   it('loads changes automatically and offers no manual refresh control', async () => {
     mocks.sessionDiff.mockResolvedValue(diff());
@@ -271,5 +336,78 @@ describe('SessionDiffView refresh indicator', () => {
       resolveSecond?.(diff());
     });
     expect(screen.getByText('1 file changed')).toBeTruthy();
+  });
+});
+
+describe('SessionDiffView file groups', () => {
+  it('renders one collapsed disclosure per file with readable labels and counts', async () => {
+    mocks.sessionDiff.mockResolvedValue(multiFileDiff());
+    renderView();
+
+    expect(await screen.findByText('5 files changed')).toBeTruthy();
+    const group = screen.getByRole('group', { name: 'Session diff' });
+    const details = Array.from(group.querySelectorAll<HTMLDetailsElement>('.diff-file'));
+    expect(details).toHaveLength(5);
+    expect(details.every((item) => item.open === false)).toBe(true);
+
+    expect(countsOf('src/a.ts')).toEqual({ additions: '+1', deletions: '−1' });
+    expect(countsOf('old.ts → renamed.ts')).toEqual({ additions: '+2', deletions: '−1' });
+    expect(countsOf('gone.ts')).toEqual({ additions: '+0', deletions: '−1' });
+    expect(countsOf('created.ts')).toEqual({ additions: '+2', deletions: '−0' });
+    expect(countsOf('logo.png')).toEqual({ additions: undefined, deletions: undefined });
+    expect(fileRow('logo.png').querySelector('.diff-file-hint')?.textContent).toBe('binary');
+    expect(screen.getByLabelText('Diff for renamed.ts')).toBeTruthy();
+
+    const toolbar = document.querySelector('.working-tree-summary');
+    expect(toolbar?.textContent).toBe('5 files changed+5−3');
+    const additions = Array.from(
+      document.querySelectorAll('.diff-file-summary .diff-additions'),
+    ).map((node) => Number(node.textContent?.slice(1)));
+    const deletions = Array.from(
+      document.querySelectorAll('.diff-file-summary .diff-deletions'),
+    ).map((node) => Number(node.textContent?.slice(1)));
+    expect(additions.reduce((total, value) => total + value, 0)).toBe(5);
+    expect(deletions.reduce((total, value) => total + value, 0)).toBe(3);
+  });
+
+  it('opens only the clicked file and collapses it again', async () => {
+    mocks.sessionDiff.mockResolvedValue(multiFileDiff());
+    renderView();
+
+    expect(await screen.findByText('5 files changed')).toBeTruthy();
+    fireEvent.click(rowSummary('src/a.ts'));
+    expect(fileRow('src/a.ts').open).toBe(true);
+    expect(fileRow('created.ts').open).toBe(false);
+    expect(fileRow('logo.png').open).toBe(false);
+
+    fireEvent.click(rowSummary('created.ts'));
+    expect(fileRow('src/a.ts').open).toBe(true);
+    expect(fileRow('created.ts').open).toBe(true);
+
+    fireEvent.click(rowSummary('src/a.ts'));
+    expect(fileRow('src/a.ts').open).toBe(false);
+    expect(fileRow('created.ts').open).toBe(true);
+  });
+
+  it('keeps an open file expanded when a refresh returns the same files', async () => {
+    mocks.sessionDiff.mockResolvedValue(multiFileDiff());
+    const { rerender } = renderView();
+
+    expect(await screen.findByText('5 files changed')).toBeTruthy();
+    fireEvent.click(rowSummary('src/a.ts'));
+    expect(fileRow('src/a.ts').open).toBe(true);
+
+    rerender(
+      <SessionDiffView
+        session={session()}
+        refreshRevision="2"
+        onChanged={vi.fn().mockResolvedValue(undefined)}
+        onDeleted={vi.fn()}
+      />,
+    );
+    await waitFor(() => expect(mocks.sessionDiff).toHaveBeenCalledTimes(2));
+    expect(fileRow('src/a.ts').open).toBe(true);
+    expect(fileRow('created.ts').open).toBe(false);
+    expect(mocks.sessionDiff).toHaveBeenCalledTimes(2);
   });
 });

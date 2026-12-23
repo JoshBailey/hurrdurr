@@ -2743,7 +2743,64 @@ button.subagent-panel-row[aria-expanded='true'] {
 .working-tree-toolbar .diff-deletions {
   color: var(--danger);
 }
-.working-tree-view > .diff-view {
+.diff-files {
+  min-width: 0;
+  border-top: 1px solid var(--border);
+}
+.diff-file {
+  min-width: 0;
+  border-bottom: 1px solid var(--border);
+}
+.diff-file-summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 12px;
+  color: var(--text);
+  cursor: pointer;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  font-weight: 600;
+  list-style: none;
+}
+.diff-file-summary::-webkit-details-marker {
+  display: none;
+}
+.diff-file-summary::before {
+  content: '▸';
+  flex: none;
+  color: var(--muted);
+  font-size: 10px;
+}
+.diff-file[open] > .diff-file-summary::before {
+  content: '▾';
+}
+.diff-file-path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.diff-file-stats {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.diff-file-summary .diff-additions {
+  color: var(--success);
+}
+.diff-file-summary .diff-deletions {
+  color: var(--danger);
+}
+.working-tree-view .diff-file .diff-view {
   max-height: none;
   margin: 0;
   border-right: 0;

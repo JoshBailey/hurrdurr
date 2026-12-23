@@ -463,7 +463,8 @@ Error envelope is always `{error:{code,message}}`. Every mutating live request c
 | `SubagentPanel.tsx`          | Replays subagent launches/notifications into pinned run/child progress, merged with authoritative detached run state.         |
 | `SubagentStatusIcon.tsx`     | Shared status glyph and label for run, step, and control-tool outcomes.                                                       |
 | `SubagentActionCard.tsx`     | Card for subagent control tool calls (spawn/steer/validate...).                                                               |
-| `SessionDiffView.tsx`        | Fetches session diff, renders patch, archive/delete session actions.                                                          |
+| `SessionDiffView.tsx`        | Fetches session diff, renders one collapsed-by-default disclosure per changed file, archive/delete session actions.           |
+| `diff-files.ts`              | Splits a unified patch into per-file entries, decodes git-quoted paths, and counts per-file additions and deletions.          |
 | `workspace-actions.ts`       | Shared archive/delete confirmation flows, including ignored-file and unmerged retries.                                        |
 | `notifications.ts`           | Page-side delivery for a forwarded push, notice payload validation.                                                           |
 | `push.ts`                    | VAPID key decoding, subscription create/reuse/remove.                                                                         |

@@ -76,6 +76,18 @@ function props() {
   };
 }
 
+function openDiffFile(path: string): HTMLDetailsElement {
+  const label = screen.getByText(path, { selector: '.diff-file-path' });
+  const details = label.closest('details') as HTMLDetailsElement | null;
+  expect(details).not.toBeNull();
+  const summary = details!.querySelector('summary');
+  expect(summary).not.toBeNull();
+  expect(details!.open).toBe(false);
+  fireEvent.click(summary!);
+  expect(details!.open).toBe(true);
+  return details!;
+}
+
 describe('SessionView stats', () => {
   it('shows current context consumption separately from cumulative tokens', () => {
     const summary = liveSession('idle');
@@ -1027,6 +1039,8 @@ describe('SessionView session changes', () => {
       <SessionView summary={summary} detail={undefined} desktop {...viewProps} />,
     );
 
+    await screen.findByText('Changes', { selector: '.diff-file-path' });
+    openDiffFile('Changes');
     expect(await screen.findByText('+const revision = 1;')).toBeTruthy();
 
     // Following a session that ended into History, or a resume that moved it to a new
@@ -1040,6 +1054,8 @@ describe('SessionView session changes', () => {
       />,
     );
 
+    await screen.findByText('Changes', { selector: '.diff-file-path' });
+    openDiffFile('Changes');
     expect(await screen.findByText('+const revision = 2;')).toBeTruthy();
     expect(screen.queryByText('+const revision = 1;')).toBeNull();
     expect(mocks.workingTreeDiff).toHaveBeenCalledTimes(2);
@@ -1058,6 +1074,8 @@ describe('SessionView session changes', () => {
       <SessionView summary={summary} detail={undefined} desktop {...viewProps} />,
     );
 
+    await screen.findByText('Changes', { selector: '.diff-file-path' });
+    openDiffFile('Changes');
     expect(await screen.findByText('+const revision = 1;')).toBeTruthy();
 
     // Every append moves `modified`, `messageCount`, and `preview`; reloading a git diff
@@ -1128,6 +1146,8 @@ describe('SessionView session changes', () => {
       <SessionView summary={summary} detail={detail} desktop {...viewProps} />,
     );
 
+    await screen.findByText('Changes', { selector: '.diff-file-path' });
+    openDiffFile('Changes');
     expect(await screen.findByText('+const revision = 1;')).toBeTruthy();
 
     const failedSecondEdit: ToolItem = { ...secondEdit, status: 'error', isError: true };
@@ -1154,6 +1174,13 @@ describe('SessionView session changes', () => {
     );
 
     expect(await screen.findByText('+const revision = 2;')).toBeTruthy();
+    expect(
+      (
+        screen
+          .getByText('Changes', { selector: '.diff-file-path' })
+          .closest('details') as HTMLDetailsElement | null
+      )?.open,
+    ).toBe(true);
     expect(mocks.workingTreeDiff).toHaveBeenCalledTimes(2);
   });
 
@@ -1191,6 +1218,11 @@ describe('SessionView session changes', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Changes' }));
 
+    const fileLabel = await screen.findByText('example.ts', { selector: '.diff-file-path' });
+    const fileDetails = fileLabel.closest('details') as HTMLDetailsElement | null;
+    expect(fileDetails?.open).toBe(false);
+    expect(fileDetails?.querySelector('.diff-additions')?.textContent).toBe('+1');
+    openDiffFile('example.ts');
     expect(await screen.findByText('+const ready = true;')).toBeTruthy();
     expect(screen.getByText('Session changes')).toBeTruthy();
     expect(screen.getByText('1 file changed')).toBeTruthy();

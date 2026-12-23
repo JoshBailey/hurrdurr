@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { SessionDiff, SessionSummary } from '../shared/types';
 import { api, ApiError } from './api';
 import { DiffPatch } from './DiffPatch';
+import { splitPatchFiles, summarizePatchFiles } from './diff-files';
 import { archiveWorkspaceWithConfirm, deleteSessionWithConfirm } from './workspace-actions';
 
 function errorMessage(error: unknown): string {
@@ -35,18 +36,6 @@ function WorkspacePathButton({
       )}
     </button>
   );
-}
-
-function summarize(patch: string) {
-  let files = 0;
-  let additions = 0;
-  let deletions = 0;
-  for (const line of patch.split('\n')) {
-    if (line.startsWith('diff --git ')) files += 1;
-    if (line.startsWith('+') && !line.startsWith('+++')) additions += 1;
-    if (line.startsWith('-') && !line.startsWith('---')) deletions += 1;
-  }
-  return { files, additions, deletions };
 }
 
 export function SessionDiffView({
@@ -166,7 +155,21 @@ export function SessionDiffView({
     }
   };
 
-  const stats = diff ? summarize(diff.patch) : undefined;
+  const patch = diff?.patch;
+  // Split once per patch so the toolbar totals and the per-file rows agree, and
+  // key each row by its identity so an uncontrolled `<details>` keeps its open
+  // state when a refresh returns the same files.
+  const { files, fileKeys, stats } = useMemo(() => {
+    const nextFiles = splitPatchFiles(patch ?? '');
+    const seen = new Map<string, number>();
+    const keys = nextFiles.map((file) => {
+      const identity = `${file.previousPath ?? ''}\u0000${file.path}`;
+      const occurrence = seen.get(identity) ?? 0;
+      seen.set(identity, occurrence + 1);
+      return `${identity}\u0000${occurrence}`;
+    });
+    return { files: nextFiles, fileKeys: keys, stats: summarizePatchFiles(nextFiles) };
+  }, [patch]);
   const archived = diff?.workspace.archived;
   const workspacePath = diff?.workspace.worktreePath;
   return (
@@ -236,7 +239,7 @@ export function SessionDiffView({
         </div>
       ) : loading && !diff ? (
         <p className="empty-state">Loading session changes…</p>
-      ) : diff?.patch && stats ? (
+      ) : diff?.patch && files.length > 0 ? (
         <>
           {diff.truncated && (
             <p className="diff-truncated" role="status">
@@ -244,7 +247,32 @@ export function SessionDiffView({
               changes.
             </p>
           )}
-          <DiffPatch diff={diff.patch} label="Session diff" />
+          <div className="diff-files" role="group" aria-label="Session diff">
+            {files.map((file, index) => {
+              const label =
+                file.previousPath && file.previousPath !== file.path
+                  ? `${file.previousPath} → ${file.path}`
+                  : file.path;
+              return (
+                <details className="diff-file" key={fileKeys[index]!}>
+                  <summary className="diff-file-summary">
+                    <span className="diff-file-path">{label}</span>
+                    <span className="diff-file-stats">
+                      {file.binary ? (
+                        <span className="diff-file-hint">binary</span>
+                      ) : (
+                        <>
+                          <span className="diff-additions">+{file.additions}</span>
+                          <span className="diff-deletions">−{file.deletions}</span>
+                        </>
+                      )}
+                    </span>
+                  </summary>
+                  <DiffPatch diff={file.patch} label={`Diff for ${file.path}`} />
+                </details>
+              );
+            })}
+          </div>
         </>
       ) : (
         <p className="empty-state">

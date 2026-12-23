@@ -89,12 +89,14 @@ paste images from the clipboard, and review thumbnails, names, and sizes before 
 Every new or resumed session runs in an isolated `hurrdurr/session-*` branch and worktree.
 The **Changes** view shows all session commits and current worktree changes — staged,
 unstaged, and untracked — relative to the original baseline, so other sessions never
-pollute the diff. On desktop the conversation and changes scroll side by side, alongside a
-persistent session sidebar and per-session drafts.
+pollute the diff. Changes are grouped by file: each file row shows its path and its own
+additions and deletions, starts collapsed, and expands its patch only when opened. On
+desktop the conversation and changes scroll side by side, alongside a persistent session
+sidebar and per-session drafts.
 
 ![Desktop transcript with tool cards, task progress, subagent status, and session changes side by side](docs/screenshots/transcript-tool-alignment.png)
 
-<img src="docs/screenshots/working-tree-diff.png" width="390" alt="Mobile session changes with file totals, workspace path, and highlighted code diff">
+<img src="docs/screenshots/working-tree-diff.png" width="390" alt="Mobile session changes with file totals, workspace path, and one collapsed row per changed file">
 
 ## Start something new
 
