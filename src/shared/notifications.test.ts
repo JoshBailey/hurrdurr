@@ -76,37 +76,70 @@ describe('SessionStatusTracker', () => {
     expect(transitions[0]?.backgroundFinished).toBeUndefined();
   });
 
-  it('still reports blocked and error while detached subagents keep working', () => {
+  it('defers blocked and error while detached subagents keep working', () => {
     const tracker = new SessionStatusTracker();
     for (const status of ['blocked', 'error'] as const) {
       tracker.reset();
       tracker.update([working({ asyncRuns: { active: 1 } })]);
-      const transitions = tracker.update([session({ status, asyncRuns: { active: 1 } })]);
+      expect(tracker.update([session({ status, asyncRuns: { active: 1 } })])).toEqual([]);
+
+      const transitions = tracker.update([session({ status, asyncRuns: { active: 0 } })]);
       expect(transitions).toHaveLength(1);
       expect(transitions[0]?.status).toBe(status);
+      expect(transitions[0]?.backgroundFinished).toBe(true);
+      expect(tracker.update([session({ status, asyncRuns: { active: 0 } })])).toEqual([]);
     }
   });
 
-  it('reports detached work finishing once', () => {
+  it('stays silent when detached work finishes while the top level is still working', () => {
     const tracker = new SessionStatusTracker();
     tracker.update([working({ asyncRuns: { active: 2 } })]);
 
-    const transitions = tracker.update([working({ asyncRuns: { active: 0 } })]);
-    expect(transitions).toHaveLength(1);
-    expect(transitions[0]?.status).toBeUndefined();
-    expect(transitions[0]?.backgroundFinished).toBe(true);
+    // The runs draining is not a completion: the top level that woke to process
+    // their results is still working, so only its own settlement may notify.
     expect(tracker.update([working({ asyncRuns: { active: 0 } })])).toEqual([]);
+    expect(tracker.update([working({ asyncRuns: { active: 0 } })])).toEqual([]);
+
+    const transitions = tracker.update([session({ status: 'done', asyncRuns: { active: 0 } })]);
+    expect(transitions).toHaveLength(1);
+    expect(transitions[0]?.status).toBe('done');
+    expect(transitions[0]?.backgroundFinished).toBeUndefined();
+    expect(tracker.update([session({ status: 'done', asyncRuns: { active: 0 } })])).toEqual([]);
   });
 
-  it('reports background work finishing after an earlier suppressed settlement', () => {
+  it('reports a suppressed settlement once detached work drains to zero', () => {
+    const tracker = new SessionStatusTracker();
+    tracker.update([working({ asyncRuns: { active: 2 } })]);
+    expect(tracker.update([session({ status: 'done', asyncRuns: { active: 2 } })])).toEqual([]);
+    expect(tracker.update([session({ status: 'done', asyncRuns: { active: 1 } })])).toEqual([]);
+
+    const transitions = tracker.update([session({ status: 'done', asyncRuns: { active: 0 } })]);
+    expect(transitions).toHaveLength(1);
+    expect(transitions[0]?.status).toBe('done');
+    expect(transitions[0]?.backgroundFinished).toBe(true);
+    expect(tracker.update([session({ status: 'done', asyncRuns: { active: 0 } })])).toEqual([]);
+  });
+
+  it('discards a deferred settlement when the top level starts a new turn', () => {
     const tracker = new SessionStatusTracker();
     tracker.update([working({ asyncRuns: { active: 2 } })]);
     expect(tracker.update([session({ status: 'done', asyncRuns: { active: 2 } })])).toEqual([]);
 
+    // A new turn (for example processing the results, or a fresh prompt) supersedes
+    // the deferred settlement even as the runs drain underneath it.
+    expect(tracker.update([working({ asyncRuns: { active: 0 } })])).toEqual([]);
     const transitions = tracker.update([session({ status: 'done', asyncRuns: { active: 0 } })]);
     expect(transitions).toHaveLength(1);
-    expect(transitions[0]?.status).toBeUndefined();
-    expect(transitions[0]?.backgroundFinished).toBe(true);
+    expect(transitions[0]?.status).toBe('done');
+    expect(transitions[0]?.backgroundFinished).toBeUndefined();
+  });
+
+  it('does not replay runs draining for a session first seen already settled', () => {
+    const tracker = new SessionStatusTracker();
+    // The baseline snapshot is already settled with runs active; no settlement was
+    // observed, so the runs draining cannot manufacture a completion.
+    tracker.update([session({ status: 'done', asyncRuns: { active: 2 } })]);
+    expect(tracker.update([session({ status: 'done', asyncRuns: { active: 0 } })])).toEqual([]);
   });
 
   it('folds finished background work into a settling turn in the same snapshot', () => {
@@ -200,16 +233,16 @@ describe('sessionNotice', () => {
     expect(sessionNotice({ session: session({}), status: 'working' })).toBeUndefined();
   });
 
-  it('describes finished background work with its own tag', () => {
+  it('never builds a notice for a session that is still working', () => {
+    // Background completion alone is not a notice; the tracker only emits once the
+    // top level has also settled, and sessionNotice keeps that invariant defensively.
     expect(
-      sessionNotice({ session: session({ status: 'working' }), backgroundFinished: true }),
-    ).toMatchObject({
-      sessionId: 'live:t1',
-      title: 'Alpha',
-      body: 'Background subagents finished. Open Hurrdurr to read the result.',
-      requireInteraction: false,
-      tag: 'hurrdurr-session-live:t1-background',
-    });
+      sessionNotice({
+        session: session({ status: 'working' }),
+        status: 'working',
+        backgroundFinished: true,
+      }),
+    ).toBeUndefined();
   });
 
   it('mentions both facts when a settling turn also finishes background work', () => {

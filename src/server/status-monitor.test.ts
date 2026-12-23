@@ -99,30 +99,46 @@ describe('StatusMonitor', () => {
     );
   });
 
-  it('stays quiet when a turn settles while detached subagents still run', async () => {
+  it('stays quiet when a turn settles while detached subagents still run, then pushes once they finish', async () => {
     const { sink, readSessions, monitor } = harness();
     readSessions.mockResolvedValue([session('working')]);
     await monitor.poll();
 
     readSessions.mockResolvedValue([session('done', { asyncRuns: { active: 1 } })]);
     await monitor.poll();
-
     expect(sink.send).not.toHaveBeenCalled();
+
+    // The top level stayed settled while the last run drained, so the deferred
+    // settlement is delivered now — once, with both facts in the body.
+    readSessions.mockResolvedValue([session('done', { asyncRuns: { active: 0 } })]);
+    await monitor.poll();
+
+    expect(sink.send).toHaveBeenCalledTimes(1);
+    const notice = sink.send.mock.calls[0]?.[0];
+    expect(notice?.body).toContain('Finished this turn');
+    expect(notice?.body).toContain('Background subagents finished');
+
+    await monitor.poll();
+    expect(sink.send).toHaveBeenCalledTimes(1);
   });
 
-  it('pushes one notice when detached background work finishes', async () => {
+  it('stays quiet when detached work finishes while the top level is still working', async () => {
     const { sink, readSessions, monitor } = harness();
     readSessions.mockResolvedValue([session('working', { asyncRuns: { active: 2 } })]);
     await monitor.poll();
 
     readSessions.mockResolvedValue([session('working', { asyncRuns: { active: 0 } })]);
     await monitor.poll();
+    expect(sink.send).not.toHaveBeenCalled();
+
+    readSessions.mockResolvedValue([session('done', { asyncRuns: { active: 0 } })]);
+    await monitor.poll();
 
     expect(sink.send).toHaveBeenCalledTimes(1);
     expect(sink.send).toHaveBeenCalledWith(
       expect.objectContaining({
         sessionId: 'live:t1',
-        body: 'Background subagents finished. Open Hurrdurr to read the result.',
+        body: 'Finished this turn. Open Hurrdurr to read the response.',
       }),
     );
   });

@@ -27,12 +27,15 @@ const SETTLED_MESSAGES: Partial<Record<AgentStatus, string>> = {
 };
 
 const BACKGROUND_FINISHED_SENTENCE = 'Background subagents finished.';
-const BACKGROUND_FINISHED_BODY = `${BACKGROUND_FINISHED_SENTENCE} Open Hurrdurr to read the result.`;
 
 export interface StatusTransition {
   session: SessionSummary;
-  /** Settled status the session arrived at after having been observed working. */
-  status?: AgentStatus;
+  /**
+   * Settled status the top-level session arrived at after having been observed working.
+   * Always present: a transition is only emitted once the top level has settled and no
+   * detached subagents remain active.
+   */
+  status: AgentStatus;
   /** Detached subagent work dropped from an active count to zero in this snapshot. */
   backgroundFinished?: boolean;
 }
@@ -43,6 +46,13 @@ interface TrackedStatus {
   identity: string;
   /** Detached subagent run count for that identity. */
   asyncActive: number;
+  /**
+   * The top level settled while detached subagents were still active, so its notice is
+   * deferred until the active count returns to zero. Latched when a working-to-settled
+   * transition is observed with runs active; cleared when the top level returns to
+   * `working` (a new turn supersedes the settlement) or when the notice fires.
+   */
+  settledWhileBusy: boolean;
 }
 
 function identityOf(session: SessionSummary): string {
@@ -53,27 +63,22 @@ function asyncActiveOf(session: SessionSummary): number {
   return Math.max(0, session.asyncRuns?.active ?? 0);
 }
 
-/** `done`/`idle` describe the interactive turn; detached work keeps the session busy. */
-function isTurnOnlyStatus(status: AgentStatus): boolean {
-  return status === 'done' || status === 'idle';
-}
-
-function settledStatusAfterWork(
-  previous: TrackedStatus,
-  session: SessionSummary,
-): AgentStatus | undefined {
-  if (previous.status !== 'working') return undefined;
+/** The settled status in this snapshot, if the top level has stopped working. */
+function settledStatusOf(session: SessionSummary): AgentStatus | undefined {
   const status = session.status;
-  if (!status || !SETTLED_MESSAGES[status]) return undefined;
-  return status;
+  return status && SETTLED_MESSAGES[status] ? status : undefined;
 }
 
 /**
- * Turns successive live-session snapshots into notifications, one per session that
- * leaves a working state or finishes detached background work. The first snapshot only
- * records a baseline: opening Hurrdurr must not replay everything that finished before
- * the user connected, and a status that was never observed as `working` cannot be a
- * completion.
+ * Turns successive live-session snapshots into notifications. A notice fires only when
+ * both halves of the work are done in the same snapshot: the top-level agent has
+ * finished its turn (an observed `working` session now in a settled state) and every
+ * detached subagent has finished (`asyncRuns.active` is zero). Detached runs finishing
+ * while the top level is still working never notify on their own, and a top level that
+ * settles while runs are active has its notice deferred until the active count reaches
+ * zero while it remains settled. The first snapshot only records a baseline: opening
+ * Hurrdurr must not replay everything that finished before the user connected, and a
+ * status that was never observed as `working` cannot be a completion.
  *
  * The backend runs this in `status-monitor.ts`; the rules live here so one tested
  * implementation serves the server and any future in-page consumer.
@@ -96,17 +101,41 @@ export class SessionStatusTracker {
       const identity = identityOf(session);
       const asyncActive = asyncActiveOf(session);
       const previous = this.tracked.get(paneId);
-      this.tracked.set(paneId, { status: session.status, identity, asyncActive });
-      if (!previous || previous.identity !== identity) continue;
-      const settled = settledStatusAfterWork(previous, session);
-      // A turn that settles while detached subagents keep running is not finished; the
-      // background notice covers the completion once the active count returns to zero.
-      const status = settled && isTurnOnlyStatus(settled) && asyncActive > 0 ? undefined : settled;
+      if (!previous || previous.identity !== identity) {
+        // First sighting (or a recycled pane): seed a baseline only. In particular a
+        // session first seen already settled with runs active has no deferred notice
+        // latched, so its runs draining later cannot replay a completion.
+        this.tracked.set(paneId, {
+          status: session.status,
+          identity,
+          asyncActive,
+          settledWhileBusy: false,
+        });
+        continue;
+      }
+      const settled = settledStatusOf(session);
+      const justSettled = previous.status === 'working' && settled !== undefined;
+      let settledWhileBusy = previous.settledWhileBusy;
+      if (session.status === 'working') {
+        // A new top-level turn supersedes any settlement deferred from the last one;
+        // that turn settles (and notifies) on its own terms.
+        settledWhileBusy = false;
+      } else if (justSettled && asyncActive > 0) {
+        settledWhileBusy = true;
+      }
       const backgroundFinished = previous.asyncActive > 0 && asyncActive === 0;
-      if (!status && !backgroundFinished) continue;
+      const notify =
+        settled !== undefined && asyncActive === 0 && (justSettled || settledWhileBusy);
+      this.tracked.set(paneId, {
+        status: session.status,
+        identity,
+        asyncActive,
+        settledWhileBusy: notify ? false : settledWhileBusy,
+      });
+      if (!notify) continue;
       transitions.push({
         session,
-        ...(status ? { status } : {}),
+        status: settled,
         ...(backgroundFinished ? { backgroundFinished } : {}),
       });
     }
@@ -151,24 +180,16 @@ export interface SessionPushPayload extends SessionNotice {
 }
 
 export function sessionNotice(transition: StatusTransition): SessionNotice | undefined {
-  const settledBody = transition.status ? SETTLED_MESSAGES[transition.status] : undefined;
-  const backgroundFinished = transition.backgroundFinished === true;
-  if (!settledBody && !backgroundFinished) return undefined;
-  const body = settledBody
-    ? backgroundFinished
-      ? `${settledBody} ${BACKGROUND_FINISHED_SENTENCE}`
-      : settledBody
-    : BACKGROUND_FINISHED_BODY;
+  const settledBody = SETTLED_MESSAGES[transition.status];
+  if (!settledBody) return undefined;
+  const body = transition.backgroundFinished
+    ? `${settledBody} ${BACKGROUND_FINISHED_SENTENCE}`
+    : settledBody;
   return {
     sessionId: transition.session.id,
     title: transition.session.name,
     body,
-    // Background completions get their own tag so they replace only each other and never
-    // overwrite a settled turn notice the user has not read yet.
-    tag:
-      backgroundFinished && !settledBody
-        ? `hurrdurr-session-${transition.session.id}-background`
-        : `hurrdurr-session-${transition.session.id}`,
+    tag: `hurrdurr-session-${transition.session.id}`,
     // A blocked session is waiting on the user, so keep its notice until it is read.
     // iOS ignores this flag and dismisses normally, which is an acceptable fallback.
     requireInteraction: transition.status === 'blocked',

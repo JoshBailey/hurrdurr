@@ -176,9 +176,13 @@ time-based or automatic cleanup runs.
   directory is safe: it is repopulated from Pi's JSONL the next time a transcript is read.
 - Session notifications use Web Push. The backend watches live status and POSTs an
   encrypted message to the browser's push service, so alerts still arrive while the app is
-  backgrounded, locked, or closed. A session with active detached subagents is not
-  announced as idle or done when its interactive turn settles; a separate background
-  completion notice is delivered when its active run count returns to zero. Consequences:
+  backgrounded, locked, or closed. A notice is sent only when both halves are done:
+  the top-level agent has finished its turn (settled `done`/`idle`/`blocked`/`error`
+  after being observed working) and no detached subagents are still active. A session
+  whose turn settles while runs are active has that notice deferred until the active
+  count returns to zero while it remains settled; subagents finishing while the top
+  level is still working never produce a notice on their own — the following turn
+  settlement does. Consequences:
   the VAPID private key and the per-device subscription endpoints are stored owner-only in
   `HURRDURR_STATE_DIR/push` (they are credentials: an endpoint is a capability URL), and
   the notification payload transits your browser vendor's push service (FCM for Chrome,

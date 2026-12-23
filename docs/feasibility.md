@@ -399,8 +399,13 @@ behind the design:
   `SessionStatusTracker`, so the transition rules are unit-tested once. Losing the
   last subscriber resets the tracker, so re-enabling never replays an old
   completion.
-- Only `working` to `done`, `idle`, `blocked`, or `error` is reported. A status
-  that was never observed as `working` is not a completion, and `unknown` means
+- Only `working` to `done`, `idle`, `blocked`, or `error` is reported, and only
+  when no detached subagents are active at the same time: the notice waits until
+  both the top-level turn has finished and every detached run is done. A turn that
+  settles while runs continue has its notice deferred until the active count drains
+  to zero while the session remains settled; runs finishing while the top level is
+  still working produce no notice of their own. A status that was never observed as
+  `working` is not a completion, and `unknown` means
   Hurrdurr could not read Core state rather than that the turn settled.
 - A turn that starts and ends between two polls produces no notice rather than a
   late or false one: Core exposes the current status only, with no per-turn event

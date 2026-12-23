@@ -744,10 +744,12 @@ dist/client/                          # Vite build output served in production
 - Desktop layout exists in two places: `App.tsx` (`min-width: 1200px` media query) and
   `styles.css`. Change both.
 - Notifications are decided and delivered by the backend (`status-monitor.ts` →
-  `push-service.ts`); `working → done|idle|blocked|error` transitions notify, except
-  `done`/`idle` while detached runs are active. When a session's active background count
-  drops to zero, a completion notice is delivered with a separate `-background` tag so it
-  does not replace an unread settled-turn notice. The
+  `push-service.ts`); they fire only when both halves are done in one snapshot: the top
+  level settles (`working → done|idle|blocked|error`) and no detached runs are active.
+  A settlement observed while runs are active is latched (`settledWhileBusy`) and
+  delivered once the count drains to zero while the top level remains settled; detached
+  runs finishing while the top level is `working` never notify on their own, and a new
+  top-level turn discards any latched settlement. The
   service worker shows them, so the page must never own detection: a suspended PWA runs no
   JavaScript. A focused window receives a `hurrdurr:push` message instead, and the page
   suppresses the session it is already showing.

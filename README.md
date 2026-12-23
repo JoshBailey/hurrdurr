@@ -147,9 +147,11 @@ project and run once the session starts.
 
 Tap the bell in the session list on any device to subscribe it to Web Push. The backend
 watches live status, so alerts still arrive when Hurrdurr is backgrounded, locked, or
-closed: a finished turn, an idle session, a pending approval, an error, or a finished
-batch of background subagents. A session with detached work still running is not reported
-as finished when its interactive turn settles. Full delivery details and operator
+closed: a finished turn, an idle session, a pending approval, or an error. A notice is
+sent only once both halves are done — the top-level agent has finished its turn and no
+detached subagents are still running — so a session whose turn settles while background
+work continues, or whose subagents finish while it is still working, stays silent until
+both are true. Full delivery details and operator
 diagnostics are in [docs/operations.md](docs/operations.md#notifications).
 
 ## Light and dark
