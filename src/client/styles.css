@@ -16,8 +16,10 @@
      palette usage guidance: base is the primary background (including sidebars),
      surface is panels/inputs, overlay is active/hovered/elevated surfaces,
      subtle/muted are secondary/low-contrast text, and the highlight roles drive
-     selection and borders. The dark scheme swaps the palette and the directional
-     tokens below whose direction depends on how bright the surfaces are. */
+     selection and borders. The dark scheme is ef-dream, not Rosé Pine: it
+     overrides the semantic roles directly from its own --ef-* palette instead
+     of redefining these --rp-* tokens, and it swaps the directional tokens
+     below whose direction depends on how bright the surfaces are. */
   --rp-base: #faf4ed;
   --rp-surface: #fffaf3;
   --rp-overlay: #f2e9e1;
@@ -45,14 +47,14 @@
   /* Strict Dawn palette: role colours stay raw, with only alpha/shade mixes for
      soft tints and hover feedback. Low accent contrast is the documented Dawn
      tradeoff, not something to correct by inventing intermediate role colours. */
-  --pine-bright: var(--rp-pine);
-  --accent: var(--pine-bright);
+  --accent-bright: var(--rp-pine);
+  --accent: var(--accent-bright);
   --link: var(--rp-pine);
-  --accent-hover: color-mix(in srgb, var(--accent) 88%, var(--rp-text));
+  --accent-hover: color-mix(in srgb, var(--accent) 88%, var(--text));
   --accent-soft: color-mix(in srgb, var(--rp-pine) 12%, var(--rp-surface));
   --accent-ink: var(--rp-surface);
-  --success: var(--pine-bright);
-  --success-fill: var(--pine-bright);
+  --success: var(--accent-bright);
+  --success-fill: var(--accent-bright);
   --success-soft: color-mix(in srgb, var(--rp-pine) 10%, var(--rp-surface));
   --danger: var(--rp-love);
   --danger-fill: var(--rp-love);
@@ -72,6 +74,8 @@
   --iris-soft: color-mix(in srgb, var(--rp-iris) 11%, var(--rp-surface));
   --code-bg: var(--rp-base);
   --syntax-function: var(--rp-rose);
+  --syntax-string: var(--rp-gold);
+  --selection: var(--rp-highlight-med);
 
   /* Directional tokens. Fills are tinted toward the text colour so their ink
      keeps contrast, while rims and shadows are tinted toward `--shade`, which
@@ -84,79 +88,91 @@
   --glow-foam: color-mix(in srgb, var(--rp-foam) 9%, transparent);
 }
 
-/* Rosé Pine, from https://rosepinetheme.com/en/palette/. Chosen by the
+/* ef-dream, from https://github.com/protesilaos/ef-themes (ef-dream-theme.el):
+   "Legible dark purple grey theme with gold and nuanced colors". Chosen by the
    operating system's colour scheme so the app follows the device setting with
-   no JavaScript, no flash of the wrong palette, and no stored preference. */
+   no JavaScript, no flash of the wrong palette, and no stored preference. The
+   --ef-* tokens are ef-dream's own palette entries; the semantic roles override
+   the Dawn bindings above directly instead of redefining --rp-*, so component
+   rules reference semantic tokens (--accent, --danger-fill, --text, ...),
+   never a palette prefix. Roles follow ef-dream's palette mappings where it
+   defines them (accent-0/fg-link, warning, info, string, fnname) and split a
+   text/fill pair where the raw ef hue is too dim for small text on the raised
+   surface: danger text is red-faint (5.62:1 on --surface-raised) over a red
+   fill, muted text is fg-alt (4.77:1) while fg-dim backs the neutral fill. */
 @media (prefers-color-scheme: dark) {
   :root {
     color-scheme: dark;
 
-    --rp-base: #191724;
-    --rp-surface: #1f1d2e;
-    --rp-overlay: #26233a;
-    --rp-muted: #6e6a86;
-    --rp-subtle: #908caa;
-    --rp-text: #e0def4;
-    --rp-love: #eb6f92;
-    --rp-gold: #f6c177;
-    --rp-rose: #ebbcba;
-    --rp-pine: #31748f;
-    --rp-foam: #9ccfd8;
-    --rp-iris: #c4a7e7;
-    --rp-highlight-low: #21202e;
-    --rp-highlight-med: #403d52;
-    --rp-highlight-high: #524f67;
+    --ef-bg-main: #232025;
+    --ef-bg-dim: #322f34;
+    --ef-bg-alt: #3b393e;
+    --ef-fg-main: #efd5c5;
+    --ef-fg-dim: #8f8886;
+    --ef-fg-alt: #b0a0cf;
+    --ef-border: #635850;
+    --ef-red: #ff6f6f;
+    --ef-red-faint: #f3a0a0;
+    --ef-green-cooler: #3fc489;
+    --ef-yellow-warmer: #d09950;
+    --ef-yellow-cooler: #deb07a;
+    --ef-cyan: #6fb3c0;
+    --ef-cyan-warmer: #8fcfd0;
+    --ef-magenta: #ffaacf;
+    --ef-magenta-cooler: #d0b0ff;
+    --ef-bg-region: #544a50;
 
-    /* Rosé Pine's raw roles are bright on its dark surfaces, so status text and
-       fills use the palette colours directly instead of the light-mode mixes
-       toward `--rp-text`, which turned every alert into a pastel. Pine is the
-       exception: raw pine is the darkest accent, so a single lighter pine shade
-       carries accent/affirmative fills and text (60/40 pine/foam = #5c98ac). */
-    --border-strong: color-mix(in srgb, var(--rp-highlight-high) 78%, var(--rp-text));
-    --pine-bright: color-mix(in srgb, var(--rp-pine) 60%, var(--rp-foam));
-    --accent: var(--pine-bright);
-    /* Links sit on raised cards; the extra foam buys headroom there (5.35:1 on
-       --surface-raised) without shifting the accent buttons themselves. */
-    --link: color-mix(in srgb, var(--rp-pine) 50%, var(--rp-foam));
-    --accent-soft: color-mix(in srgb, var(--pine-bright) 14%, var(--rp-surface));
-    --success: var(--pine-bright);
-    --success-fill: var(--pine-bright);
-    --success-soft: color-mix(in srgb, var(--rp-pine) 12%, var(--rp-surface));
-    --danger: var(--rp-love);
-    --danger-fill: var(--rp-love);
-    --danger-fill-hover: color-mix(in srgb, var(--rp-love) 88%, var(--rp-base));
-    --danger-soft: color-mix(in srgb, var(--rp-love) 13%, var(--rp-surface));
-    --warning: var(--rp-gold);
-    --warning-fill: var(--rp-gold);
-    --warning-fill-hover: color-mix(in srgb, var(--rp-gold) 88%, var(--rp-base));
-    --warning-soft: color-mix(in srgb, var(--rp-gold) 13%, var(--rp-surface));
-    --warning-ink: var(--rp-base);
-    --info: var(--rp-foam);
-    --info-fill: var(--rp-foam);
-    --info-soft: color-mix(in srgb, var(--rp-foam) 11%, var(--rp-surface));
-    --iris-fill: var(--rp-iris);
-    --iris-soft: color-mix(in srgb, var(--rp-iris) 12%, var(--rp-surface));
-    --neutral-fill: var(--rp-subtle);
-    --syntax-function: var(--rp-rose);
+    --bg: var(--ef-bg-main);
+    --sidebar: var(--ef-bg-main);
+    --surface: var(--ef-bg-dim);
+    --surface-raised: var(--ef-bg-alt);
+    --border: var(--ef-border);
+    --border-strong: color-mix(in srgb, var(--ef-border) 78%, var(--ef-fg-main));
+    --muted: var(--ef-fg-alt);
+    --text: var(--ef-fg-main);
+    --accent-bright: var(--ef-yellow-cooler);
+    --accent: var(--ef-yellow-cooler);
+    --link: var(--ef-yellow-cooler);
+    --accent-soft: color-mix(in srgb, var(--ef-yellow-cooler) 14%, var(--ef-bg-dim));
+    --accent-ink: var(--ef-bg-main);
+    --success: var(--ef-green-cooler);
+    --success-fill: var(--ef-green-cooler);
+    --success-soft: color-mix(in srgb, var(--ef-green-cooler) 12%, var(--ef-bg-dim));
+    --danger: var(--ef-red-faint);
+    --danger-fill: var(--ef-red);
+    --danger-fill-hover: color-mix(in srgb, var(--ef-red) 88%, var(--ef-bg-main));
+    --danger-soft: color-mix(in srgb, var(--ef-red) 13%, var(--ef-bg-dim));
+    --warning: var(--ef-yellow-warmer);
+    --warning-fill: var(--ef-yellow-warmer);
+    --warning-fill-hover: color-mix(in srgb, var(--ef-yellow-warmer) 88%, var(--ef-bg-main));
+    --warning-soft: color-mix(in srgb, var(--ef-yellow-warmer) 13%, var(--ef-bg-dim));
+    --warning-ink: var(--ef-bg-main);
+    --info: var(--ef-cyan);
+    --info-fill: var(--ef-cyan);
+    --info-soft: color-mix(in srgb, var(--ef-cyan) 11%, var(--ef-bg-dim));
+    --iris-fill: var(--ef-magenta-cooler);
+    --neutral-fill: var(--ef-fg-dim);
+    --filled-ink: var(--ef-bg-main);
+    --iris-soft: color-mix(in srgb, var(--ef-magenta-cooler) 12%, var(--ef-bg-dim));
+    --code-bg: var(--ef-bg-main);
+    --syntax-function: var(--ef-cyan-warmer);
+    --syntax-string: var(--ef-red-faint);
+    --selection: var(--ef-bg-region);
 
-    /* Solid fills are bright here, so they carry base-coloured ink. */
-    --accent-ink: var(--rp-base);
-    --filled-ink: var(--rp-base);
-
-    /* Shading and shadows fall toward the base colour: a text-tinted rim would
+    /* Solid fills are bright here, so they carry bg-main ink (above). Shading
+       and shadows fall toward the base colour: a text-tinted rim would
        highlight instead of recede, and the base is too close to the background
        to cast a visible shadow, so shadows go to black. */
-    --shade: var(--rp-base);
-    --fill-sheen: var(--rp-text);
+    --shade: var(--ef-bg-main);
+    --fill-sheen: var(--ef-fg-main);
     --shadow: color-mix(in srgb, #000 55%, transparent);
-    --scrim: color-mix(in srgb, var(--rp-base) 68%, transparent);
+    --scrim: color-mix(in srgb, var(--ef-bg-main) 68%, transparent);
 
     /* Light colours bloom on a dark background, so the body glows recede. */
-    --glow-rose: color-mix(in srgb, var(--rp-rose) 9%, transparent);
-    --glow-foam: color-mix(in srgb, var(--rp-foam) 7%, transparent);
+    --glow-rose: color-mix(in srgb, var(--ef-magenta) 9%, transparent);
+    --glow-foam: color-mix(in srgb, var(--ef-cyan) 7%, transparent);
   }
 }
-
 * {
   box-sizing: border-box;
 }
@@ -173,8 +189,8 @@ body {
   background-attachment: fixed;
 }
 ::selection {
-  background: var(--rp-highlight-med);
-  color: var(--rp-text);
+  background: var(--selection);
+  color: var(--text);
 }
 h1,
 h2,
@@ -236,7 +252,7 @@ summary:focus-visible,
 }
 .primary-button {
   background: var(--accent);
-  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-pine) 65%, var(--shade));
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--accent) 65%, var(--shade));
   color: var(--accent-ink);
 }
 .primary-button:hover:not(:disabled) {
@@ -367,7 +383,7 @@ summary:focus-visible,
 }
 .close-session-button {
   background: var(--danger-fill);
-  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-love) 55%, var(--shade));
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--danger-fill) 55%, var(--shade));
   color: var(--filled-ink);
 }
 .close-session-button:hover:not(:disabled) {
@@ -490,7 +506,7 @@ summary:focus-visible,
   white-space: nowrap;
   background: var(--danger-fill);
   border-color: transparent;
-  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-love) 55%, var(--shade));
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--danger-fill) 55%, var(--shade));
   color: var(--filled-ink);
 }
 .cleanup-sessions-button:hover:not(:disabled) {
@@ -666,7 +682,7 @@ summary:focus-visible,
   border: 1px solid transparent;
   border-radius: 999px;
   background: var(--neutral-fill);
-  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-subtle) 55%, var(--shade));
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--neutral-fill) 55%, var(--shade));
   color: var(--filled-ink);
   font-size: 11px;
   font-weight: 800;
@@ -693,12 +709,12 @@ summary:focus-visible,
 .status-badge.idle,
 .status-badge.done {
   background: var(--success-fill);
-  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-pine) 65%, var(--shade));
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--success-fill) 65%, var(--shade));
   color: var(--filled-ink);
 }
 .status-badge.working {
   background: var(--info-fill);
-  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-foam) 45%, var(--shade));
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--info-fill) 45%, var(--shade));
   color: var(--filled-ink);
 }
 .status-badge.working .status-dot {
@@ -706,12 +722,12 @@ summary:focus-visible,
 }
 .status-badge.blocked {
   background: var(--warning-fill);
-  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-gold) 60%, var(--shade));
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--warning-fill) 60%, var(--shade));
   color: var(--warning-ink);
 }
 .status-badge.error {
   background: var(--danger-fill);
-  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-love) 55%, var(--shade));
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--danger-fill) 55%, var(--shade));
   color: var(--filled-ink);
 }
 .session-card:has(.status-badge.working) {
@@ -894,7 +910,7 @@ summary:focus-visible,
   padding: 3px 7px;
   border-radius: 6px;
   background: var(--info-fill);
-  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-foam) 45%, var(--shade));
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--info-fill) 45%, var(--shade));
   color: var(--filled-ink);
   white-space: nowrap;
 }
@@ -922,17 +938,17 @@ summary:focus-visible,
 }
 .context-stat.context-warning {
   background: var(--warning-fill);
-  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-gold) 60%, var(--shade));
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--warning-fill) 60%, var(--shade));
   color: var(--warning-ink);
 }
 .context-stat.context-critical {
   background: var(--danger-fill);
-  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-love) 55%, var(--shade));
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--danger-fill) 55%, var(--shade));
   color: var(--filled-ink);
 }
 .context-stat.context-unknown {
   background: var(--neutral-fill);
-  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-subtle) 55%, var(--shade));
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--neutral-fill) 55%, var(--shade));
   color: var(--filled-ink);
 }
 .session-view-switch {
@@ -1062,7 +1078,7 @@ summary:focus-visible,
 .scroll-nav-button.user-input,
 .scroll-nav-button.agent-output {
   background: var(--accent);
-  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-pine) 65%, var(--shade));
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--accent) 65%, var(--shade));
   color: var(--accent-ink);
 }
 .scroll-nav-button.user-input:hover:not(:disabled),
@@ -1072,12 +1088,12 @@ summary:focus-visible,
 .scroll-nav-button.chat-bottom {
   /* A touch of text colour buys AA headroom on the light palette; on the dark palette it
      only lightens the bright fill. */
-  background: color-mix(in srgb, var(--iris-fill) 90%, var(--rp-text));
-  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-iris) 65%, var(--shade));
+  background: color-mix(in srgb, var(--iris-fill) 90%, var(--text));
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--iris-fill) 65%, var(--shade));
   color: var(--filled-ink);
 }
 .scroll-nav-button.chat-bottom:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--iris-fill) 80%, var(--rp-text));
+  background: color-mix(in srgb, var(--iris-fill) 80%, var(--text));
 }
 /* Unavailable directions drop the filled hue for a muted outlined tab so the rail clearly
    marks where navigation stops instead of looking like a faded live action. */
@@ -1125,7 +1141,7 @@ summary:focus-visible,
   background: var(--accent);
   border: 1px solid transparent;
   border-radius: 18px 18px 5px 18px;
-  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-pine) 65%, var(--shade));
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--accent) 65%, var(--shade));
   color: var(--accent-ink);
   padding: 10px 13px;
 }
@@ -1195,7 +1211,7 @@ summary:focus-visible,
   color: var(--filled-ink);
   font-size: 12px;
   line-height: 1.3;
-  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-iris) 55%, var(--shade));
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--iris-fill) 55%, var(--shade));
 }
 .skill-label {
   color: var(--filled-ink);
@@ -1385,7 +1401,7 @@ summary:focus-visible,
 }
 .hljs-string,
 .hljs-regexp {
-  color: var(--warning);
+  color: var(--syntax-string);
 }
 .hljs-addition {
   color: var(--success);
@@ -2223,7 +2239,7 @@ button.subagent-panel-row[aria-expanded='true'] {
   padding: 3px 8px;
   border-radius: 999px;
   background: var(--iris-fill);
-  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-iris) 55%, var(--shade));
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--iris-fill) 55%, var(--shade));
   color: var(--filled-ink);
   font-size: 10px;
   font-weight: 750;
@@ -2231,12 +2247,12 @@ button.subagent-panel-row[aria-expanded='true'] {
 .task-state.creating,
 .task-state.in_progress {
   background: var(--info-fill);
-  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-foam) 45%, var(--shade));
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--info-fill) 45%, var(--shade));
   color: var(--filled-ink);
 }
 .task-state.completed {
   background: var(--success-fill);
-  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-pine) 65%, var(--shade));
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--success-fill) 65%, var(--shade));
   color: var(--filled-ink);
 }
 .task-state.completed::before {
@@ -2245,7 +2261,7 @@ button.subagent-panel-row[aria-expanded='true'] {
 }
 .task-state.deleted {
   background: var(--danger-fill);
-  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-love) 55%, var(--shade));
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--danger-fill) 55%, var(--shade));
   color: var(--filled-ink);
 }
 .task-description {
@@ -3228,7 +3244,7 @@ button.subagent-panel-row[aria-expanded='true'] {
   border: 1px solid transparent;
   border-radius: 17px;
   background: var(--accent);
-  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-pine) 65%, var(--shade));
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--accent) 65%, var(--shade));
   color: var(--accent-ink);
   font-size: 13px;
   font-weight: 800;
@@ -3251,7 +3267,7 @@ button.subagent-panel-row[aria-expanded='true'] {
 }
 .send-button.working {
   background: var(--danger-fill);
-  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-love) 55%, var(--shade));
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--danger-fill) 55%, var(--shade));
   color: var(--filled-ink);
 }
 .send-button.working:hover:not(:disabled) {
@@ -3259,7 +3275,7 @@ button.subagent-panel-row[aria-expanded='true'] {
 }
 .send-button.blocked {
   background: var(--warning-fill);
-  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-gold) 60%, var(--shade));
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--warning-fill) 60%, var(--shade));
   color: var(--warning-ink);
 }
 .send-button.blocked:hover:not(:disabled) {
@@ -3267,7 +3283,7 @@ button.subagent-panel-row[aria-expanded='true'] {
 }
 .send-button.error {
   background: var(--accent);
-  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-pine) 65%, var(--shade));
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--accent) 65%, var(--shade));
   color: var(--accent-ink);
 }
 .send-button.error:hover:not(:disabled) {
@@ -3275,7 +3291,7 @@ button.subagent-panel-row[aria-expanded='true'] {
 }
 .send-button.unknown {
   background: var(--neutral-fill);
-  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-subtle) 55%, var(--shade));
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--neutral-fill) 55%, var(--shade));
   color: var(--filled-ink);
 }
 .submit-status-icon {
@@ -3963,7 +3979,7 @@ button.subagent-panel-row[aria-expanded='true'] {
 }
 .danger-confirm-button {
   background: var(--danger-fill);
-  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-love) 55%, var(--shade));
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--danger-fill) 55%, var(--shade));
   color: var(--filled-ink);
 }
 .danger-confirm-button:hover:not(:disabled) {
@@ -4012,7 +4028,7 @@ button.subagent-panel-row[aria-expanded='true'] {
   border-radius: 12px;
   background: var(--danger-fill);
   box-shadow:
-    0 2px 0 color-mix(in srgb, var(--rp-love) 55%, var(--shade)),
+    0 2px 0 color-mix(in srgb, var(--danger-fill) 55%, var(--shade)),
     0 10px 40px var(--shadow);
   color: var(--filled-ink);
   font-size: 12px;
@@ -4031,7 +4047,7 @@ button.subagent-panel-row[aria-expanded='true'] {
 .error-toast button:hover {
   /* Mix toward the text role: it darkens the muted fill in light mode and
      lightens the bright fill in dark mode, raising ink contrast in both. */
-  background: color-mix(in srgb, var(--rp-text) 20%, transparent);
+  background: color-mix(in srgb, var(--text) 20%, transparent);
 }
 .busy-banner {
   position: fixed;
@@ -4042,7 +4058,7 @@ button.subagent-panel-row[aria-expanded='true'] {
   padding: 7px 12px;
   border-radius: 999px;
   background: var(--info-fill);
-  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-foam) 45%, var(--shade));
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--info-fill) 45%, var(--shade));
   color: var(--filled-ink);
   font-size: 11px;
   font-weight: 700;
@@ -4063,7 +4079,7 @@ button.subagent-panel-row[aria-expanded='true'] {
   border-radius: 12px;
   background: var(--warning-fill);
   box-shadow:
-    0 2px 0 color-mix(in srgb, var(--rp-gold) 55%, var(--shade)),
+    0 2px 0 color-mix(in srgb, var(--warning-fill) 55%, var(--shade)),
     0 10px 40px var(--shadow);
   color: var(--warning-ink);
   font-size: 12px;
@@ -4128,20 +4144,20 @@ button.subagent-panel-row[aria-expanded='true'] {
   box-shadow: 0 2px 0 var(--border-strong);
 }
 .copy-button.is-copied {
-  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-pine) 65%, var(--shade));
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--success-fill) 65%, var(--shade));
 }
 .attachment-remove:hover:not(:disabled) {
-  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-love) 55%, var(--shade));
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--danger-fill) 55%, var(--shade));
 }
 .key-grid button {
-  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-gold) 55%, var(--shade));
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--warning-fill) 55%, var(--shade));
 }
 .message-attachment {
   box-shadow: 0 2px 0 var(--border-strong);
 }
 .error-toast button {
-  background: color-mix(in srgb, var(--rp-text) 12%, transparent);
-  box-shadow: 0 2px 0 color-mix(in srgb, var(--rp-love) 55%, var(--shade));
+  background: color-mix(in srgb, var(--text) 12%, transparent);
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--danger-fill) 55%, var(--shade));
 }
 .secondary-button:active:not(:disabled),
 .icon-button:active:not(:disabled),

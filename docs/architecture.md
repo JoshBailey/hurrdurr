@@ -475,7 +475,7 @@ Error envelope is always `{error:{code,message}}`. Every mutating live request c
 | `useNotifications.ts`        | Permission, enable/disable, subscription registration, forwarded notices.                                                     |
 | `NotificationToggle.tsx`     | Bell and transient status for blocked or failed subscriptions.                                                                |
 | `public/sw.js`               | Shell precache, navigation fallback, `push` display, notification click routing.                                              |
-| `styles.css`                 | Rosé Pine Dawn/Rosé Pine tokens, responsive layout, 1200px breakpoint.                                                        |
+| `styles.css`                 | Rosé Pine Dawn (light) and ef-dream (dark) tokens, responsive layout, 1200px breakpoint.                                      |
 
 ### Client state and update flow
 
@@ -566,11 +566,11 @@ Error envelope is always `{error:{code,message}}`. Every mutating live request c
   directions stay available at the bottom when their target exists; Bottom enables only
   once the reader is 100px or more from the end and resumes bottom-following. No measure is
   cached by index, so live appends and refreshes cannot desynchronise them. Tabs are solid
-  hue-keyed actions: pine (`--accent`, matching the user input bubble) for the Input and
-  Agent pairs, iris for Bottom, each with ink text and the shared 2px hard bottom edge;
-  unavailable tabs switch to a muted outlined surface, are disabled, and carry a
-  no-further-option title. Label contrast measures 4.96:1 / 5.88:1 in Rosé Pine Dawn and
-  9.97:1 / 5.50:1 in Rosé Pine.
+  hue-keyed actions: the gold accent (`--accent`, matching the user input bubble) for the
+  Input and Agent pairs, iris for Bottom, each with ink text and the shared 2px hard
+  bottom edge; unavailable tabs switch to a muted outlined surface, are disabled, and
+  carry a no-further-option title. Label contrast measures 4.96:1 / 5.88:1 in Rosé Pine
+  Dawn and 8.12:1 / 8.69:1 (accent / iris-fill labels) in ef-dream.
 
 ## Shared contracts and limits
 
@@ -760,21 +760,36 @@ dist/client/                          # Vite build output served in production
 - Push state (`$HURRDURR_STATE_DIR/push/state.json`) holds the VAPID private key and
   capability-URL subscription endpoints: never log it, never return it from an API, never
   commit it. `GET /api/push/key` exposes the public key only.
-- Colours are tokens only: component rules never hard-code a hex. Light is Rosé Pine Dawn and
-  dark is Rosé Pine, selected by `prefers-color-scheme`, and both use the raw palette roles for
-  text, fills, borders and syntax: base = primary background and sidebars, surface =
-  panels/inputs, overlay = active/hovered/elevated surfaces, subtle/muted = secondary/low
-  contrast text, highlight-med/high = selection and borders, and pine/love/gold/foam/iris =
-  affirmative, destructive, warning, informational, and hint/changed semantics (also the syntax
-  roles). Soft tints and hover feedback are alpha/shade mixes of raw roles over surface or
-  transparent. Light mode intentionally keeps the strict Dawn palette even where its accent
-  contrast is low. The dark block swaps the `--rp-*` palette plus the directional tokens
-  (`--shade`, `--scrim`, `--shadow`, `--fill-sheen`, `--*-ink`, glows, the derived
-  `--pine-bright` shade, and `--border-strong`). Adding a rule that mixes a palette colour
-  toward `--rp-text` for shading will invert in dark mode, so shade with `--shade`, ink fills
-  with a `--*-ink` token, and give code/chip surfaces an explicit `--text` foreground instead
-  of inheriting bubble ink. The web manifest cannot vary its `theme_color` or
-  `background_color` by scheme; `index.html` carries the scheme-aware `theme-color` metas.
+- Colours are tokens only: component rules never hard-code a hex and never reference a
+  palette prefix (`--rp-*` in light, `--ef-*` in dark); they reference semantic tokens
+  (`--accent`, `--danger-fill`, `--text`, `--selection`, ...), which `theme.test.ts`
+  enforces. Light is Rosé Pine Dawn, whose raw roles bind the semantic tokens in `:root`:
+  base = primary background and sidebars, surface = panels/inputs, overlay =
+  active/hovered/elevated surfaces, subtle/muted = secondary/low-contrast text,
+  highlight-med/high = selection and borders, and pine/love/gold/foam/iris =
+  affirmative, destructive, warning, informational, and hint/changed semantics (also the
+  syntax roles). Soft tints and hover feedback are alpha/shade mixes of raw roles over
+  surface or transparent. Light mode intentionally keeps the strict Dawn palette even
+  where its accent contrast is low. Dark is ef-dream from
+  https://github.com/protesilaos/ef-themes (`ef-dream-theme.el`, "Legible dark purple
+  grey theme with gold and nuanced colors"), selected by `prefers-color-scheme`: the dark
+  block declares ef-dream's own `--ef-*` palette entries (`bg-main`/`bg-dim`/`bg-alt`,
+  `fg-main`/`fg-dim`/`fg-alt`, `border`, `red`/`red-faint`, `green-cooler`,
+  `yellow-warmer`/`yellow-cooler`, `cyan`/`cyan-warmer`,
+  `magenta`/`magenta-cooler`, `bg-region`) and binds the same semantic roles directly
+  from them, following ef-dream's palette mappings where it defines them (accent-0/fg-link
+  gold = `yellow-cooler`, warning = `yellow-warmer`, info = `cyan`, string = `red-faint`,
+  fnname = `cyan-warmer`), plus the directional tokens (`--shade`, `--scrim`, `--shadow`,
+  `--fill-sheen`, `--*-ink`, glows, and `--border-strong`). Where a raw ef hue is too dim
+  for small text on the raised surface, the role splits: danger text is `red-faint`
+  (5.62:1 on `--surface-raised`) over a `red` fill, muted text is `fg-alt` (4.77:1) while
+  `fg-dim` backs the neutral fill, and solid fills carry `bg-main` ink. Adding a rule
+  that mixes a palette colour toward the text colour for shading will invert in dark
+  mode, so shade with `--shade`, ink fills with a `--*-ink` token, and give code/chip
+  surfaces an explicit `--text` foreground instead of inheriting bubble ink. The web
+  manifest cannot vary its `theme_color` or `background_color` by scheme; `index.html`
+  carries the scheme-aware `theme-color` metas (dark = ef-dream `bg-main` `#232025`,
+  asserted against the palette in `theme.test.ts`).
 
 ## Where to change what
 
