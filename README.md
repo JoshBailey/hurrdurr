@@ -39,9 +39,9 @@ individually, and discarding unmerged commits requires a second explicit confirm
 Nothing is deleted automatically on a schedule. Tap the bell to get Web Push alerts when
 a session stops working.
 
-| Live session launcher                                                                                           | History and workspace actions                                                                  |
-| --------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| ![Live session list with status badges, search, settings, and notifications](docs/screenshots/session-list.png) | ![History list with resume, archive, delete, and archived badge](docs/screenshots/history.png) |
+| Live session launcher                                                                                           | History and workspace actions                                                                           |
+| --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| ![Live session list with status badges, search, settings, and notifications](docs/screenshots/session-list.png) | ![History list with resume, archive, delete, cleanup, and archived badge](docs/screenshots/history.png) |
 
 ## Conversations built for reading
 
@@ -122,9 +122,9 @@ global default model and effort plus subagent defaults and per-agent
 model/provider/thinking overrides in Pi's `settings.json`. Other global Pi settings remain
 read-only and preserved, and credential-looking values are redacted.
 
-| Change a live session                                                                                       | Machine-wide Pi defaults                                                               |
-| ----------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| ![Change model dialog with fuzzy-search suggestions and effort selector](docs/screenshots/change-model.png) | ![Settings dialog for default model and default effort](docs/screenshots/settings.png) |
+| Change a live session                                                                                       | Machine-wide Pi defaults                                                                                                |
+| ----------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| ![Change model dialog with fuzzy-search suggestions and effort selector](docs/screenshots/change-model.png) | ![Settings dialog for default model and default effort with collapsed subagent settings](docs/screenshots/settings.png) |
 
 ## Pi commands, without the terminal
 
