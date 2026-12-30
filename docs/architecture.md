@@ -570,7 +570,7 @@ Error envelope is always `{error:{code,message}}`. Every mutating live request c
   Input and Agent pairs, iris for Bottom, each with ink text and the shared 2px hard
   bottom edge; unavailable tabs switch to a muted outlined surface, are disabled, and
   carry a no-further-option title. Label contrast measures 4.96:1 / 5.88:1 in Rosé Pine
-  Dawn and 8.12:1 / 8.69:1 (accent / iris-fill labels) in ef-dream.
+  Dawn and 6.69:1 / 8.69:1 (accent / iris-fill labels) in ef-dream.
 
 ## Shared contracts and limits
 
@@ -775,10 +775,11 @@ dist/client/                          # Vite build output served in production
   grey theme with gold and nuanced colors"), selected by `prefers-color-scheme`: the dark
   block declares ef-dream's own `--ef-*` palette entries (`bg-main`/`bg-dim`/`bg-alt`,
   `fg-main`/`fg-dim`/`fg-alt`, `border`, `red`/`red-faint`, `green-cooler`,
-  `yellow-warmer`/`yellow-cooler`, `cyan`/`cyan-warmer`,
+  `yellow-warmer`/`yellow-cooler`, `blue-warmer`, `cyan`/`cyan-warmer`,
   `magenta`/`magenta-cooler`, `bg-region`) and binds the same semantic roles directly
-  from them, following ef-dream's palette mappings where it defines them (accent-0/fg-link
-  gold = `yellow-cooler`, warning = `yellow-warmer`, info = `cyan`, string = `red-faint`,
+  from them, following ef-dream's palette mappings where it defines them (primary accent =
+  accent-3 `blue-warmer`, chosen over accent-0 gold which read too yellow; warning =
+  `yellow-warmer`, info = `cyan`, string = `red-faint`,
   fnname = `cyan-warmer`), plus the directional tokens (`--shade`, `--scrim`, `--shadow`,
   `--fill-sheen`, `--*-ink`, glows, and `--border-strong`). Where a raw ef hue is too dim
   for small text on the raised surface, the role splits: danger text is `red-faint`

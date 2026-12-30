@@ -56,6 +56,7 @@ const EF_DREAM = {
   'green-cooler': '#3fc489',
   'yellow-warmer': '#d09950',
   'yellow-cooler': '#deb07a',
+  'blue-warmer': '#80aadf',
   cyan: '#6fb3c0',
   'cyan-warmer': '#8fcfd0',
   magenta: '#ffaacf',
@@ -107,10 +108,11 @@ describe('Rosé Pine Dawn (light) and ef-dream (dark) theme tokens', () => {
     expect(dark.get('--border')).toBe('var(--ef-border)');
     expect(dark.get('--muted')).toBe('var(--ef-fg-alt)');
     expect(dark.get('--text')).toBe('var(--ef-fg-main)');
-    // ef-dream accent-0/fg-link are yellow-cooler gold; warning/info follow
-    // ef-dream's warning and info mappings.
-    expect(dark.get('--accent')).toBe('var(--ef-yellow-cooler)');
-    expect(dark.get('--link')).toBe('var(--ef-yellow-cooler)');
+    // The primary is ef-dream accent-3 blue-warmer (accent-0 gold read too
+    // yellow across the filled surfaces); warning/info follow ef-dream's
+    // warning and info mappings.
+    expect(dark.get('--accent')).toBe('var(--ef-blue-warmer)');
+    expect(dark.get('--link')).toBe('var(--ef-blue-warmer)');
     expect(dark.get('--success')).toBe('var(--ef-green-cooler)');
     expect(dark.get('--success-fill')).toBe('var(--ef-green-cooler)');
     // Danger text uses red-faint for contrast on the raised surface while

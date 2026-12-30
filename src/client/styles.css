@@ -96,10 +96,12 @@
    the Dawn bindings above directly instead of redefining --rp-*, so component
    rules reference semantic tokens (--accent, --danger-fill, --text, ...),
    never a palette prefix. Roles follow ef-dream's palette mappings where it
-   defines them (accent-0/fg-link, warning, info, string, fnname) and split a
+   defines them (warning, info, string, fnname) and split a
    text/fill pair where the raw ef hue is too dim for small text on the raised
    surface: danger text is red-faint (5.62:1 on --surface-raised) over a red
-   fill, muted text is fg-alt (4.77:1) while fg-dim backs the neutral fill. */
+   fill, muted text is fg-alt (4.77:1) while fg-dim backs the neutral fill. The
+   primary accent is accent-3 blue-warmer rather than ef-dream's accent-0 gold,
+   which read too yellow across the filled surfaces; links follow the accent. */
 @media (prefers-color-scheme: dark) {
   :root {
     color-scheme: dark;
@@ -116,6 +118,7 @@
     --ef-green-cooler: #3fc489;
     --ef-yellow-warmer: #d09950;
     --ef-yellow-cooler: #deb07a;
+    --ef-blue-warmer: #80aadf;
     --ef-cyan: #6fb3c0;
     --ef-cyan-warmer: #8fcfd0;
     --ef-magenta: #ffaacf;
@@ -130,10 +133,10 @@
     --border-strong: color-mix(in srgb, var(--ef-border) 78%, var(--ef-fg-main));
     --muted: var(--ef-fg-alt);
     --text: var(--ef-fg-main);
-    --accent-bright: var(--ef-yellow-cooler);
-    --accent: var(--ef-yellow-cooler);
-    --link: var(--ef-yellow-cooler);
-    --accent-soft: color-mix(in srgb, var(--ef-yellow-cooler) 14%, var(--ef-bg-dim));
+    --accent-bright: var(--ef-blue-warmer);
+    --accent: var(--ef-blue-warmer);
+    --link: var(--ef-blue-warmer);
+    --accent-soft: color-mix(in srgb, var(--ef-blue-warmer) 14%, var(--ef-bg-dim));
     --accent-ink: var(--ef-bg-main);
     --success: var(--ef-green-cooler);
     --success-fill: var(--ef-green-cooler);
